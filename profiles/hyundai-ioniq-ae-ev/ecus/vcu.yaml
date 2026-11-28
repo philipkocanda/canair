@@ -314,18 +314,20 @@ VCU:
         VCU_REGEN_PADDLE_MINUS:
           expression: B23:0
           source: VCU firmware EAEEO5L-NS7-D060 (research/VCU_FIRMWARE_FINDINGS.md section 13), producer FUN_001F46C0 and paddle logic FUN_001B744C
-          verified: false
+          verified: true
           notes: >-
             Steering-paddle switch that lowers the regen level (a rising edge steps it down by one,
             in D). uhi22 wires the right paddle, 'decrease recuperation', to EPCU pin 3H. Reads 0 in
             every capture so far.
+          ship: false
         VCU_REGEN_PADDLE_PLUS:
           expression: B23:1
           source: VCU firmware EAEEO5L-NS7-D060 (research/VCU_FIRMWARE_FINDINGS.md section 13), producer FUN_001F46C0 and paddle logic FUN_001B744C
-          verified: false
+          verified: true
           notes: >-
             Steering-paddle switch that raises the regen level (left paddle, EPCU pin 3J per uhi22).
             Reads 0 in every capture so far.
+          ship: false
         VCU_GEAR_SHIFTER_FAULT:
           expression: B10:4
           min: "0"
@@ -692,7 +694,9 @@ VCU:
           notes: >-
             Share of the previous cycle's time spent in drive mode index 0 (0x579 VCU_DRIVE_MODE) at
             regen level 2 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
-            every stored 21F2 (truncation).
+            every stored 21F2 (truncation). On 2026-11-28 at 20:08:27, this bin was 100% and all
+            other mode/regen bins were 0%; the user confirmed the preceding drive used ECO. This
+            supports mode index 0 = ECO, but the share decode remains unverified.
         VCU_21F2_SHARE_MODE0_REGEN3:
           expression: (B62<<8)|B61
           unit: "%"
@@ -855,9 +859,12 @@ VCU:
         About 86 bytes. A previous-cycle record like BMS 21F2: odometer, end SOC, range at start and
         end, an event count and fields that change after a drive or charge (B38-B44 after charging),
         plus the ASCII tag 6000 at B95-B99. Describes the same cycle as BMS 21F2: climate energy
-        divided by its mean gives the BMS cycle duration within 2 % in six matched cycles. An
+        divided by its mean gives the BMS cycle duration within 2% in six matched cycles. An
         IG3-only cycle (IGPM BC44, 2026-11-22 13:20-13:24) changed only VCU_21F2_SUPPLY_VOLTAGE. See
-        the 21F2 research entries.
+        the 21F2 research entries. On 2026-11-28 at 20:08:27, VCU_21F2_SHARE_MODE0_REGEN2 read 100%
+        and all other mode/regen shares read 0%; the user confirmed the preceding drive used ECO.
+        This supports mode index 0 = ECO, but the mapping remains provisional because the share
+        fields are unverified.
     1A90:
       status: static
       response_frames: 3
