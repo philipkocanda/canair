@@ -163,10 +163,15 @@ HVAC:
           expression: B34
           min: "0"
           max: "100"
-          source: coverage analysis 2026-07-23; HVAC audit 2026-10-22
+          source: HVAC heating/preconditioning comparisons, 2026-08-08 to 2026-11-29
           notes: >-
-            0-78 across 1758 captures. r=-0.17 vs HVAC_AAT, -0.40 vs HVAC_INTERIOR_TEMP, +0.19 vs
-            blower (n=1420).
+            Observed 0-85. On 2026-10-25 it went 0 to 83 at PTC-request onset, peaked at 85, tracked
+            the request ramp-down, then returned to 0; Spearman rho=0.998 over 234 aligned rows. On
+            2026-08-08 it fell 53 to 41 before PTC request, rose to 57 during the request, then
+            decayed to 0 by 08:30. It stayed 0 during the 2026-11-29 cooldown. Strong
+            heating/control-phase candidate, but timing differs by session; meaning and scale are
+            unknown, not a power decode.
+          verified: false
         HVAC_UNKNOWN_B14:
           expression: B14
           min: "0"
@@ -195,11 +200,25 @@ HVAC:
             Marked by the 220100 support map. 24 values, 16-241 (129, 16, 240 and 73 most common);
             r=+0.49 vs blower.
           ship: false
-        HVAC_UNKNOWN_B42:
+        HVAC_COMPRESSOR_ACTIVE_B42:
           expression: B42
-          source: support-bitmap sweep 2026-10-29
-          notes: Marked by the 220100 support map. 0 or 1; 1 in 522 of 3051 captures.
-          ship: false
+          source: A/C, heat-pump and PTC-only cross-tabs, 2026-07-21 to 2026-11-07
+          notes: >-
+            Unverified compressor-active candidate. In 2026-07-21 A/C cooling, B42 was 1 in all 30
+            joined rows with compressor power >0.1 kW and 0 in all 17 with no power. On 2026-11-07
+            it was 1 in 71/71 compressor-on rows and 0 in 96/96 rows without compressor power; the
+            heat-pump flag remained 1 in 6 B42-off transition rows. During the 2026-10-25 PTC-only
+            interval B42 stayed 0 in 105 rows despite a nonzero PTC request in 102. A prior exact
+            fit to SKM_ACC_INPUT used auto-filled joins and may be a state confound. Active
+            compressor interpretation is supported, not verified against an OEM status.
+          ship: true
+          min: "0"
+          max: "1"
+          verified: false
+          type: enum
+          values:
+            0: "off"
+            1: active
     220102:
       support_map: {at: 0, length: 4, unit: field, order: msb}
       response_frames: 3
@@ -269,6 +288,26 @@ HVAC:
             0/1, equal to B13 and B15 in every capture. Agrees with HVAC_HEAT_PUMP_ON in 945 of 950
             captures; 1 in 122, against 127.
           max: "1"
+        HVAC_HEAT_PUMP_ON_MIRROR_B13:
+          expression: B13
+          min: "0"
+          max: "1"
+          source: HVAC 220102 field comparison against B12 and HVAC_HEAT_PUMP_ON
+          verified: false
+          notes: >-
+            B13 is a 0/1 duplicate of HVAC:220102:HVAC_HEAT_PUMP_ON and B12 across the recorded page
+            captures. No independent meaning; retained off-device to close the mapped-field gap.
+          ship: false
+        HVAC_HEAT_PUMP_ON_MIRROR_B15:
+          expression: B15
+          min: "0"
+          max: "1"
+          source: HVAC 220102 field comparison against B12 and HVAC_HEAT_PUMP_ON
+          verified: false
+          notes: >-
+            B15 is a 0/1 duplicate of HVAC:220102:HVAC_HEAT_PUMP_ON and B12 across the recorded page
+            captures. No independent meaning; retained off-device to close the mapped-field gap.
+          ship: false
     2201A0:
       response_frames: 9
       status: active
@@ -306,10 +345,14 @@ HVAC:
         HVAC_A0_UNKNOWN_B23:
           expression: "B23"
           max: "1"
-          source: "Monitor session 2026-04-17; HVAC audit 2026-10-22"
+          source: HVAC mode comparison, 2026-08-08 to 2026-11-29
           notes: >-
-            0/1. 0 exactly when B21 is non-zero (one exception in 2256 captures): all of 2026-04-17
-            and the first part of the 2026-08-08 preconditioning. 1 in every other session.
+            0/1; 0 when B21 is nonzero (one exception in the existing corpus). B21=90/B23=0 through
+            the 2026-08-08 preconditioning phase (08:08-08:30) and the 2026-10-25 PTC-request phase
+            (07:01-07:30); they return to 0/1 at phase end. B23=1 during the 2026-11-07 heat-pump
+            run and 2026-11-29 cooldown. Likely a paired air-path/mode state, not a general
+            HVAC-active flag; exact meaning is unknown.
+          verified: false
 
         HVAC_A0_UNKNOWN_B25:
           expression: "B25"
@@ -393,12 +436,15 @@ HVAC:
         HVAC_DUCT_TEMP_1_FINE_A0:
           expression: "[S46:S47]/10"
           max: "90"
-          source: coverage analysis 2026-07-23; cold-soak capture 2026-11-27
+          source: Cross-page comparison and HVAC cooldowns, 2026-10-25 to 2026-11-29
           notes: >-
-            Signed 16-bit big-endian, 0.1 °C; B47 alone (the old HVAC_A0_UNKNOWN_B47) is its low
-            byte, which is why the byte showed no correlation. Equals 2201A1 HVAC_DUCT_TEMP_1_FINE
-            in 99.7 % of 3716 time-joined rows; r=0.987 vs 220100 HVAC_DUCT_TEMP_1, slope 0.97. B46
-            read 0x00-0x02 until 2026-11-27, when it read 0xFF (-4.4 °C). Off the device as a copy.
+            Signed 16-bit big-endian, 0.1 °C; B46-B47 straddle a PCI byte. It matches the 2201A1
+            fine word in 99.7% of 3716 joined rows and historically tracks 220100 DUCT_TEMP_1
+            (r=0.987, slope 0.99). In the 2026-10-25 PTC run it tracked the coarse duct reading
+            while heating; after request-off it held 34 °C while 220100 fell to 28 °C by 07:40 and
+            24 °C by 08:00. On 2026-11-29 it stayed at 40.5 °C, equal to HVAC_HEAT_DEMAND/10, while
+            220100 DUCT_TEMP_1 fell 22.5 to 11 °C. May be held or target-like when HVAC is inactive;
+            do not treat as live duct temperature in that state.
           unit: °C
           min: "-40"
           verified: false
@@ -431,11 +477,42 @@ HVAC:
         HVAC_PRECONDITIONING_ACTIVE:
           expression: B41
           max: "2"
-          source: preconditioning session 2026-08-08 vs all other HVAC captures
+          source: 2026-08-08 preconditioning; 2026-10-25 PTC heat; 2026-11-29 cooldown
           notes: >-
-            0-2. 1 throughout the 2026-08-08 preconditioning session (368 captures); 2 during PTC
-            heating while charging on 2026-10-25 07:11-08:22 (242 captures); 0 otherwise, including
-            with the preconditioning timer armed but not running (2026-10-22).
+            Observed 0-2; not a boolean proof of heat being delivered. It read 1 during the
+            2026-08-08 preconditioning session from 08:08 to 08:40, including before the PTC request
+            began and after it returned to 0. On 2026-10-25, PTC request began at 07:01 while B41
+            was 0; B41 changed to 1 at 07:06 and 2 at 07:07, then stayed 2 after PTC request
+            returned to 0 at 07:30 and after charging ended. It stayed 2 throughout the 2026-11-29
+            capture while PTC request and compressor power were 0, heat-pump flag was 0, and
+            cabin/duct temperatures cooled. Likely a controller mode/status with delayed or held
+            transitions; exact semantics unknown. It was 0 with the timer armed but not running on
+            2026-10-22.
+          verified: false
+        HVAC_A0_UNKNOWN_B21:
+          expression: B21
+          min: "0"
+          max: "96"
+          source: HVAC preconditioning/PTC and heat-pump captures, 2026-08-08 to 2026-11-29
+          verified: false
+          notes: >-
+            Observed 0, 90 and 96. 90 with B23=0 during the 2026-08-08 preconditioning phase
+            (08:08-08:30) and the 2026-10-25 PTC phase (07:01-07:30); it also remains 90 for parts
+            of Aug 8 when PTC_POWER_REQUEST is 0. Reads 0 with B23=1 during the 2026-11-07 heat-pump
+            run and the 2026-11-29 cooldown. Candidate air-path/mode state associated with the
+            PTC/preconditioning path; exact role is unknown.
+        HVAC_INTERIOR_TEMP_MIRROR_B14:
+          expression: (B14/2)-40
+          unit: °C
+          min: "-40"
+          max: "87.5"
+          source: Canair investigate against HVAC:220100:HVAC_INTERIOR_TEMP, 2026-11-29
+          verified: false
+          notes: >-
+            Candidate mirror of HVAC_INTERIOR_TEMP: B14/2-40 matches the verified 220100
+            cabin-temperature signal with r=1.000 over 4915 no-fill time-aligned rows. Kept off the
+            device profile as a duplicate.
+          ship: false
     2201A1:
       response_frames: 9
       status: draft
@@ -479,27 +556,31 @@ HVAC:
           unit: °C
           min: "-40"
           max: "90"
-          source: cold-soak capture 2026-11-27; canair decode --corr over stored captures
+          source: Cross-page comparison; active heat-pump run 2026-11-07; cooldown 2026-11-29
           verified: false
           notes: >-
-            Signed 16-bit big-endian, 0.1 °C. Equals 220100 HVAC_EVAPORATOR_TEMP at finer
-            resolution: r=0.999, slope 1.004, offset -0.29 °C, n=3225 time-joined rows. Read -4.0 °C
-            at -3 °C ambient (2026-11-27), the first negative value; the high byte was 0x00-0x02
-            before. Read -1.0 (0xFFF6) in all 6 rows of the first 2026-11-27 session while the 0.5
-            °C byte read -4, unexplained.
+            Signed 16-bit big-endian, 0.1 °C. Historically equals 220100 HVAC_EVAPORATOR_TEMP at
+            finer resolution (r=0.999, slope 1.004, offset -0.29 °C, n=3225). During the 2026-11-07
+            heat-pump-on interval it matched the coarse value within -0.1 to +0.4 °C. On 2026-11-29
+            it held at 22.2 °C while 220100 HVAC_EVAPORATOR_TEMP fell 18.5 to 9.5 °C with compressor
+            power and heat-pump status 0. It may hold a last/target value while inactive; do not
+            treat as live then. Read -4.0 °C at -3 °C ambient on 2026-11-27; the first-session -1.0
+            °C discrepancy remains unexplained.
         HVAC_DUCT_TEMP_1_FINE:
           expression: (S23*256+B25)/10
           unit: °C
           min: "-40"
           max: "90"
-          source: cold-soak capture 2026-11-27; canair decode --corr over stored captures
+          source: Cross-page comparison; active heat-pump run 2026-11-07; cooldown 2026-11-29
           verified: false
           notes: >-
-            Signed 16-bit big-endian, 0.1 °C; B24 between the two bytes is a PCI byte. Equals 220100
-            HVAC_DUCT_TEMP_1 at finer resolution: r=0.994, slope 0.99, n=3225 time-joined rows, and
-            2201A0 HVAC_DUCT_TEMP_1_FINE_A0 in 99.7 % of 3716 rows. Read -4.4 °C on 2026-11-27, the
-            first negative value; -1.0 (0xFFF6) in the first session that day, as
-            HVAC_EVAPORATOR_TEMP_FINE.
+            Signed 16-bit big-endian, 0.1 °C; B24 between the bytes is PCI. Historically it tracks
+            220100 DUCT_TEMP_1 (r=0.994, slope 0.99) and equals the 2201A0 fine word in 99.7% of
+            3716 joined rows. During the 2026-11-07 heat-pump-on interval it matched 220100 within
+            -0.3 to +0.9 °C. On 2026-11-29 it held at 40.5 °C while 220100 DUCT_TEMP_1 fell 22.5 to
+            11 °C; it equals the 2201A0 fine word and HVAC_HEAT_DEMAND/10 there. It may hold a
+            target/last value while inactive, so do not treat it as a live duct temperature in that
+            state.
         HVAC_REFRIGERANT_PRESSURE_FINE:
           expression: B65*0.09805
           unit: bar
@@ -575,6 +656,40 @@ HVAC:
             1.20 kW. Could be a request, limit or filtered estimate rather than measured draw;
             meaning unconfirmed. Kept off the device profile.
           ship: false
+        HVAC_COMPRESSOR_POWER_COARSE_B7:
+          expression: B7/10
+          unit: kW
+          min: "0"
+          max: "6"
+          source: canair investigate HVAC 2201A1 --fill none
+          verified: false
+          notes: >-
+            B7/10 tracks HVAC:2201A3:HVAC_COMPRESSOR_POWER_COARSE (r=0.996, n=3098), as does the
+            existing 2201A1 B5/10 signal. Duplicate coarse estimate; kept off-device.
+          ship: false
+        HVAC_HEAT_PUMP_STATE_INVERSE_B39:
+          expression: B39
+          min: "0"
+          max: "1"
+          source: canair investigate HVAC 2201A1 --fill none
+          verified: false
+          notes: >-
+            Candidate inverse status: B39 has r=-0.974 versus
+            HVAC:220102:HVAC_HEAT_PUMP_ON_MIRROR_B12 (n=4224). Likely the opposite heat-pump state,
+            but not an independent signal; kept off-device.
+          ship: false
+        HVAC_COMPRESSOR_POWER_MIRROR_B30:
+          expression: "[B30:B31]/1000"
+          unit: kW
+          min: "0"
+          max: "6"
+          source: canair decode --try versus HVAC_COMPRESSOR_POWER, 2026-11-07
+          verified: false
+          notes: >-
+            [B30:B31]/1000 matches the measured compressor-power signal exactly in the 2026-11-07
+            READY heating run (r=1.000, n=176). The page-wide comparison agreed in 82% of captures,
+            so this is a duplicate candidate with operating-state exceptions; kept off-device.
+          ship: false
 
     2201A2:
       response_frames: 8
@@ -614,21 +729,30 @@ HVAC:
         HVAC_PTC_LOAD:
           expression: B17
           unit: ""
-          source: parked pack-power residuals 2026-07-26, 2026-11-02, 2026-11-07
+          source: Pack-power residuals and PTC phase comparisons, 2026-07-26 to 2026-11-29
           notes: >-
-            PTC heater draw, 0-12 across 3221 captures. Parked, pack power minus
-            HVAC_COMPRESSOR_POWER and the LDC rises 0.25 kW per count (r=0.94 on 2026-07-26, n=88;
-            r=0.92 on 2026-11-07, n=41); amperes at the 363 V pack would give 0.36 kW. 0 in every
-            row with HVAC_PTC_POWER_REQUEST at 0 (n=935) and during heat-pump-only heating.
+            Candidate PTC load count, 0-12 across 3221 captures. Parked pack-power residuals after
+            compressor and LDC removal rose about 0.25 kW/count (r=0.94 on 2026-07-26, n=88; r=0.92
+            on 2026-11-07, n=41). It tracked the request during 2026-08-08 preconditioning. However,
+            it is not a universal live-draw reading: on 2026-10-25 it stayed at 3 after the request
+            reached 0 at 07:30 while the power residual returned to baseline; on 2026-11-29 it
+            stayed at 6 with request, compressor and heat-pump status all 0 and cabin/duct
+            temperatures cooling. Treat as a candidate state/load estimate and corroborate with
+            independent power and thermal signals.
           max: "15"
+          verified: false
         HVAC_A2_TEMP_B43:
           expression: "[S43:S44]"
-          source: 2026-07-21 cooling + 2026-07-26 heating; HVAC audit 2026-10-22; cold-soak capture 2026-11-27
+          source: HVAC heating/heat-pump and cooldown sessions, 2026-07-21 to 2026-11-29
           notes: >-
-            Signed 16-bit big-endian, whole °C; B44 alone was the earlier signal. B43 was 0x00 until
-            2026-11-27, when it read 0xFF (-5 to -4 °C). r=+0.92 vs 220102 HVAC_HEAT_EXCHANGER_TEMP
-            but slope 1.49 (n=4245), r=+0.84 vs both duct temperatures, so not the same sensor as
-            either. Which temperature it is is open.
+            Signed 16-bit big-endian, whole °C; B44 alone was the earlier candidate. B43 was 0x00
+            until 2026-11-27, when it read 0xFF below 0 °C. It correlates with 220102
+            HVAC_HEAT_EXCHANGER_TEMP (r=0.92, slope 1.49) and both duct temperatures (r=0.84), so it
+            is not the same sensor. It rose 14 to 33 °C during the 2026-10-25 PTC run and 16 to 24
+            °C during the 2026-08-08 preconditioning heat phase. On 2026-11-29 it started at 32 °C
+            and cooled to 15 °C while PTC request, compressor power and heat-pump flag stayed off.
+            Likely an internal HVAC thermal node with cooldown memory; sensor identity remains
+            unknown.
           unit: °C
           min: "-40"
           max: "90"
@@ -644,6 +768,28 @@ HVAC:
             Ambient temperature in whole °C, unsigned: r=0.998 vs 220100 HVAC_AAT, slope 1.03
             (n=4349). Reads 0 at -3 to -3.5 °C (2026-11-27), so it stops at 0 below freezing. Off
             the device as a copy.
+          ship: false
+        HVAC_LDC_RUNNING_MIRROR_A2_B13:
+          expression: B13
+          min: "0"
+          max: "1"
+          source: canair investigate HVAC 2201A2; cross-page joins through 2026-11-29
+          verified: false
+          notes: >-
+            Candidate mirror of HVAC:2201A1:HVAC_LDC_RUNNING_MIRROR_B13 (r=1.000, n=4820 with auto
+            fill). B13 also agrees with the heat-pump flag in the single 2026-11-07 run, so keep its
+            LDC meaning unverified and off-device.
+          ship: false
+        HVAC_LDC_STATE_INVERSE_B47:
+          expression: B47
+          min: "0"
+          max: "4"
+          source: canair investigate HVAC 2201A2 --fill auto
+          verified: false
+          notes: >-
+            Inverse-state candidate: r=-0.996 vs VCU:2102:VCU_LDC_RUNNING (n=6277); fit suggests 0
+            while LDC runs and 4 while it is off. Same state, alternate encoding; exact code
+            semantics unverified and kept off-device.
           ship: false
     2201A3:
       response_frames: 8
@@ -681,6 +827,88 @@ HVAC:
             exactly when HVAC_COMPRESSOR_POWER is 0. 3300 at about 0.9 kW, 1500 at 0.59 kW, 1350 at
             0.43 kW. The OBDb Ioniq Electric (2020) signalset has compressor speed on BMS 220106
             instead.
+        HVAC_AAF_MODE_MIRROR_B21:
+          expression: B21
+          min: "0"
+          max: "7"
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            B21 matches AAF:2181:AAF_2181_B27 (r=1.000, n=2464). Duplicate code; AAF value labels
+            remain provisional. Kept off the device profile.
+          ship: false
+        HVAC_HEAT_PUMP_ON_MIRROR_B22:
+          expression: B22
+          min: "0"
+          max: "1"
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            Exact 0/1 mirror of HVAC:220102:HVAC_HEAT_PUMP_ON (r=1.000, n=2444). Duplicate status
+            byte; kept off the device profile.
+          ship: false
+        HVAC_HEAT_PUMP_ON_MIRROR_B23:
+          expression: B23
+          min: "0"
+          max: "1"
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            Exact 0/1 mirror of HVAC:220102:HVAC_HEAT_PUMP_ON (r=1.000, n=2444). Duplicate status
+            byte; kept off the device profile.
+          ship: false
+        HVAC_HEAT_PUMP_ON_MIRROR_B27:
+          expression: B27
+          min: "0"
+          max: "1"
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            Exact 0/1 mirror of HVAC:220102:HVAC_HEAT_PUMP_ON (r=1.000, n=2444). Duplicate status
+            byte; kept off the device profile.
+          ship: false
+        HVAC_UNKNOWN_B15_MIRROR_B33:
+          expression: B33
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            Near-copy of HVAC:220100:HVAC_UNKNOWN_B15: r=1.000, fit y=x-0.02 over 2358 aligned rows.
+            Duplicate byte; retained off-device to close the mapping gap.
+          ship: false
+        HVAC_UNKNOWN_B22_MIRROR_B34:
+          expression: B34
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            Near-copy of HVAC:220100:HVAC_UNKNOWN_B22: r=0.999, fit y=0.9986*x+0.14 over 2358
+            aligned rows. Duplicate byte; retained off-device to close the mapping gap.
+          ship: false
+        HVAC_UNKNOWN_B34_MIRROR_B41:
+          expression: B41
+          source: canair investigate HVAC 2201A3 --fill none
+          verified: false
+          notes: >-
+            Near-copy of HVAC:220100:HVAC_UNKNOWN_B34: r=0.999, fit y=0.9991*x+0.03 over 2358
+            aligned rows. Duplicate byte; retained off-device to close the mapping gap.
+          ship: false
+        HVAC_UNKNOWN_B17_MIRROR_B35:
+          expression: B35
+          source: canair HVAC cross-page comparison, 2026-11-07
+          verified: false
+          notes: >-
+            B35 tracks HVAC:220100:HVAC_UNKNOWN_B17 in 91-98% of time-aligned rows. Possible
+            same-byte mirror, but not exact in every row; no distinct meaning established. Kept
+            off-device.
+          ship: false
+        HVAC_UNKNOWN_B20_MIRROR_B36:
+          expression: B36
+          source: canair HVAC cross-page comparison, 2026-11-07
+          verified: false
+          notes: >-
+            B36 tracks HVAC:220100:HVAC_UNKNOWN_B20 in 91-98% of time-aligned rows. Possible
+            same-byte mirror, but not exact in every row; no distinct meaning established. Kept
+            off-device.
+          ship: false
 
     2201A4:
       status: ignored
@@ -884,9 +1112,13 @@ HVAC:
         at 1.0 kW and can read 1.0-1.1 kW with no PTC draw; under A/C cooling the compressor is the
         whole draw.
       notes: >-
-        Not yet seen: a PTC-only session co-polled with BMS 2101 (2026-08-08 had PTC-only heating,
-        AAF_2181_B27 = 5, but no pack power), to fix the HVAC_PTC_LOAD scale without the compressor
-        in the residual.
+        A PTC-only AC-charging segment was captured with BMS/OBC/HVAC co-polled on 2026-10-25
+        (07:01-07:31; heat-pump flag 0). Before heating, OBC DC output was 2.29 kW, pack charge 2.17
+        kW, and the gap 0.12 kW. During the PTC request, the sustained gap was about 1.18-1.31 kW
+        (briefly higher during ramp-up); it returned to about 0.1 kW after request-off at 07:30:51.
+        LDC output rose only about 0.09 kW. This captures the requested PTC-only comparison, but
+        HVAC_PTC_LOAD remained 3 after request-off, so its scale/semantics outside active heating
+        remain unresolved.
       sources:
         - BMS:2101 BATTERY_POWER - VCU:2102 VCU_AUX_POWER residual, 2026-10-21
       what_to_test:

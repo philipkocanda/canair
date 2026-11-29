@@ -91,6 +91,17 @@ you are building toward for your own car.
   conditioning (HVAC)), tyre pressures and temperatures (tire pressure monitoring system (TPMS)),
   and body controls (locks, trunk, lights, indicators).
 
+The HVAC UDS pages expose cabin, ambient and duct temperatures, setpoint and heat demand, blower
+feedback, and separate PTC and heat-pump/compressor signals. Recent analysis surfaced unverified
+PTC/air-path candidates (`2201A0` B21/B23 and `220100` B34) plus an HVAC thermal-node candidate
+(`2201A2` B43); none is a verified preconditioning-on signal. The VCU departure schedule is
+broadcast on P-CAN `0x57A`, not copied into an HVAC UDS PID.
+
+An additional unverified candidate, `220100` B42, tracks compressor-power presence during both A/C
+cooling and heat-pump heating, but stays off during a PTC-only interval. Companion-page status,
+temperature and power mirrors are retained as unverified, non-shipping entries to close byte gaps
+without duplicating live signals.
+
 The VCU's previous-cycle `21F2` record also includes unverified mean-power and integrated-energy
 candidates for two climate inputs. Their integral conversion follows the firmware's fixed-point
 accumulator (10 ms updates with a /11 scale) and remains unverified against an independent energy
