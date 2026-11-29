@@ -56,6 +56,7 @@ CCM:
       vehicle_states: ["ON", READY]
       notes: The 2 ASCII bytes '11', a firmware constant; read on this car 2026-11-01.
     22BCFF:
+      response_frames: 1
       status: draft
       vehicle_states: ["ON", READY]
       notes: >-
@@ -270,6 +271,7 @@ CCM:
         bytes replaces the stored identification block (part number, date, PLC MAC, software
         version); FE pushes the stored MAC to the PLC modem. Never write it.
     22CC01:
+      response_frames: 2
       status: draft
       vehicle_states: ["ON", READY]
       notes: >-

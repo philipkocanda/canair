@@ -430,7 +430,7 @@ HVAC:
             121: Fan 8 (MAX)
         HVAC_PRECONDITIONING_ACTIVE:
           expression: B41
-          max: "1"
+          max: "2"
           source: preconditioning session 2026-08-08 vs all other HVAC captures
           notes: >-
             0-2. 1 throughout the 2026-08-08 preconditioning session (368 captures); 2 during PTC
@@ -511,6 +511,70 @@ HVAC:
             Refrigerant gauge pressure at twice the resolution of 220102 HVAC_REFRIGERANT_PRESSURE:
             B65 = 2 x 220102 B19 (r=1.000, n=2969 time-joined rows), so 0.1 kgf/cm2 (0.098 bar) per
             count.
+        HVAC_COMPRESSOR_DC_LINK_VOLTAGE:
+          expression: "[B35:B36]/10"
+          unit: V
+          min: "0"
+          max: "450"
+          source: canair hunt vs MCU:2101:MCU_HV_VOLTAGE; align 2026-11-28
+          verified: false
+          notes: >-
+            Candidate HVAC compressor-side HV/DC-link voltage. In 3,602 no-fill, time-aligned pairs
+            it tracks MCU_HV_VOLTAGE (r=1.000). At 16:46:55 on 2026-11-28 it read 343 V versus
+            348.16 V at the MCU and 348.7 V pack-side; after the main relay opened it fell to 0
+            while BMS pack voltage stayed near 350 V. On 2026-11-27 IG3-only samples it was 0 with
+            MCU_HV_VOLTAGE=0. Likely a local compressor HV input rather than pack voltage; scale and
+            name remain unverified.
+        HVAC_LDC_RUNNING_MIRROR_B13:
+          expression: B13
+          type: enum
+          values:
+            0: "off"
+            1: running
+          max: "1"
+          source: canair correlate vs VCU:2102:VCU_LDC_RUNNING, 2026-11-28
+          verified: false
+          notes: >-
+            Binary status candidate. Cramer's V=0.999 over 4,266 no-fill, time-aligned pairs versus
+            VCU_LDC_RUNNING. In an IG3-only powered-off sample, B13=0 while VCU_LDC_STATE_GE3=1 and
+            VCU_IG3_ON=1; BMS_MAIN_RELAY=0. This points to LDC running, not IG3 or the broader LDC
+            state. Duplicate; not shipped.
+          ship: false
+        HVAC_HEAT_DEMAND_MIRROR_A1:
+          expression: "[B21:B22]"
+          max: "1000"
+          source: canair hunt vs HVAC:2201A0:HVAC_HEAT_DEMAND
+          verified: false
+          notes: >-
+            Near-copy of HVAC:2201A0:HVAC_HEAT_DEMAND: no-fill fit y=0.9989*x+0.46, residual 0.55,
+            r=0.998 over 3,787 pairs. Captures the same demand on this page; kept off the device
+            profile as a duplicate.
+          ship: false
+        HVAC_VEHICLE_SPEED_MIRROR_B66:
+          expression: B66
+          unit: km/h
+          min: "0"
+          max: "255"
+          source: canair hunt vs HVAC:220100:HVAC_VEHICLE_SPEED
+          verified: false
+          notes: >-
+            Whole km/h mirror candidate: no-fill fit y=0.9990*x, residual 0.13, r=0.999 over 2,926
+            pairs. Duplicate of HVAC:220100:HVAC_VEHICLE_SPEED; not shipped.
+          ship: false
+        HVAC_COMPRESSOR_POWER_COARSE_B5:
+          expression: B5/10
+          unit: kW
+          min: "0"
+          max: "6"
+          source: canair hunt vs HVAC:2201A3:HVAC_COMPRESSOR_POWER_COARSE
+          verified: false
+          notes: >-
+            Coarse 0.1 kW signal candidate: B5/10 tracks HVAC:2201A3:HVAC_COMPRESSOR_POWER_COARSE
+            (r=0.998, n=1,839); B7 matches B5 in 4,248 of 4,291 rows. In the 2026-11-28 parked READY
+            sample it stayed at 0.9 kW while the measured HVAC_COMPRESSOR_POWER rose from 1.06 to
+            1.20 kW. Could be a request, limit or filtered estimate rather than measured draw;
+            meaning unconfirmed. Kept off the device profile.
+          ship: false
 
     2201A2:
       response_frames: 8

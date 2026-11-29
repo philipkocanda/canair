@@ -833,14 +833,14 @@ BMS:
             identity field.
           ship: false
         LAST_CYCLE_DURATION:
-          expression: B14
+          expression: "[B13:B14]"
           unit: min
           min: "0"
-          max: "255"
+          max: "65535"
           notes: >-
-            Length of the previous drive or charge cycle in minutes: the five temperature-band
-            seconds summed and divided by 60, rounded down, in all 13 records. The ten SOC bands
-            (B15-B26) sum to within 3 min of it.
+            Length of the previous drive or charge cycle in minutes, unsigned big-endian B13:B14. In
+            13 records, the five temperature-band second counters sum to this duration after
+            division by 60 and flooring; the ten SOC bands sum to within 3 min.
         LAST_CYCLE_MINUTES_SOC_10_20:
           expression: B17
           unit: min
