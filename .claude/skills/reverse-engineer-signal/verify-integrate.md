@@ -37,11 +37,15 @@ Every outcome counts, not just success:
 - **Candidate still needs a live check → keep it `captured`** (a `verify`-type item)
   with the shipping, unverified signal in place, noting exactly what to test. The live check
   itself is a proposal to the user, never something to run on your own.
-- **"Nothing to decode here" is also a result → `done`.** If analysis proves the
+- **"Nothing new to decode here" is also a result → `done`.** If analysis proves the
   unmapped bytes are constants/padding, counters, checksums or exact mirrors of a mapped
   signal, record that finding *with its evidence* in the lead's notes and close it — the
   negative result is the deliverable (e.g. MCU 2102 B52/B53 = counter/checksum, HVAC
-  220100 FF-padding tail). Do NOT silently drop it.
+  220100 FF-padding tail). A likely but unconfirmed mirror can still be mapped as a separate,
+  unverified `ship: false` signal, with the candidate match and evidence in its notes. This
+  records the hypothesis for coverage and future investigations without streaming a likely
+  duplicate; keep the lead open with a verification follow-up if uncertainty remains. Do NOT
+  silently drop the finding.
 - **Only part done → keep it open with a follow-up**: update `notes`/`what_to_test` so
   the next pass starts where you stopped instead of re-deriving it.
 
@@ -66,5 +70,3 @@ Then consider contributing the profile upstream with **`canair contribute`** (al
 **`contributing-profiles`** skill first: it covers the scrubbing that gates the PR and
 the quality bar a shared profile must clear. For the bundled car, also consider an
 upstream wican-fw PR (repo link: `ioniq-reverse-engineering/part-numbers-and-references.md`).
-
-

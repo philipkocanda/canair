@@ -112,8 +112,10 @@ The levers that count as *evidence*:
   correlation or physics when a PID is co-polled with well-mapped ECUs. Pass
   **`--allow-offset`** (real mirrors often differ in zero or scale) and leave
   **`--mirror-match`** at 0.9 (`docs/concepts/analysis-techniques.md`). Beware a small
-  `--min-n`: noisy low bits match by chance. A "new" byte that merely mirrors a mapped one
-  is recorded with `ship: false`, not shipped twice.
+  `--min-n`: noisy low bits match by chance. Map a likely duplicate as its own provisional,
+  unverified signal with `ship: false`, and note the candidate match and evidence. Coverage
+  then tells future investigations the byte has a hypothesis, not a proven meaning, without
+  streaming a likely duplicate. Revisit it if later evidence disagrees.
 - **State discrimination** (`decode --discriminate state`, `--bytes`/`--bits`) — ranks by
   between-state vs within-state variance (F), surfacing thermal/mode/relay signals that
   shift by *power state* rather than by a driving anchor (an inverter temperature: charging

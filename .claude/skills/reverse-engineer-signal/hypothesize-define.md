@@ -67,10 +67,14 @@ usually means the offset landed on a PCI byte.
 
 New signals start **`--unverified` and shipping** (the default): a shipping, unverified
 candidate goes into the WiCAN profile with `--include-unverified` and streams live, so it
-is easy to test against reality — the whole point of a candidate. Only use `--no-ship` when a
-byte is *proven* bogus or redundant and you're keeping it for the research trail
-(padding, a counter, an exact mirror of a mapped signal). Write `--notes` as bare facts
-(`pid-cleanup` rule 2): byte offset, observed range/per-state values, the evidence.
+is easy to test against reality — the whole point of a candidate. Use `--no-ship` when a
+definition is useful for coverage or the research trail but should not be streamed (padding,
+a counter, or a likely redundant mirror). Map a likely mirror as its own provisional,
+unverified signal with `--no-ship`, even before the match is certain. Note the candidate
+reference and evidence so coverage records a hypothesis for future investigations without
+streaming a likely duplicate. Revisit or correct it if later evidence disagrees. Write
+`--notes` as bare facts (`pid-cleanup` rule 2): byte offset, observed range/per-state values,
+and evidence; for a mirror candidate, name the signal it may match.
 
 #### Seeding from third-party definitions (OBDb, OVMS, Torque sheets)
 
