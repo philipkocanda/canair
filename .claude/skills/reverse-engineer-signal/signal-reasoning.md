@@ -177,6 +177,13 @@ driving power is far out. Tells, each usable on its own:
   boundary, not noise.
 - **The correct band lines up with 0x80/0x100 of a byte.** Ask which values decode right
   and whether that range is one half of a byte's span.
+- **A 255 ceiling conflicts with an independent total.** If a byte-valued duration or counter
+  sticks at 255 while related bins or another measure imply a larger value, test the adjacent byte
+  as a possible high byte. Compare plausible signed/unsigned and endian interpretations with
+  `decode --try`/`--plot`; a real word should fit the quantity and its independent cross-checks.
+  Do not infer a word from `max: 255` alone: the neighbour may be a separate field, and 255 may be
+  a genuine saturation value. Use `canair bix` to confirm the byte indices and ensure the pair
+  does not cross an ISO-TP PCI byte.
 - **A low byte that never uses half its range.** A continuous signal's low byte covers
   0x00–0xFF about evenly. `decode --dump-bytes` shows it.
 - **A small enum next to a byte that wraps.** A clean 0/1/2 "mode" byte whose neighbour
