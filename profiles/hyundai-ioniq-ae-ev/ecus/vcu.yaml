@@ -565,11 +565,11 @@ VCU:
           max: "65535"
           source: canair 21F2 vs BMS:2101 charge flags 2026-10-21
           notes: >-
-            Event counter, 16-bit little-endian (B76 reads 3 in every capture, so the high byte is
-            unproven until B75 wraps). Only rises, flat within a cycle: 784 on 2026-07-22, 847 on
-            10-19, 857 on 10-30. From 07-30 to 08-15 each rise follows an ended AC charge or a
-            plugged-in preconditioning run; DC charges, drives and parked days added nothing. The
-            2026-10-21 parked 12 V top-up did not move it.
+            Event counter, 16-bit little-endian. Only rises, flat within a cycle. Values: 784 on
+            2026-07-22, 847 on 2026-10-19, 857 on 2026-10-30, 891 on 2026-11-28, 892 on 2026-11-29.
+            Earlier increments followed ended AC charges or plugged-in preconditioning; DC charges,
+            drives, parked days and a 12 V top-up did not change it. On 2026-11-29, it read 891
+            during charging at 07:54 (52.3% SOC), then 892 at 12:09 after the charge (94.2% SOC).
         VCU_ODOMETER:
           expression: (B14 | (B15 << 8) | (B17 << 16) | (B18 << 24)) / 256
           unit: km
