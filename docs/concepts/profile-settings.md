@@ -90,7 +90,12 @@ field is optional and has a default.
 
 `unit_guess_candidates` (list)
 :   Make-specific scalings for the slope-to-unit sniffer (`hunt`, `investigate`). Each entry has a
-    `factor` and a `label`. It can also have an `offset`, a `hint` and a `dimension`.
+    `factor` and a `label`. It can also have an `offset`, a `hint` and a `dimension`. The sniffer
+    prints a guess only for a tight fit (`r` of 0.9 or more, positive slope). It converts the fitted
+    slope and intercept to a scale and an offset. It then names the candidate that both match. With no
+    match, it names a round scale (`raw×2`, `raw/16`) and offset (`±40`, `±50`, `±100`) when the fit
+    snaps to one, or else prints nothing. Under `--per-session` it prints nothing, because that fit
+    centres each recording and biases the slope.
 
 
 ## Editor validation

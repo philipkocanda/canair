@@ -239,6 +239,32 @@ class TestSniffUnit:
         assert guess is not None
         assert "raw/4−50" in guess
 
+    def test_an_offset_outside_the_list_is_named_from_the_fit(self):
+        xs = [float(t) for t in range(-10, 60)]
+        ys = [x + 100 for x in xs]  # raw = physical + 100
+        assert cross_signal.sniff_unit(xs, ys).endswith("⇒ raw−100")
+
+    def test_a_scale_outside_the_list_is_named_from_the_fit(self):
+        xs = [float(t) for t in range(0, 70)]
+        ys = [x / 2 for x in xs]  # raw = physical / 2, so physical = raw * 2
+        assert cross_signal.sniff_unit(xs, ys).endswith("⇒ raw×2")
+
+    def test_a_slope_that_fits_no_scale_names_none(self):
+        # Mostly zero with a few steps: the mean residual is small for every candidate, but the
+        # slope is 0.044, which is raw * 22.7 and no scale of the list.
+        xs = [0.0] * 90 + [float(v) for v in range(10, 110, 10)]
+        ys = [0.0] * 90 + [v * 0.044 for v in range(10, 110, 10)]
+        assert cross_signal.sniff_unit(xs, ys) is None
+
+    def test_a_noisy_fit_names_none(self):
+        xs = [float(i) for i in range(60)]
+        ys = [x + (25 if i % 2 else -25) for i, x in enumerate(xs)]
+        assert cross_signal.sniff_unit(xs, ys) is None
+
+    def test_a_negative_slope_names_none(self):
+        xs = [float(i) for i in range(60)]
+        assert cross_signal.sniff_unit(xs, [-x / 100 for x in xs]) is None
+
     def test_unit_dimension_mapping(self):
         assert cross_signal.unit_dimension("km/h") == "speed"
         assert cross_signal.unit_dimension("V") == "voltage"

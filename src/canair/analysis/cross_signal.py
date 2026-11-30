@@ -35,7 +35,7 @@ from canair.analysis.corrmatrix import (
 )
 from canair.analysis.fill import FillPolicy
 from canair.analysis.physical.default_bands import DEFAULT_PHYSICAL_BANDS
-from canair.analysis.physical.unit_guess import DEFAULT_UNIT_CANDIDATES as _UNIT_CANDIDATES
+from canair.analysis.physical.unit_guess import sniff_unit, unit_dimension
 from canair.analysis.stats import correlation, linear_fit, partial_correlation, pearson
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.expression.inspect_bytes import (
@@ -150,87 +150,6 @@ def reference_is_absolute_level(
         return False  # near-zero baseline — DC offset doesn't dominate
     span = max(vals) - min(vals)
     return (span / abs(mean)) < max_rel_span
-
-
-# ---------------------------------------------------------------------------
-# Stats: unit sniffing (pearson/spearman/linear_fit live in canair.analysis.stats)
-# ---------------------------------------------------------------------------
-# The unit sniffer's candidate scalings live in canair.analysis.physical.unit_guess; this module
-# consumes the resolved list (imported above as _UNIT_CANDIDATES, as callers/tests expect).
-
-
-def unit_dimension(unit: str | None) -> str | None:
-    """Coarse physical dimension of a reference unit string (or None if unknown).
-
-    Used to gate the unit-guess domain hint: a candidate's flavour (voltage /
-    temperature / speed) is only shown when it agrees with the reference's own
-    dimension. Deliberately conservative — an unrecognized unit returns None so
-    the hint is left as-is rather than wrongly suppressed.
-    """
-    if not unit:
-        return None
-    u = unit.strip().lower()
-    if u in {"v", "mv", "kv", "volt", "volts"}:
-        return "voltage"
-    if u in {"°c", "c", "degc", "celsius", "°f", "f", "degf", "k", "kelvin"}:
-        return "temperature"
-    if u in {"km/h", "kmh", "kph", "mph", "m/s", "mps"}:
-        return "speed"
-    return None
-
-
-def sniff_unit(
-    xs: list[float],
-    ys: list[float],
-    ref_unit: str | None = None,
-    candidates: list[tuple[float, float, str, str | None, str | None]] | None = None,
-) -> str | None:
-    """Guess the physical scaling of candidate ``ys`` vs reference ``xs``.
-
-    For each known scaling ``physical = raw*factor + offset`` (``xs`` is the
-    reference in physical units, ``ys`` the raw candidate byte), measure how well
-    that formula reproduces the reference and pick the closest. Using the
-    ``offset`` — not just the slope — is what lets a ``raw−40`` temperature byte
-    be identified as a temperature rather than a plain ``×1`` scaling.
-
-    ``candidates`` is the resolved scaling list (see
-    :func:`canair.analysis.physical.unit_guess.resolve_unit_candidates`); ``None`` uses the
-    make-neutral built-ins.
-
-    ``ref_unit`` (the reference signal's unit, when known) gates the domain hint:
-    a candidate's flavour (e.g. "cell V") is suppressed when the reference is a
-    *different* dimension (e.g. a speed), leaving just the numeric scale — so a
-    speed reference no longer tags an RPM slope as a cell voltage. An unknown
-    ``ref_unit`` leaves the hint untouched (conservative).
-
-    Advisory only — returns a short human string (e.g. "slope≈0.6214 ⇒ raw×0.621
-    (km/h→mph)") or None when nothing fits well.
-    """
-    if candidates is None:
-        candidates = _UNIT_CANDIDATES
-    fit = linear_fit(xs, ys)
-    if fit is None:
-        return None
-    m, _c, _ = fit
-    if m == 0:
-        return None
-    n = len(xs)
-    ref_span = (max(xs) - min(xs)) or 1.0
-    ref_dim = unit_dimension(ref_unit)
-    best = None  # (normalised_residual, numeric_label, hint, dimension)
-    for factor, offset, numeric_label, hint, dimension in candidates:
-        resid = sum(abs((y * factor + offset) - x) for x, y in zip(xs, ys, strict=True)) / n
-        norm = resid / ref_span
-        if best is None or norm < best[0]:
-            best = (norm, numeric_label, hint, dimension)
-    if best is None or best[0] > 0.05:  # >5% of the reference range — no confident unit
-        return None
-    _norm, numeric_label, hint, dimension = best
-    label = numeric_label
-    # Show the domain hint unless a *known* reference dimension contradicts it.
-    if hint is not None and not (ref_dim is not None and ref_dim != dimension):
-        label = f"{numeric_label} ({hint})"
-    return f"slope≈{m:.4f} ⇒ {label}"
 
 
 # ---------------------------------------------------------------------------
@@ -638,7 +557,8 @@ def hunt_byte(
                 slope=m,
                 intercept=ic,
                 resid=resid,
-                unit_guess=sniff_unit(xs, ys, ref_unit, candidates),
+                # A per-session fit centres each recording, which biases the slope.
+                unit_guess=None if per_session else sniff_unit(xs, ys, ref_unit, candidates),
                 width=width,
             )
         )

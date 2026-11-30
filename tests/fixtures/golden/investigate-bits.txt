@@ -17,10 +17,10 @@
         also r=-1.000 vs IGPM:22BC04:INTERIOR_LAMP_AUTOCUT_RELAY n=274
     B10:7 [TRUNK_OPEN]  stateF=4.8  r=+1.000 vs IGPM:22BC05:LUGGAGE_LAMP_OUTPUT n=280 fit y=1.0000·x+0.00 slope≈1.0000 ⇒ raw (×1)
         also r=+1.000 vs IGPM:22BC07:TRUNK_OPEN_BC07 n=273
-    B12 [TAIL_LAMP_INTERIOR]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=43.6788·x+0.32 slope≈43.6788 ⇒ raw×0.02 (cell V)  enum
-    B12:2 [TAIL_LAMP_INTERIOR]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=0.9927·x+0.01 slope≈0.9927 ⇒ raw (×1)
-    B12:3 [TAIL_LIGHTS]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=0.9927·x+0.01 slope≈0.9927 ⇒ raw (×1)
-    B12:5 [LOW_BEAM]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=0.9927·x+0.01 slope≈0.9927 ⇒ raw (×1)
+    B12 [TAIL_LAMP_INTERIOR]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=43.6788·x+0.32  enum
+    B12:2 [TAIL_LAMP_INTERIOR]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=0.9927·x+0.01
+    B12:3 [TAIL_LIGHTS]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=0.9927·x+0.01
+    B12:5 [LOW_BEAM]  stateF=18.9  r=+0.863 vs IGPM:22BC05:LOW_BEAM_SWITCH n=280 fit y=0.9927·x+0.01
     B10 [DOOR_DRV_OPEN]  stateF=11.2  r=-0.753 vs BCM:22C00B:TYRE_TEMP_FR n=268 fit y=-2.2269·x+72.40  /10·[B10:B11] ≈ HV pack V  enum
     B10:5 [DOOR_DRV_OPEN]  stateF=53.6
     B10:0 [DOOR_RL_OPEN]  stateF=12.7
