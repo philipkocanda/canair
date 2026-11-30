@@ -20,7 +20,7 @@ commands by 30 to 55%. The later items cut the memory. The order to build them i
 
 ## Built
 
-Groups 1 to 3 (items 1 to 6, 8 and 14) are in the tree. The `--json` reports of `investigate BMS
+Groups 1 to 3 (items 1 to 6, 8 and 14) are committed as one commit, `ca982dfc`. The `--json` reports of `investigate BMS
 2101`, `investigate BMS 2101 --bits`, `investigate BMS` and `correlate`, and the text of
 `captures uds --summary` and `decode BMS 2101`, are byte-identical to the unchanged tree with
 `--until 2026-11-29`. `load_all_captures()` returns 499,903 equal rows in the same key order.
@@ -30,6 +30,12 @@ Groups 1 to 3 (items 1 to 6, 8 and 14) are in the tree. The `--json` reports of 
 | `decode BMS 2101` | 4.8 s, 921 MB | 3.0 s, 386 MB |
 | `captures uds --summary` | 4.6 s, 932 MB | 3.6 s, 725 MB |
 | `investigate uds BMS` (sweep) | 18.0 s, 1,020 MB | 9.6 s, 819 MB |
+
+The suite has 3 failing AutoPID build checks (`tests/integration/test_variant_consumers.py` and
+`tests/cli/commands/wican/test_autopid_show.py`). They fail on the parent commit `0541d8f7` too, so
+this work does not cause them.
+
+Next: group 4 (items 10, 11 and the `slots=True` step of 12), which needs only group 1.
 
 Choices made while building:
 
