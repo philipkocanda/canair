@@ -20,10 +20,11 @@ commands by 30 to 55%. The later items cut the memory. The order to build them i
 
 ## Built
 
-Groups 1 to 3 (items 1 to 6, 8 and 14) are committed as one commit, `ca982dfc`. The `--json` reports of `investigate BMS
-2101`, `investigate BMS 2101 --bits`, `investigate BMS` and `correlate`, and the text of
-`captures uds --summary` and `decode BMS 2101`, are byte-identical to the unchanged tree with
-`--until 2026-11-29`. `load_all_captures()` returns 499,903 equal rows in the same key order.
+Groups 1 to 3 (items 1 to 6, 8 and 14) are committed as one commit, `ca982dfc`. The `--json`
+reports of `investigate BMS 2101`, `investigate BMS 2101 --bits`, `investigate BMS` and
+`correlate`, and the text of `captures uds --summary` and `decode BMS 2101`, are byte-identical to
+the unchanged tree with `--until 2026-11-29`. `load_all_captures()` returns 499,903 equal rows in
+the same key order.
 
 | Command | Before | After groups 1 to 3 |
 |---|---|---|
