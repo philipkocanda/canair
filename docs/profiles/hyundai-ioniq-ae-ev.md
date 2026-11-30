@@ -96,9 +96,11 @@ feedback, and separate PTC and heat-pump/compressor signals. `220100` also carri
 voltages of the door actuators (5 V over 255 counts). The driver and passenger mode doors and the
 intake door are verified against a narrated mode cycle and the shop manual's voltage table. The
 temperature door, the defrost door and a photo-sensor candidate (`220100` B14) are unverified.
-`220100` B34 is a humidity candidate, and `2201A0` B21/B23 and the thermal node at `2201A2` B43
-stay undecoded; none is a verified preconditioning-on signal. The VCU departure schedule is
-broadcast on P-CAN `0x57A`, not copied into an HVAC UDS PID.
+`220100` B34 is the cabin relative humidity in %, read from the auto defogging sensor; it reads 0
+while the blower is off. Its evidence is outdoor weather at cold-soak starts, the A/C start and
+the blower power draw, and it awaits a breath test or an in-cabin hygrometer. `2201A0` B21/B23 and
+the thermal node at `2201A2` B43 stay undecoded; none is a verified preconditioning-on signal. The
+VCU departure schedule is broadcast on P-CAN `0x57A`, not copied into an HVAC UDS PID.
 
 `2201A1` carries unverified compressor candidates: commanded and measured speed, a state code (no
 HV, standby, running) and a temperature. `220100` B42 tracks compressor-power presence during both

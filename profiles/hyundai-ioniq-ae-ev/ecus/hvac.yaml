@@ -84,11 +84,12 @@ HVAC:
       vehicle_states: ["ON", IG3]
       notes: >-
         38-byte response (35 data bytes after the DID): the sensor inputs and the door actuator
-        feedback voltages, in the order of the dealer tool's current-data list. Set temperature, fan
-        level and the heat demand are not here. The door feedbacks read 5 V over 255 counts.
-        HVAC_DUCT_TEMP_1 and _2 are the vent and floor duct sensors of the shop manual; which is
-        which is open. Constant in all 5057 captures: B5=0x7E, B6=0x50, B7=0x07, B9=0xC8 (the
-        support map), and 0xFF at B10, B18, B19, B21, B23, B25-B31, B33, B39, B41, B43 and B44.
+        feedback voltages, in the order of the dealer tool's current-data list. B34 is the cabin
+        humidity (0 while the blower is off, like 2201A0 B50) and B14 a photo-sensor candidate. Set
+        temperature, fan level and the heat demand are not here. The door feedbacks read 5 V over
+        255 counts. HVAC_DUCT_TEMP_1 and _2 are the vent and floor duct sensors of the shop manual;
+        which is which is open. Constant in all 5057 captures: B5=0x7E, B6=0x50, B7=0x07, B9=0xC8
+        (the support map), and 0xFF at B10, B18, B19, B21, B23, B25-B31, B33, B39, B41, B43 and B44.
         2201A3 B33-B36, B39 and B41 carry copies of B15, B22, B17, B20, B35 and B34.
       source: Original WiCAN config
       verified: false
@@ -176,20 +177,28 @@ HVAC:
           notes: >-
             Name is unconfirmed. 8-61 °C across 1758 captures; 55-57.5 °C during heat-pump heating
             at a 30 °C set point (2026-07-22), 15.5-26.5 °C under A/C (2026-07-21).
-        HVAC_UNKNOWN_B34:
+        HVAC_HUMIDITY:
           expression: B34
           min: "0"
           max: "100"
-          source: HVAC heating/preconditioning comparisons, 2026-08-08 to 2026-11-29
+          source: "Cross-checks 2026-11-30: outdoor weather at cold-soak starts, A/C dehumidification, blower gating, Clausius-Clapeyron slope; shop manual auto defogging sensor"
           notes: >-
-            Observed 0-94; 0 in 2028 of 5057 captures, including all 539 of 2026-11-27 to 2026-11-30
-            (climate off). Humidity (auto defogging sensor, % RH) is a candidate: the byte sits just
-            before the defrost door feedback in the page, and the shop manual gives the sensor a 0 %
-            substitute value. Not tested against a humidity reference. On 2026-10-25 it went 0 to 83
-            at PTC-request onset, peaked at 85, followed the request ramp-down, then returned to 0
-            (Spearman 0.998, n=234). On 2026-08-08 it fell 53 to 41 before the PTC request, rose to
-            57 during it, then decayed to 0. Not a power decode. 2201A3 B41 is a copy.
+            Relative humidity of the cabin air at the auto defogging sensor (ADS) on the windscreen,
+            1 % per count; 0 whenever the blower is off, so read it only while it runs. Not
+            verified: no in-cabin hygrometer or breath test yet. Evidence: (1) 0 in 1946 rows with
+            54 W median 12 V draw and above 0 in 2789 rows with 276 W, only 13 of 4748 rows disagree
+            (VCU_AUX_POWER, B50 as the blower flag); on 2026-10-25 it fell to 0 at 07:30:51 as the
+            draw fell from about 150 to 54 W. (2) Cold-soaked starts match open-meteo outdoor
+            humidity for a point near De Bilt: 93 against 93 % (2026-11-22, cabin 2.5 °C), 86
+            against 86 (2026-11-07), 83 against 93 (2026-10-22). (3) While the cabin warms, ln(B34)
+            falls 0.058 per °C on 2026-11-22 (r=-0.85), against 0.06 expected for constant moisture.
+            (4) The A/C compressor start on 2026-07-30 10:19 dropped it 21 to 17 % while the cabin
+            cooled, and it recovered after the compressor stopped. (5) Hot, sun-heated cabins read
+            8-15 %, as air at a hot sensor would. The 2026-10-25 and 2026-08-08 fits to the PTC
+            request were the cabin warming and the blower stopping, not a power signal. 2201A3 B41
+            is a copy.
           verified: false
+          unit: "%"
         HVAC_PHOTO_SENSOR:
           expression: B14
           min: "0"
@@ -200,7 +209,10 @@ HVAC:
             BCM_AMBIENT_LIGHT (Spearman 0.87, n=4620): 0 in 1646 of 1650 time-joined rows with the
             BCM value at 1-29, never 0 in 677 rows at 120-199, and 3-54 once the BCM value is at its
             ceiling (n=703). Rows with the BCM value at 0 are left out: it reads 0 in full daylight
-            in some sessions. 2201A0 B33 carries it at about twice the resolution.
+            in some sessions. Confounded by sun heating: it also tracks the cabin temperature
+            (r=0.64) and the ambient temperature (r=0.62), and with the cabin temperature controlled
+            its r against BCM_AMBIENT_LIGHT falls to 0.55. 2201A0 B33 carries it at about twice the
+            resolution.
           verified: false
         HVAC_DEFOG_DOOR_V:
           expression: B35*0.0196
@@ -497,8 +509,11 @@ HVAC:
           max: "255"
           source: coverage analysis 2026-07-23; HVAC audit 2026-10-22
           notes: >-
-            250 distinct values (0-255) across 2256 captures; consecutive samples mostly differ by 0
-            or a few counts. No correlation found.
+            0-255, 250 distinct values; consecutive samples differ by 0 or a few counts. 0 whenever
+            the blower is off, like HVAC_HUMIDITY: both are 0 together in 1946 time-joined rows, and
+            exactly one of them is 0 in 13 of 4748 (single-sample glitches). A blower-running flag,
+            probably the blower motor current or control signal. Not proportional to VCU_AUX_POWER
+            (r=0.28) or to the blower feedback level.
         HVAC_BLOWER_FAN_SPEED:
           expression: B18
           max: "121"
@@ -568,7 +583,7 @@ HVAC:
           notes: >-
             220100 HVAC_PHOTO_SENSOR at about twice the resolution: B33 = 1.94 x 220100 B14 + 0.35
             (r=0.989, n=4915 no-fill rows); 0-107. Live in IG3-only captures, unlike most of this
-            page.
+            page. Same sun-heating confound as B14.
           ship: false
     2201A1:
       response_frames: 9
@@ -986,14 +1001,17 @@ HVAC:
           unit: V
           min: "0"
           max: "5"
-        HVAC_UNKNOWN_B34_MIRROR_B41:
+        HVAC_HUMIDITY_MIRROR_B41:
           expression: B41
           source: canair investigate HVAC 2201A3 --fill none
           verified: false
           notes: >-
-            Near-copy of HVAC:220100:HVAC_UNKNOWN_B34: r=0.999, fit y=0.9991*x+0.03 over 2358
-            aligned rows. Duplicate byte; retained off-device to close the mapping gap.
+            Near-copy of HVAC:220100:HVAC_HUMIDITY: r=0.999, fit y=0.9991*x+0.03 over 2358 aligned
+            rows. Duplicate byte; retained off-device to close the mapping gap.
           ship: false
+          unit: "%"
+          min: "0"
+          max: "100"
         HVAC_MODE_DOOR_DRV_MIRROR_B35:
           expression: B35*0.0196
           source: canair HVAC cross-page comparison, 2026-11-07
@@ -1221,8 +1239,8 @@ HVAC:
       updated: "2026-10-22"
       notes: >-
         The Ioniq 5 220100 signals mostly do not port: (B15/2)-40 gives no sensible temperature (B15
-        is the temperature door feedback, HVAC_TEMP_DOOR_V) and B34 (HVAC_UNKNOWN_B34) is not a
-        temperature. Vehicle speed at bix 232 does port (B38, HVAC_VEHICLE_SPEED).
+        is the temperature door feedback, HVAC_TEMP_DOOR_V) and B34 is the humidity (HVAC_HUMIDITY),
+        not a temperature. Vehicle speed at bix 232 does port (B38, HVAC_VEHICLE_SPEED).
       sources:
         - "OBDb Ioniq 5 — 220100 signals (did not port to the 2017)"
     - type: decode
@@ -1251,12 +1269,25 @@ HVAC:
       updated: "2026-10-22"
       result: >-
         B14 follows BCM_AMBIENT_LIGHT (Spearman 0.87, n=4620): photo sensor candidate
-        (HVAC_PHOTO_SENSOR). B35 is the defrost door feedback (HVAC_DEFOG_DOOR_V). B34 is still
-        open; humidity is the candidate.
+        (HVAC_PHOTO_SENSOR). B35 is the defrost door feedback (HVAC_DEFOG_DOOR_V). B34 is the cabin
+        relative humidity in % (HVAC_HUMIDITY), 0 while the blower is off: cold-soak starts match
+        outdoor humidity (93 against 93 %), and an A/C start lowers it. Not verified against an
+        in-cabin hygrometer.
       notes: >-
-        B34 does not follow the blower (r=-0.07, 2026-07-26) and reads 0 with the climate off. Open:
-        breathe on the windscreen sensor with the climate on and see whether B34 rises; cover the
-        dash sensor and see whether HVAC_PHOTO_SENSOR falls.
+        Open: verify HVAC_HUMIDITY with a breath test or a hygrometer, verify HVAC_PHOTO_SENSOR by
+        covering the dash sensor, and see whether a high HVAC_HUMIDITY in AUTO opens the defrost
+        door (HVAC_DEFOG_DOOR_V to 1.7 V). HVAC_PHOTO_SENSOR also rises with the cabin and ambient
+        temperature (r=0.64 and 0.62, sun heating), so its tie to light is weaker than it looks:
+        r=0.55 against BCM_AMBIENT_LIGHT with the cabin temperature controlled.
+      capture_protocol: >-
+        Parked READY or ON, windows shut, climate AUTO off, fan 2, recirculation on, A/C off. canair
+        monitor HVAC:220100,2201A0 VCU:2102 --save --label 'HVAC humidity breath test' --state
+        READY, press s to note each step. 1) 2 min baseline. 2) Exhale five breaths at the top of
+        the windscreen behind the mirror: HVAC_HUMIDITY should rise within seconds and fall in about
+        a minute. 3) Hold a damp cloth in front of the sensor for 30 s. 4) A/C on, fan 4, 5 min: it
+        should fall as the compressor runs. 5) Climate off for 1 min: it reads 0. 6) Dash sensor:
+        cover it with a hand for 30 s and note HVAC_PHOTO_SENSOR. With a phone or Home Assistant
+        hygrometer on the dash, log it every 30 s and rank with canair correlate --against-file.
     - type: decode
       target: 2201A1/A2/A3 sensor pages
       status: captured

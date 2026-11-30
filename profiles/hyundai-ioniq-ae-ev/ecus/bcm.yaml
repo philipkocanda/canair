@@ -580,7 +580,8 @@ BCM:
             Raw count, higher = brighter: 9-55 after dark, 245-246 (ceiling) in daylight, 51-246
             while parked charging on an afternoon. Reads 0 through some daytime sessions
             (2026-07-21, 2026-08-09), so 0 is not darkness. HVAC:220100:HVAC_PHOTO_SENSOR follows it
-            (Spearman 0.87, n=4620). Auto-headlight threshold not captured.
+            (Spearman 0.87, n=4620) but also tracks the cabin temperature, and with that controlled
+            r falls to 0.55. Auto-headlight threshold not captured.
         BCM_IGN_SUPPLY_V:
           expression: B28*0.08
           unit: V
