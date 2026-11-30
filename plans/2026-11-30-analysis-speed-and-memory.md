@@ -1,6 +1,6 @@
 # Analysis commands: processor time and memory
 
-Status: **in progress** (2026-11-30): groups 1 to 3 are built, see "Built". Written from a
+Status: **in progress** (2026-11-30): groups 1 to 4 are built, see "Built". Written from a
 profiling pass over the offline analysis commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only.
 No profile data changed and nothing was sent to the car. The reason for the pass: the commands run
 slowly on less powerful hardware.
@@ -36,8 +36,31 @@ The suite has 3 failing AutoPID build checks (`tests/integration/test_variant_co
 `tests/cli/commands/wican/test_autopid_show.py`). They fail on the parent commit `0541d8f7` too, so
 this work does not cause them.
 
-Next: group 4 (items 10, 11 and the `slots=True` step of 12), then the capture-clock plan. The
-order of the two plans is in "Order against the capture-clock plan".
+Group 4 (items 10, 11 and the `slots=True` step of 12) is committed as `db315787`. The six
+reports above are byte-identical to the recording of the tree before it, with `--until
+2026-11-29`, and the full suite passes. Next: the capture-clock plan. The order of the two plans is
+in "Order against the capture-clock plan".
+
+Choices made while building group 4:
+
+- **Item 10, no cache.** `payload_to_wican_bytes` builds the frame by slicing and keeps no memo.
+  A cache of the 150,088 distinct payloads added 80 MB to `decode BMS 2101` (421 to 497 MB), and
+  `investigate BMS 2101` and `correlate` ran no faster with it. A payload that is not plain hex
+  pairs (odd length, a sign) takes the old lenient parse. `payload_to_wican_frame` is shorter and
+  returns the same list. The unused `_payload_to_wican_frame` alias is gone.
+- **Item 11, counted from the index lists.** The plan says to count inside `join_indices`. That
+  needed a second function in `analysis/align.py`, which is at its line ceiling, and a new module
+  would have raised the parser-build module ceiling. `_rank_bucket_pair` instead counts the rows
+  whose candidate lies more than `tol_s` from the reference. A filled row has no candidate within
+  `tol_s`, and a direct row does, so the count equals the old strict-join difference. `join_timing`
+  counts held rows the same way. The pass over the pairs is cheap against the second join it
+  replaces.
+- **Item 12, `TimePoint`.** `slots=True` only. The columnar form still waits for group 7.
+- **Ceilings.** `analysis/align.py` stays at 931 lines and `uds/byteindex.py` at 541. No baseline
+  changed.
+
+`investigate BMS 2101` went from 25.3 s and 2.30 GB to 23.4 s and 2.07 GB on this group. The
+memory gain is mostly the slots.
 
 Choices made while building:
 
@@ -232,7 +255,7 @@ capture-clock plan" says otherwise.
 | 1 | 1, 2, 3 | **done**, `ca982dfc` | The numeric loops in `analysis/`. One gate covers all three: byte-identical reports. | – |
 | 2 | 4, 5, 8, 14 | **done**, `ca982dfc` | The loader and its helpers do the same work fewer times. The rows it returns stay equal. | – |
 | 3 | 6 | **done**, `ca982dfc` | It changes what the loader builds for a caller, so it has its own tests for `_capture_idx` and the session ends. | Group 2 |
-| 4 | 10, 11, and the `slots=True` step of 12 | next | Small, identical output, and independent of the capture-clock plan. | Group 1 |
+| 4 | 10, 11, and the `slots=True` step of 12 | **done**, `db315787` | Small, identical output, and independent of the capture-clock plan. | Group 1 |
 | 5 | 13 | decided, waits | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
 | 6 | 9, then 7 | waits | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
 | 7 | 12 | waits | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
@@ -266,7 +289,7 @@ The sequence from here:
 
 | Step | Work | Why here |
 |---|---|---|
-| 1 | Group 4 of this plan | Small, identical output, and it ends the edits to `analysis/align.py` and `analysis/corrmatrix.py` that this plan needs before the clock work starts. |
+| 1 | Group 4 of this plan (**done**) | Small, identical output, and it ends the edits to `analysis/align.py` and `analysis/corrmatrix.py` that this plan needs before the clock work starts. |
 | 2 | Clock plan, stage 1, **with item 9 inside it** | Stage 1 puts the instant on each row and keeps legacy output identical. Item 9 is the same change seen from the cost side: build one instant per capture and one list of epoch seconds per PID, and add no second cache. |
 | 3 | Clock plan, stages 2 and 3 | The new format, then the migration of the bundled profiles. |
 | 4 | Item 7, and group 5 (item 13) | Item 7 skips files by date, so it needs the file rule that stage 3 settles. Item 13 changes report values, so it goes after the clock work that needs identical reports. Build it as its own commit. |
