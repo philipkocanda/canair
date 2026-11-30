@@ -1,0 +1,254 @@
+# Analysis commands: processor time and memory
+
+Status: **proposed** (2026-11-30). Written from a profiling pass over the offline analysis
+commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was
+sent to the car. The reason for the pass: the commands run slowly on less powerful hardware.
+
+**Result.** The cost sits in three places, and none of them needs a new dependency.
+
+1. **The loader.** Every command that reads captures builds one 27-key dict per poll for the
+   whole store: 498,822 dicts, 3 to 4 s and about 880 MB, before the command does its own work.
+2. **The numeric loops.** The correlation sums run through Python generator expressions, and one
+   function is quadratic by accident.
+3. **The series.** Each sample of each series is its own object, and each series converts the
+   same capture timestamps again.
+
+Stage 1 below keeps every report byte-identical and cuts the processor time of the heaviest
+commands by 30 to 55%. The later stages cut the memory.
+
+## Measured (2026-11-30)
+
+- Tree: commit `5027f1f6`. Every item below was checked again against `16a8d2d4`: the code it
+  names is unchanged there.
+- Corpus as of 2026-11-29: 53 capture files, 436 sessions, 190,911 stored rows that expand to
+  498,822 rows in memory, 28 MB on disk.
+- Machine: Apple M4 Pro, macOS 27.2.1, Python 3.15.2. Other work ran on the machine at the same
+  time (load average about 5), so the table gives processor time in user mode, not wall time.
+  Repeated runs differ by about 15%.
+- Method: `/usr/bin/time -l` for time and peak memory (maximum resident set size), `cProfile` for
+  the shares. `cProfile` inflates code that makes many small calls, so a share is a guide to
+  where the time goes, not a wall-time fraction.
+- Prototypes of items 1 to 5 and 13 were applied in memory to a copy of the tree, and the
+  `--json` output of each command was compared with the unchanged run. The prototypes are not in
+  the tree.
+
+| Command | Time | Peak memory | With items 1 to 5 | With item 13 too |
+|---|---|---|---|---|
+| `captures uds --summary` | 4.5 s | 906 MB | 3.8 s, 750 MB | – |
+| `investigate uds BMS` (sweep of 13 PIDs) | 18 s | 993 MB | 10 s, 829 MB | 10 s |
+| `investigate uds BMS 2101` | 47 s | 2.4 GB | 33 s, 2.2 GB | 23 s |
+| `correlate uds` | 56 s | 1.8 GB | 33 s, 1.9 GB | 24 s |
+| `investigate uds BMS 2101 --bits` | 128 s | 4.2 GB | 57 s, 4.0 GB | 52 s |
+
+- Output with items 1 to 5: byte-identical for all five commands.
+- Output with item 13: `r` differs by up to 2.2e-15, and hits with an equal score change places.
+- `correlate uds` gains 150 MB with items 1 to 5, because the rows now stay alive for the whole
+  run instead of being read three times. Items 6 and 12 remove more than that.
+- `decode BMS 2101` and `search` take 4.6 s and about 900 MB. Almost all of it is the loader.
+
+Where the profiled time goes:
+
+| Command | Largest shares |
+|---|---|
+| `investigate uds BMS 2101` | `best_partners` 37%, building the 619 anchor series 16%, the loader 9%, `discriminability` 7%, `physical_scan` 5% |
+| `investigate uds BMS 2101 --bits` | `best_partners` 50%, `discriminability` 24%, `sniff_unit` 4%, `_bucket` 2% |
+| `correlate uds` | `correlate_matrix` 63%, three store reads 16%, building the series 13% |
+| `investigate uds BMS` (sweep) | the loader 24%, `discriminability` 23%, `physical_scan` 22%, YAML parsing 7% |
+
+## Findings
+
+### L. The loader
+
+| # | What | Evidence |
+|---|---|---|
+| L1 | `captures/store.py::flatten_session` builds a 27-key dict per poll, and 15 of the keys repeat the session. | A row dict is 832 bytes. 498,822 rows are 415 MB of dicts alone. Peak memory is 174 MB after the JSON parse, 278 MB after fold expansion and 895 MB after flattening. |
+| L2 | The same function repeats session-level work for every row. | Per row it calls `session_revisions(session)` (a new dict), `list(vehicle_states)`, `str(session.get("variant"))`, the ECU name lookup, and builds a new state list from the span. Of the 3.2 s load, the file read is 0.01 s, `json.loads` 0.09 s and fold expansion 0.58 s. |
+| L3 | A view of one PID loads every PID. | `load_pid_captures("BMS", "2101")` builds 498,822 rows to keep 18,050: 3.24 s and 872 MB. |
+| L4 | A date scope is applied after the whole store is loaded. | `--today`, `--date`, `--since` and `--last-session` filter the flattened rows. All 436 sessions carry the date of the file they are in. |
+| L5 | `correlate uds` reads the store three times. | `discover_signal_specs`, `_scope_keep_flags` and `_gather_series` each call `load_all_captures`: 1,308 `flatten_session` calls for 436 sessions. `investigate` already passes `entries=`. |
+| L6 | The duplicate check keeps the JSON text of every session. | `captures/merge.py::session_key` returns the full text, and `load_all_captures` holds all of it in a set: 60 MB and 0.17 s per load. |
+
+### N. The numeric loops
+
+| # | What | Evidence |
+|---|---|---|
+| N1 | `analysis/cross_signal.py::discriminability` is quadratic. | The `within` sum recomputes the group mean for every value. One call on 18,000 values in three groups takes 228 ms, and 1.0 ms with the mean computed once per group. The result is identical. |
+| N2 | `analysis/corrmatrix.py::best_partners` buckets the targets again for every anchor bucket. | `_bucket(targets)` runs 54 times in one `--bits` call. Each run builds and hashes a tuple of every target clock. |
+| N3 | The covariance pass and `_sub_stats` feed `math.fsum` from generator expressions. | A pass over 4,000 values takes 126 µs. `math.fsum(map(operator.mul, a, b))` takes 82 µs and returns the same bits. `math.sumprod(a, b)` takes 13 µs and does not. One `correlate uds` calls `math.fsum` 155,806 times, and the covariance pass alone multiplies 485 million pairs. |
+| N4 | `_rank_bucket_pair` joins twice when forward fill is on. | The second, strict `join_indices` call only counts the filled rows. `correlate uds` makes 2,594 joins, and `join_indices` is the largest single cost in the profile of the `math.sumprod` prototype. |
+
+### S. The series
+
+| # | What | Evidence |
+|---|---|---|
+| S1 | A capture's instant is derived again in every pass. | `captures/dates.py::entry_datetime` runs 2.5 million times in one `investigate` and 3.0 million times in one `correlate`, for 498,822 rows. |
+| S2 | Every series converts the same instants to epoch seconds. | `analysis/align.py::prepare_series` calls `datetime.timestamp()` per sample per series: 11.8 million calls in `investigate`, 10.7 million in `correlate`, 277 ns each. All series of one PID share one clock. |
+| S3 | `uds/byteindex.py::payload_to_wican_bytes` builds the frame through a list of tuples. | 6.2 µs for a 62-byte payload. A version with `bytes.fromhex` and slices takes 0.91 µs and returns the same bytes. Only 150,088 of the 498,476 payloads are distinct. |
+| S4 | `analysis/align.py::TimePoint` is a dataclass without slots, one per sample per series. | 128 bytes per sample with its value, 88 with `slots=True`. `prepare_series` adds 32 bytes per sample for the epoch list, and again for the hold list. `investigate --bits` on BMS 2101 holds about 11 million samples (an estimate from the series counts). |
+
+### E. The environment
+
+| # | What | Evidence |
+|---|---|---|
+| E1 | PyYAML runs without libyaml in this environment, and nothing says so. | `yaml.__with_libyaml__` is `False` under Python 3.15.2. `core/yaml_io.py` falls back to the pure-Python loader. `load_pids` takes 0.41 s per process. The cause was not checked. |
+| E2 | `states/vocabulary.py::load_states` is not memoised. | One sweep parses `vehicle_states.yaml` 133 times, 3 ms each. |
+
+## Proposals
+
+### Stage 1: identical output
+
+Each item keeps every report byte-identical. Land them as one change.
+
+1. **Compute each group mean once in `discriminability`** (N1).
+2. **Bucket the targets once in `best_partners`** (N2).
+3. **Replace the generator expressions in `analysis/corrmatrix.py`** (N3) with `map` over
+   `operator.mul`, `math.isfinite` and `pow`. Keep `pow(d, 2)`: a multiply is not bit-identical
+   (see the notes in `plans/2026-08-04-join-and-correlation-performance.md`).
+4. **Read the store once in `correlate uds`** (L5). Load in `run`, and pass `entries=` to
+   `discover_signal_specs`, `_scope_keep_flags` and `_gather_series`, as `investigate` does.
+   `investigate --independent-of` still reads the store a second time: pass the rows there too.
+5. **Hoist the session-level values out of the row loop in `flatten_session`** (L2). Build them
+   once per session, build the state list once per span, and look each rx address up once per
+   session. Prototype: 2.87 s to 1.78 s and 874 MB to 714 MB, with equal rows in the same key
+   order. The rows of one session then share their list and dict values. A text search found no
+   code that changes those values in place. Make them tuples, or add a test that fails on a
+   change in place.
+
+### Stage 2: load less
+
+6. **Filter by ECU and PID while flattening** (L3). `load_all_captures` takes an optional set of
+   `(ECU, PID)` pairs and builds no row for a capture outside it. `load_pid_captures` and
+   `load_signal_captures` pass theirs. Prototype for one PID: 3.24 s to 1.23 s and 872 MB to
+   310 MB, with the same 18,050 rows.
+   - Filter after fold expansion, not before. A session with rows out of time order expands in an
+     order that depends on every stored row, and `_capture_idx` must keep naming the same row.
+   - `session_end_times` needs the last instant of each session over every PID. Compute it from
+     the session, not from the filtered rows.
+7. **Skip capture files outside the date scope before parsing them** (L4). A scope of one day
+   loads in 0.36 s and 167 MB. The rule depends on what a file name means, and
+   `plans/2026-11-30-utc-capture-clock.md` changes that: see Relation to other plans.
+8. **Keep a digest in the duplicate check, not the text** (L6). `session_key` stays as it is for
+   its other callers. The loader stores `hashlib.blake2b` of the key.
+
+### Stage 3: one instant and one frame per capture
+
+9. **Derive a capture's instant once** (S1, S2). `flatten_session` puts the instant on the row.
+   `LoadedPid` keeps one list of epoch seconds per PID, and each series of that PID refers to it
+   instead of converting its own copy. `_bucket` can then compare clocks by identity before it
+   hashes them.
+10. **Build the frame from `bytes.fromhex` and slices, and memoise it by payload string** (S3).
+    `payload_to_wican_frame` stays for the callers that need the payload index of each byte.
+11. **Count the filled rows inside `join_indices`** (N4), so that `_rank_bucket_pair` joins once.
+
+### Stage 4: columnar series
+
+12. **Hold a PID's series as columns** (S4): one clock, one hold vector, and one `bytes` or
+    `array('d')` column per signal. That is 1 to 8 bytes per sample instead of 128 or more. This
+    changes the type that `extract_series`, the `build_*_series` functions, `prepare_series` and
+    their callers exchange, so it needs its own design note before code.
+    - First step, on its own: `@dataclass(slots=True)` on `TimePoint`, 128 to 88 bytes.
+
+### Stage 5: a faster sum (decision needed)
+
+13. **Use `math.sumprod` for the covariance, the sum of squares and the lag-1 sum** (N3). It is
+    in the standard library from Python 3.12, which is the minimum version already.
+    - It is 9.7 times faster on the covariance pass.
+    - It is more exact than `fsum` over rounded products, so it is not bit-identical. In the
+      prototype, `r` moved by up to 2.2e-15. That is enough to reorder hits that tie, such as
+      several pairs at `|r| = 1.000`.
+    - `analysis/stats.py::pearson` must change in the same commit, or the bucketed sweep and the
+      pair-at-a-time path disagree.
+    - The tie-break needs a rule that survives the last bit, such as a sort on `r` rounded to 12
+      digits before the pair position. The tests that pin tie order need new expected values.
+
+### Environment
+
+14. **Memoise `load_states`** (E2) per profile cache key, cleared by the editor that writes
+    `vehicle_states.yaml`, in the way `ecus/pids.py` clears its cache.
+15. **Make the slow YAML loader visible** (E1). Show the loader in the build information that
+    `canair --version` prints, and name libyaml in the install page. A cache of the parsed ECU
+    definitions is a later option if the loader stays slow on the target hardware.
+
+## Priorities
+
+| Order | Items | Why |
+|---|---|---|
+| 1 | 1 to 5 | Small, no output change, 30 to 55% of the time of the heaviest commands |
+| 2 | 6, 8, 14 | The single-PID views drop from about 900 MB to about 300 MB |
+| 3 | 9 to 11 | The largest remaining costs after stage 1. Item 9 depends on the capture-clock plan |
+| 4 | 13 | Halves `correlate` again, but changes output. Needs a decision |
+| 5 | 12 | The only item that brings `--bits` far below 4 GB. Needs a design note |
+| 6 | 7, 15 | Item 7 waits for the capture-clock plan |
+
+## Relation to other plans
+
+- `plans/2026-08-04-join-and-correlation-performance.md` (done) introduced the bucketed join and
+  the hoisted statistics, with a byte-identical gate. It ruled numpy out and recorded why
+  `d ** 2` must stay. Items 2, 3 and 11 continue that work inside the same gate. Item 13 leaves
+  the gate on purpose.
+- `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (in progress) holds the speed
+  findings P1 to P3. Its items 34 and 35 are done: the numbers in this plan were measured after
+  them. Finding L5 is the `correlate` counterpart of its P2. Its item 36 (`--find-mirrors
+  --bits`) is not covered here.
+- `plans/2026-11-30-utc-capture-clock.md` (proposed) has `flatten_session` put a UTC instant on
+  each row. Item 9 is the same change seen from the cost side. Build it once, in that plan's
+  session clock, and do not add a second cache of the instant. That plan also names a file after
+  the UTC date of the session start and stops cutting a session at midnight. After it, a session
+  can run past the date of its file, so item 7 may skip a file only on a bound that the start of
+  a session decides.
+- `plans/2026-10-30-folded-captures-and-keep-all-default.md` (done) made keep-all the default.
+  The store grows with every recording, so the loader cost in L1 to L4 grows with it.
+- `plans/2026-08-04-expression-evaluator-performance.md` (done) compiled and cached expressions.
+  `evaluate_expression` is not a large cost today: 4.6 million calls take 2% of `investigate`.
+
+## Non-goals
+
+- No numerical dependency. numpy stays out, as the 2026-08-04 plan decided. `math.sumprod` is in
+  the standard library.
+- No change to a coefficient's meaning, or to the `min_r`, `min_n` and `--join-tol` defaults.
+- No change to the capture file format. Folding already keeps the files small, and the JSON
+  parse is 0.09 s.
+- No cache of flattened rows on disk. It would not reduce memory, and items 6 and 7 remove most
+  of the load time.
+- No parallel processing. The work is bound by one core and by memory, and a second process
+  would hold a second copy of the rows.
+- Not the `param` to `signal` identifier rename (`plans/2026-08-06-signal-naming-convention.md`).
+
+## Not measured
+
+- Hardware weaker than the test machine. The ratios should hold. The absolute times will not.
+- `hunt`, `align`, `decode --corr`, `correlate --bytes`, `correlate --find-mirrors`,
+  `investigate --counters` in a profiler, and every broadcast-frame command.
+- Other profiles. The other bundled stores are 1 MB or less.
+- The test suite against the prototypes. Only the `--json` output of the five commands in the
+  table was compared.
+
+## Verification
+
+Each check uses the bundled profile and the corpus as of 2026-11-29.
+
+- Items 1 to 5: the `--json` output of `canair investigate BMS 2101`, `canair investigate BMS
+  2101 --bits`, `canair investigate BMS` and `canair correlate` is byte-identical before and
+  after, and so is the text of `canair captures uds --summary`.
+- Item 1: a test compares `discriminability` with the current formula on random groups, and a
+  call with 20,000 values finishes inside a bound loose enough for a slow runner.
+- Items 4 and 6: a test counts the calls that parse a capture file. `correlate`, `investigate`
+  and `decode` parse each file once per run.
+- Item 5: `load_all_captures` returns rows equal to those of the current function, in the same
+  key order.
+- Item 6: `load_pid_captures` returns the same rows with the same `_capture_idx` as today, also
+  for a session whose rows are out of time order.
+- Item 13: the tests that pin tie order pass with their new expected values, and no `r` in the
+  four `--json` reports above moves by more than 1e-12.
+- Memory: `/usr/bin/time -l` on `canair decode BMS 2101` reports under 400 MB after item 6. This
+  is a target: the prototype measured the loader alone, at 310 MB.
+- Stages 1 to 4 change no flag and no output. Confirm that when each lands, so that `docs/` and
+  `docs/reference/cli/` need no change. Item 13 changes the last digits of `--json` values, and
+  item 15 changes what `canair --version` prints: both update the docs.
+
+## Decisions to confirm before building
+
+1. Item 13: accept output that is not bit-identical, in exchange for the faster sum?
+2. Item 5: tuples for the shared session values, or shared lists with a test?
+3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now?
+4. Item 15: a line in the build information, a note on stderr, or the docs only?
