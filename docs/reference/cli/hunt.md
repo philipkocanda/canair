@@ -64,8 +64,10 @@ options:
   --against-file FILE   Reference from an external CSV (timestamp,value)
                         instead of a bus signal — a calibrated meter log, GPS
                         track, grid-voltage export. Joined by nearest
-                        timestamp; the file must be on the same absolute clock
-                        as the captures (relative/zero-based logs won't align)
+                        timestamp. A timestamp is an epoch or ISO 8601 with a
+                        zone, used as it is; one with no zone is read in the
+                        display zone (display.timezone). A zero-based log
+                        won't align
   --physical            No reference: flag bytes whose (scaled) value lands in
                         a named physical band (mains RMS/peak, line freq, 12V
                         rail, HV pack) at some scaling (/1 /10 /100 ×2 ×√2).
@@ -91,7 +93,7 @@ options:
                         behind the IR-drop current)
   --control-file FILE   Like --control, but the nuisance signal is an external
                         timestamp,value CSV (mutually exclusive with
-                        --control)
+                        --control). Timestamps are read as for --against-file
   --promote NAME        Write the top hit's expression to ecus/ as an
                         unverified candidate param NAME (via pids upsert-
                         param), with the correlation evidence auto-filled into
@@ -162,7 +164,7 @@ examples:
   canair hunt AAF 2181 --against ESC:22C101:REAL_SPEED_KMH --promote WHEEL_SPEED_KMH
 
   # reference an EXTERNAL log (calibrated meter / GPS / grid-voltage export),
-  # joined by nearest timestamp on the captures' absolute clock
+  # joined by nearest timestamp (an epoch or a zoned timestamp is used as it is)
   canair hunt OBC 2101 --against-file grid_voltage.csv --state charging
 
   # confounder control: which byte tracks the grid once the IR-drop current is

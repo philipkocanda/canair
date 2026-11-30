@@ -1,64 +1,67 @@
 """Session-set merges of capture files (git merge-driver core + contribute overlay).
 
 A dated capture file (``captures/YYYY-MM-DD.json``) is an **append-only** log:
-``{"sessions": [ … ]}`` where each session is a self-contained block. New
-sessions are only ever appended (via :func:`canair.captures.save.save_session`); the
-metadata editors and repairs rewrite a session in place but never its anchor
-(see Session identity). Two machines that each record on the same
-day therefore append *different* sessions to the tail of the same file — a
-change git's line-based merge cannot reconcile, because every session ends with
-identical boilerplate (``}``/``]``/``}``) so the diff misaligns and splits the
-conflict *inside* individual capture records.
+``{"sessions": [ … ]}`` where each session is a self-contained block. New sessions are only ever
+appended (via :func:`canair.captures.save.save_session`); the metadata editors and repairs
+rewrite a session in place but never its anchor (see Session identity). Two machines that each
+record on the same day therefore append *different* sessions to the tail of the same file — a
+change git's line-based merge cannot reconcile, because every session ends with identical
+boilerplate (``}``/``]``/``}``) so the diff misaligns and splits the conflict *inside*
+individual capture records.
 
-The data model, however, is trivially mergeable: disjoint additions to a list.
-This module implements that as pure functions so they can be driven by the git
-merge-driver command, by ``canair contribute``, and by tests. Two flavours, with
-deliberately different ordering contracts:
+The data model, however, is trivially mergeable: disjoint additions to a list. This module
+implements that as pure functions so they can be driven by the git merge-driver command, by
+``canair contribute``, and by tests. Two flavours, with deliberately different ordering
+contracts:
 
-* :func:`merge_documents` — the **3-way merge driver**. Honours deletions and
-  re-sorts canonically so ``merge(A, B) == merge(B, A)`` (order-independent, and
-  therefore re-mergeable).
-* :func:`overlay_documents` — the **contribute overlay**. Never deletes, keeps
-  the destination's existing order and appends, so contributing a profile does
-  not rewrite capture logs it adds nothing to. A source session that is an
-  edited copy of an upstream one *replaces* it in place, and every replacement is
-  reported (:func:`overlay`) so the caller can show it before anything is shared.
+* :func:`merge_documents` — the **3-way merge driver**. Honours deletions and re-sorts
+  canonically so ``merge(A, B) == merge(B, A)`` (order-independent, and therefore
+  re-mergeable).
+* :func:`overlay_documents` — the **contribute overlay**. Never deletes, keeps the
+  destination's existing order and appends, so contributing a profile does not rewrite capture
+  logs it adds nothing to. A source session that is an edited copy of an upstream one
+  *replaces* it in place, and every replacement is reported (:func:`overlay`) so the caller
+  can show it before anything is shared.
+
+A read of the store applies the same identity without writing anything:
+:func:`distinct_sessions` says which of the stored sessions, across the layers of a layered
+profile, a reader keeps.
 
 Session identity
 ----------------
 A session has no id. Two notions of "the same session" are used together:
 
-* **Content** (:func:`session_key`) — byte-identical JSON. A real duplicate (the
-  shared history both sides inherited) is identical, so content is what collapses
-  it to one copy.
-* **Anchor** (:func:`session_anchor`) — the fields no editor ever rewrites: the
-  session's ``date``, ``label`` and recording ``version``, plus its first
-  capture's time, ``rx`` and ``pid``. The time is the session's ``start`` and the first
-  capture's ``t_ms`` on a session on the UTC clock, and the first capture's ``time`` on a
-  legacy one, so a legacy copy and a migrated copy of one recording do not pair. The metadata editors (``--set-notes``,
+* **Content** (:func:`session_key`) — byte-identical JSON. A real duplicate (the shared history
+  both sides inherited) is identical, so content is what collapses it to one copy.
+* **Anchor** (:func:`session_anchor`) — the fields no editor ever rewrites: the session's
+  ``date``, ``label`` and recording ``version``, plus its first capture's time, ``rx`` and
+  ``pid``. The time is the session's ``start`` and the first capture's ``t_ms`` on a session on
+  the UTC clock, and the first capture's ``time`` on a legacy one, so a legacy copy and a
+  migrated copy of one recording do not pair. The metadata editors (``--set-notes``,
   ``--set-transport``, ``--set-state``, the state back-fills) and the repairs
-  (``migrate-discover``, ``migrate-rx``, ``split-batched``, which keeps the first
-  row's DID and time) all change a session's content but not its anchor. So a
-  session that differs in content but shares an anchor is the **same recording,
-  edited** — a replacement, not an addition. Deleting a session's first capture
-  does change the anchor, so the trimmed session reads as a different recording.
+  (``migrate-discover``, ``migrate-rx``, ``split-batched``, which keeps the first row's DID and
+  time) all change a session's content but not its anchor. So a session that differs in content
+  but shares an anchor is the **same recording, edited** — a replacement, not an addition.
+  Deleting a session's first capture does change the anchor, so the trimmed session reads as a
+  different recording.
 
 An anchor is only trusted when it is **unique within each document** compared
-(:func:`unique_anchors`); legacy untimed sessions can share one, and those fall
-back to content identity rather than being paired by guesswork.
+(:func:`unique_anchors`); legacy untimed sessions can share one, and those fall back to content
+identity rather than being paired by guesswork.
 
-When both sides of a merge edit the same base session *differently*, or one
-edits it while the other deletes it, we refuse to guess and signal a conflict so
-git falls back to normal markers and a human decides. Both sides making the
-*identical* edit (a deterministic repair run on two clones) is not a conflict.
+When both sides of a merge edit the same base session *differently*, or one edits it while the
+other deletes it, we refuse to guess and signal a conflict so git falls back to normal markers
+and a human decides. Both sides making the *identical* edit (a deterministic repair run on two
+clones) is not a conflict.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -143,7 +146,44 @@ def unique_anchors(sessions: list[Any]) -> dict[str, int]:
     return {a: i for i, a in enumerate(anchors) if a is not None and counts[a] == 1}
 
 
-def superseded_by_a_later_layer(stored: Sequence[tuple[int, Any, int, Any]]) -> set[int]:
+Stored = Sequence[tuple[int, Any, int, Any]]  # (layer, file, index in the file, session)
+
+
+def distinct_sessions(stored: Stored, digest: Callable[[Any], bytes] = session_digest) -> list[int]:
+    """Positions in ``stored`` that a read keeps, in order: each recording once.
+
+    A session present twice (both layers of a layered profile, after a ``git pull`` brings home
+    what you already had) is kept once, and the first copy wins: the base's. A session the user
+    *edited* in their layer supersedes the base's original instead: the overlay is the only
+    layer an edit can reach, so its copy is the current one. An untagged copy of a tagged
+    session is the same recording with less information, so the tagged one stays.
+
+    Content is compared by ``digest``, and only between sessions that share an anchor. Equal
+    sessions have equal anchors, and so have a tagged session and its untagged copy, since an
+    anchor reads no tag field. Hashing the whole JSON of every session is a quarter of a load.
+    """
+
+    @functools.cache
+    def content(n: int) -> bytes:
+        return digest(stored[n][3])
+
+    twins = _untagged_twins(stored, digest)
+    dropped = (_superseded_by_a_later_layer(stored, content) - set(twins.values())) | set(twins)
+    kept = [n for n in range(len(stored)) if n not in dropped]
+    anchors = {n: session_anchor(stored[n][3]) for n in kept}
+    shared = {a for a, count in Counter(anchors.values()).items() if count > 1}
+    out: list[int] = []
+    seen: set[bytes] = set()
+    for n in kept:
+        if anchors[n] in shared:
+            if content(n) in seen:
+                continue
+            seen.add(content(n))
+        out.append(n)
+    return out
+
+
+def _superseded_by_a_later_layer(stored: Stored, content: Callable[[int], bytes]) -> set[int]:
     """Positions in ``stored`` whose session a more specific layer holds an edited copy of.
 
     Anchors are compared only where they are unique within their own layer, so an
@@ -152,20 +192,36 @@ def superseded_by_a_later_layer(stored: Sequence[tuple[int, Any, int, Any]]) -> 
     by_layer: dict[int, list[int]] = {}
     for n, (li, _f, _s, _session) in enumerate(stored):
         by_layer.setdefault(li, []).append(n)
-    anchors: dict[int, dict[str, bytes]] = {}  # layer -> unique anchor -> content digest
+    anchors: dict[int, dict[str, int]] = {}  # layer -> unique anchor -> position in ``stored``
     for li, positions in by_layer.items():
-        sessions = [stored[n][3] for n in positions]
-        anchors[li] = {a: session_digest(sessions[i]) for a, i in unique_anchors(sessions).items()}
+        unique = unique_anchors([stored[n][3] for n in positions])
+        anchors[li] = {a: positions[i] for a, i in unique.items()}
     out: set[int] = set()
-    for li, positions in by_layer.items():
-        later = [anchors[lj] for lj in anchors if lj > li]
-        for n in positions:
-            anchor = session_anchor(stored[n][3])
-            if anchor is None or anchor not in anchors[li]:
-                continue
-            key = anchors[li][anchor]
-            if any(anchor in a and a[anchor] != key for a in later):
+    for li, held in anchors.items():
+        for anchor, n in held.items():
+            copies = [anchors[lj][anchor] for lj in anchors if lj > li and anchor in anchors[lj]]
+            if any(content(m) != content(n) for m in copies):
                 out.add(n)
+    return out
+
+
+def _untagged_twins(stored: Stored, digest: Callable[[Any], bytes]) -> dict[int, int]:
+    """``untagged position -> tagged position`` for every untagged copy of a tagged session."""
+    anchors = [session_anchor(session) for _li, _f, _s, session in stored]
+    is_tagged = [bool(variant_tags.session_variant(session)) for _li, _f, _s, session in stored]
+    with_copy = {a for a, t in zip(anchors, is_tagged, strict=True) if t} & {
+        a for a, t in zip(anchors, is_tagged, strict=True) if not t
+    }
+    tagged: dict[bytes, int] = {}
+    for n, (_li, _f, _s, session) in enumerate(stored):
+        if is_tagged[n] and anchors[n] in with_copy:
+            tagged.setdefault(digest(variant_tags.strip_tag(session)), n)
+    out: dict[int, int] = {}
+    for n, (_li, _f, _s, session) in enumerate(stored):
+        if not is_tagged[n] and anchors[n] in with_copy:
+            twin = tagged.get(digest(session))
+            if twin is not None:
+                out[n] = twin
     return out
 
 

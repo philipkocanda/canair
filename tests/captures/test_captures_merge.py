@@ -11,6 +11,7 @@ both-append conflict that motivated the feature.
 from __future__ import annotations
 
 import json
+import random
 import subprocess
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import pytest
 from canair.captures import io as capture_io
 from canair.captures import merge as captures_merge
 from canair.cli.commands.captures import merge_driver
+from canair.variants import tags as variant_tags
 
 
 def _session(label, time, *, date="2026-07-28", ecu="0x7EC", pid="2101", payload="6101AA"):
@@ -414,3 +416,111 @@ class TestUtcSessionIdentity:
         early = _utc_session("early", "2026-07-28T10:00:00.000Z", 0)
         merged = captures_merge.merge_sessions(_doc(), _doc(late), _doc(early))
         assert [s["label"] for s in merged] == ["early", "late"]
+
+
+# --------------------------------------------------------------------------
+# The sessions a layered read keeps
+# --------------------------------------------------------------------------
+
+
+def _keep_by_content_alone(stored):
+    """What a read keeps when every session is compared by content: the oracle."""
+    digest, anchor = captures_merge.session_digest, captures_merge.session_anchor
+    strip, variant = variant_tags.strip_tag, variant_tags.session_variant
+    sessions = [session for _li, _f, _s, session in stored]
+    superseded = set()
+    for n, (li, _f, _s, session) in enumerate(stored):
+        own = [s for (lj, _f2, _s2, s) in stored if lj == li]
+        if sum(anchor(s) == anchor(session) for s in own) != 1 or anchor(session) is None:
+            continue
+        for lj in {lj for lj, *_rest in stored if lj > li}:
+            later = [s for (lk, _f2, _s2, s) in stored if lk == lj and anchor(s) == anchor(session)]
+            if len(later) == 1 and digest(later[0]) != digest(session):
+                superseded.add(n)
+    tagged: dict[bytes, int] = {}
+    for n, session in enumerate(sessions):
+        if variant(session):
+            tagged.setdefault(digest(strip(session)), n)
+    twins = {
+        n: tagged[digest(s)]
+        for n, s in enumerate(sessions)
+        if variant(s) is None and digest(s) in tagged
+    }
+    dropped = (superseded - set(twins.values())) | set(twins)
+    kept, seen = [], set()
+    for n, session in enumerate(sessions):
+        if n not in dropped and digest(session) not in seen:
+            seen.add(digest(session))
+            kept.append(n)
+    return kept
+
+
+class TestDistinctSessions:
+    def _stored(self, *layers):
+        return [(li, None, i, s) for li, layer in enumerate(layers) for i, s in enumerate(layer)]
+
+    def test_a_store_of_distinct_recordings_is_never_hashed(self):
+        stored = self._stored([_session(f"s{i}", f"10:00:{i:02d}") for i in range(20)])
+
+        def refuse(_session):
+            raise AssertionError("hashed a session that shares no anchor")
+
+        assert captures_merge.distinct_sessions(stored, refuse) == list(range(20))
+
+    def test_only_the_sessions_that_share_an_anchor_are_hashed(self):
+        twice = _session("twice", "09:00:00")
+        stored = self._stored([_session("a", "10:00:00"), twice, _session("b", "11:00:00"), twice])
+        hashed = []
+
+        def digest(session):
+            hashed.append(session["label"])
+            return captures_merge.session_digest(session)
+
+        assert captures_merge.distinct_sessions(stored, digest) == [0, 1, 2]
+        assert hashed == ["twice", "twice"]
+
+    def test_a_session_in_both_layers_is_kept_once_and_the_base_wins(self):
+        a, b = _session("a", "10:00:00"), _session("b", "11:00:00")
+        assert captures_merge.distinct_sessions(self._stored([a, b], [a])) == [0, 1]
+
+    def test_an_edited_copy_in_a_later_layer_supersedes_the_original(self):
+        a = _session("a", "10:00:00")
+        edited = {**a, "notes": "edited"}
+        assert captures_merge.distinct_sessions(self._stored([a], [edited])) == [1]
+
+    def test_an_ambiguous_anchor_hides_nothing(self):
+        a = _session("a", "10:00:00")
+        x, y = {**a, "notes": "x"}, {**a, "notes": "y"}
+        assert captures_merge.distinct_sessions(self._stored([a], [x, y])) == [0, 1, 2]
+
+    def test_the_tagged_copy_stays_whichever_comes_first(self):
+        a = _session("a", "10:00:00")
+        tagged = {**a, "variant": "28kwh", "attribution": {"variant": "selected"}}
+        assert captures_merge.distinct_sessions(self._stored([a, tagged])) == [1]
+        assert captures_merge.distinct_sessions(self._stored([tagged], [a])) == [0]
+
+    def test_sessions_without_a_first_capture_are_still_compared(self):
+        empty = {"date": "2026-07-28", "label": "empty", "captures": []}
+        stored = self._stored([empty, empty, {**empty, "label": "other"}])
+        assert captures_merge.distinct_sessions(stored) == [0, 2]
+
+    @pytest.mark.parametrize("seed", range(40))
+    def test_random_stores_keep_what_comparing_every_content_keeps(self, seed):
+        rnd = random.Random(seed)
+        pool = [_session(f"s{i % 4}", f"10:00:{i % 3:02d}", payload=f"61{i:02X}") for i in range(8)]
+        pool += [{"date": "2026-07-28", "label": "empty", "captures": []}]
+
+        def variation(session):
+            roll = rnd.random()
+            if roll < 0.25:
+                return {**session, "notes": rnd.choice(["x", "y"])}
+            if roll < 0.5:
+                return {**session, "variant": "28kwh", "attribution": {"variant": "selected"}}
+            return session
+
+        layers = [
+            [variation(rnd.choice(pool)) for _ in range(rnd.randint(0, 7))]
+            for _ in range(rnd.randint(1, 3))
+        ]
+        stored = self._stored(*layers)
+        assert captures_merge.distinct_sessions(stored) == _keep_by_content_alone(stored)

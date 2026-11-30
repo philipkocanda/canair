@@ -8,11 +8,15 @@ arbitration IDs and a deliberately co-moving cross-ID pair + a noise byte.
 from __future__ import annotations
 
 import argparse
+import time
+from datetime import UTC, datetime
 
 import pytest
 
 from canair.analysis import frame_series as frame_series
+from canair.analysis.align import load_reference_file
 from canair.cli.commands import correlate
+from canair.render.clock import set_display_zone
 
 
 def _write_log(tmp_path, n=40):
@@ -262,3 +266,63 @@ class TestHuntCanLogCommand:
     def test_diagnostic_path_requires_ecu_pid(self, capsys):
         assert self._run(["uds", "--against", "X:Y:Z"]) == 2
         assert "ECU and PID are required" in capsys.readouterr().err
+
+
+def _epoch_log(tmp_path, base: datetime, n=40, step=0.5):
+    """A candump log on the wall clock: 0x220:r0 ramps, stamped with epoch seconds."""
+    start = base.timestamp()
+    lines = [f"({start + i * step:.6f}) can0 220#{i % 256:02X}00000000000000" for i in range(n)]
+    p = tmp_path / "epoch.log"
+    p.write_text("\n".join(lines) + "\n")
+    return p
+
+
+@pytest.fixture(params=["Europe/Amsterdam", "UTC", "America/New_York"])
+def machine_zone(request, monkeypatch):
+    monkeypatch.setenv("TZ", request.param)
+    time.tzset()
+    yield request.param
+    set_display_zone(None)
+    monkeypatch.undo()
+    time.tzset()
+
+
+class TestFrameLogClock:
+    """A frame log's epochs are UTC instants, whatever zone the machine is in."""
+
+    def test_series_keep_the_epoch(self, tmp_path, machine_zone):
+        base = datetime(2026, 10, 25, 0, 59, 50, tzinfo=UTC)
+        series = frame_series.build_frame_series(_epoch_log(tmp_path, base), min_distinct=4)
+        points = series["0x220:r0"]
+        assert points[0].ts == base.timestamp()
+        assert points[0].dt == base
+        assert points[-1].ts == pytest.approx(base.timestamp() + 19.5)
+
+    def test_zoned_reference_joins_across_a_clock_change(self, tmp_path, machine_zone):
+        # The Amsterdam clock repeats 02:00-03:00 at 01:00Z: the log crosses it.
+        base = datetime(2026, 10, 25, 0, 59, 50, tzinfo=UTC)
+        log = _epoch_log(tmp_path, base)
+        ref = tmp_path / "meter.csv"
+        ref.write_text(
+            "timestamp,value\n"
+            + "".join(
+                f"{datetime.fromtimestamp(base.timestamp() + i * 0.5, UTC).isoformat()},{i}\n"
+                for i in range(40)
+            )
+        )
+        series, _ = load_reference_file(ref)
+        hits = frame_series.hunt_frame(log, None, 0x220, series, tol_s=0.1, min_n=30, top=3)
+        assert hits[0].n == 40
+        assert hits[0].r == pytest.approx(1.0, abs=1e-6)
+
+    def test_naive_reference_joins_in_the_display_zone(self, tmp_path, machine_zone):
+        set_display_zone("Asia/Tokyo")
+        base = datetime(2026, 7, 22, 0, 0, 0, tzinfo=UTC)
+        log = _epoch_log(tmp_path, base)
+        ref = tmp_path / "meter.csv"
+        ref.write_text(
+            "".join(f"2026-07-22 09:00:{i // 2:02d}.{500 * (i % 2):03d},{i}\n" for i in range(40))
+        )
+        series, _ = load_reference_file(ref)
+        hits = frame_series.hunt_frame(log, None, 0x220, series, tol_s=0.1, min_n=30, top=3)
+        assert hits[0].n == 40

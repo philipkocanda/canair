@@ -236,8 +236,11 @@ canair hunt uds MyECU 2101 --against-file gps_speed.csv    # vs an external trac
 canair correlate uds --against-file grid_voltage.csv       # rank every byte vs it
 ```
 
-> The CSV must use the same absolute wall clock as your captures. canair parses a relative or
-> zero-based log, but it joins to nothing and reports `n=0`.
+> The CSV needs real times in its first column. An epoch (`1793057400.5`) or a timestamp with a
+> zone (`2026-10-25T23:30:00Z`, `2026-10-26T00:30:00+01:00`) names one instant, and canair uses
+> it as it is. A timestamp with no zone (`2026-10-26 00:30:00`) is read in the display zone, the
+> same zone in which you type `--since`. canair parses a relative or zero-based log, but it
+> joins to nothing and reports `n=0`.
 
 An `r` near 1.0 on byte 12, with a fit of about 1:1, is strong evidence that **byte 12 is speed in
 km/h**. The data has now confirmed our hypothesis.

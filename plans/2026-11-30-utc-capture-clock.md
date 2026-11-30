@@ -1,9 +1,9 @@
 # Capture clock: a UTC session start plus an offset per row
 
-Status: **stages 1, 2 and 3 built, and the bundled profiles converted** (2026-11-30), see
-"Built". Stage 4 is open. Design note for items 7 and 8 of
-`plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It changes the
-capture format and what several commands print, so it is user-facing.
+Status: **stages 1 to 4 built, and the bundled profiles converted** (2026-11-30), see "Built".
+Decision 4 (legacy reading) and decision 5 (the other stores) are open. Design note for items 7
+and 8 of `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It
+changes the capture format and what several commands print, so it is user-facing.
 
 Related: `plans/2026-11-30-analysis-speed-and-memory.md`. Its groups 1 to 4 are built and
 rewrote the loader this plan builds on. Its item 9 is built inside stage 1. See "Order against
@@ -343,6 +343,55 @@ changed in this run. The builds need a regeneration (not done here).
 Not verified: a layered profile's overlay (no bundled overlay exists), and the Kona, Leaf, Ioniq 5
 and XPeng zones. Decision 4 (fail fast on an unconverted profile) is now open to decide.
 
+### Stage 4: edges (commit `35bbd70b`)
+
+External reference files:
+
+- `analysis/align.py::_parse_reference_timestamp` returns an epoch and a zoned timestamp as the
+  instant they name. A timestamp with no zone is read in the display zone
+  (`render.clock.wall_epoch`), not in the machine's zone. This covers `--against-file`,
+  `--control-file` and `--independent-of-file`, which share `load_reference_file`.
+- The help text of the three flags says so (and of `hunt` and `correlate` `--control-file`).
+  The "same absolute clock as the captures" caveat is gone. A zero-based log still joins to
+  nothing, and the warning for it now reads the UTC year, not the local one.
+- The docs say the same: `06-analyze.md`, `captures-and-states.md`, `broadcast-frames.md`, the
+  case study. `docs/reference/cli/` is regenerated.
+
+Frame logs:
+
+- `analysis/frame_series.py` already kept UTC. Stage 1 routed every frame epoch through
+  `microsecond_epoch`, which is a UTC instant, so no code changed there. The plan text in
+  section 8 described the state before stage 1.
+- `captures/can_logs.py::_epoch_to_date` used `date.fromtimestamp`, the local date. It now gives
+  the UTC date, as a UTC session's `date` is. An index entry of `import can` can change its
+  `date` by a day for a log near midnight. Existing index entries are not rewritten.
+
+Tests: `TestFrameLogClock` in `tests/analysis/test_frame_series.py` builds a candump log with
+epoch timestamps (the bundled profile has no frame log) and runs it under
+`TZ=Europe/Amsterdam`, `UTC` and `America/New_York`. It checks the series keep the epoch, and
+that a zoned reference joins all 40 frames across the repeated hour of 2026-10-25. A naive
+reference joins in a display zone (`Asia/Tokyo`) that is not the machine's.
+`test_naive_timestamps_read_in_the_display_zone` is the unit test of the parser.
+`test_absolute_epoch_gives_the_utc_date` checks the index date in four zones. The date test
+fails on the old code in Amsterdam and Tokyo.
+
+I kept `load_reference_file` in `align.py`. A split into its own module would be the better
+shape (`align.py` is 931 lines, at its ceiling), but one more module in the parser build raises
+`test_parser_build_does_not_load_more_modules` past its baseline, and that needs the user's
+approval. Open: split it, or defer the three imports.
+
+Full suite: 13,512 passed, 4 failed, 12 skipped. `make structure` passes. The 4 failures are
+not from this stage: the three AutoPID build tests listed under stage 3, and
+`TestBundledCorpus::test_the_bundled_profile_is_converted_and_resolves_its_repeated_hour`.
+The last one expects 48,696 rows in the 2026-10-24 night session and finds 47,992, because
+`16bb4d0d` trimmed the idle tails of that recording. Its row count needs to follow the new
+size.
+
+Not verified: a reference file from a real meter or GPS logger; a naive timestamp inside the
+repeated hour (it reads as the first pass, as `wall_epoch` does); `correlate can` and `hunt can`
+with a real absolute-epoch log, as the fixtures are generated in the test; the stage 4 change
+on a machine whose zone differs from the display zone, other than by the tests above.
+
 ## Problem (measured 2026-11-30)
 
 A capture stores a `date` on its session and a `time` of day on each row. Both are the local
@@ -665,7 +714,7 @@ Each stage leaves the tree working and is one reviewable change.
    is named after the UTC date of its sessions' start, a session can run past it (one does, by
    8.2 hours), so the name bounds a file from below only.
 5. **Speed item 13** (`math.sumprod`), as its own commit. **Done**, `f5fbb9b1`.
-6. **Stage 4**, at any point after stage 3.
+6. **Stage 4**, at any point after stage 3. **Done**, `35bbd70b`.
 
 Rules that keep the two plans from disturbing each other:
 
@@ -728,6 +777,7 @@ Rules that keep the two plans from disturbing each other:
 4. **Legacy reading** (section 10): keep it, or make an unmigrated profile fail fast after the
    bundled profiles are converted, as `ensure_migrated` does for YAML. Failing fast removes the
    second code path.
-5. **The other stores** (Non-goals): follow-up, or stage 4 of this plan.
+5. **The other stores** (Non-goals): follow-up, or stage 4 of this plan. **Still open.** Stage 4
+   did not touch the DTC log, memory dumps, `logs` or `lock`.
 
 Decisions 4 and 5 do not block stages 1 and 2. Decide 4 after stage 3 and 5 when stage 4 starts.

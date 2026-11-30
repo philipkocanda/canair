@@ -129,6 +129,32 @@ def test_load_capture_file_rejects_nonjson(tmp_path):
         capture_io.load_capture_file(p)
 
 
+_POLLS = [{"rx": "0x7EC", "pid": "2101", "payload": "6101AA", "t_ms": 1000 * i} for i in range(4)]
+
+
+class TestLoadSessionsFolded:
+    def _file(self, tmp_path):
+        path = tmp_path / "2026-01-01.json"
+        capture_io.dump_capture_file(path, {"sessions": [{"label": "a", "captures": _POLLS}]})
+        return path
+
+    def test_folded_leaves_the_captures_as_stored(self, tmp_path):
+        [(index, session)] = capture_io.load_sessions(self._file(tmp_path), folded=True)
+        assert (index, session["label"]) == (0, "a")
+        assert session["captures"] == [{**_POLLS[0], "repeat_inline_ms": [1000, 1000, 1000]}]
+
+    def test_the_default_expands_them(self, tmp_path):
+        [(_index, session)] = capture_io.load_sessions(self._file(tmp_path))
+        assert session["captures"] == _POLLS
+
+    @pytest.mark.parametrize("text", ["not: json", "null", '{"sessions": [null]}'])
+    def test_folded_names_the_file_it_cannot_read(self, tmp_path, text):
+        path = tmp_path / "bad.json"
+        path.write_text(text)
+        with pytest.raises(CaptureFormatError, match=r"bad\.json"):
+            capture_io.load_sessions(path, folded=True)
+
+
 class TestEnsureMigrated:
     def test_ok_when_only_json(self, tmp_path):
         (tmp_path / "2026-01-01.json").write_text("{}")

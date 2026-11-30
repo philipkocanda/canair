@@ -199,8 +199,9 @@ examples:
         metavar="FILE",
         help="Rank every signal against an external CSV (timestamp,value) reference "
         "instead of a bus signal — a calibrated meter log, GPS track, grid-voltage "
-        "export. Joined by nearest timestamp; the file must be on the same absolute "
-        "clock as the captures (relative/zero-based logs won't align)",
+        "export. Joined by nearest timestamp. A timestamp is an epoch or ISO 8601 with a "
+        "zone, used as it is; one with no zone is read in the display zone "
+        "(display.timezone). A zero-based log won't align",
     )
     parser.add_argument(
         "--include-intra",
@@ -266,7 +267,8 @@ examples:
         dest="control_file",
         metavar="FILE",
         help="Like --control, but the nuisance signal is an external "
-        "timestamp,value CSV (mutually exclusive with --control)",
+        "timestamp,value CSV (mutually exclusive with --control). Timestamps are read "
+        "as for --against-file",
     )
     parser.add_argument(
         "--promote",

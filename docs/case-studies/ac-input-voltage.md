@@ -145,7 +145,7 @@ three commands:
 
 ```bash
 # Round 2 — correlate every byte against the calibrated grid log directly
-# (nearest-timestamp join on the captures' absolute clock; no scratch script)
+# (nearest-timestamp join on the capture instants; no scratch script)
 canair correlate --against-file grid_voltage.csv --bytes --state charging
 
 # Round 3 — regress out the charge current (the IR-drop confounder) and rank by

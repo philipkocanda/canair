@@ -173,6 +173,11 @@ in place of the separate `date` and `time` keys of earlier versions. An interval
 `until_timestamp`, and a session `first_timestamp` and `last_timestamp`. Join such output to a
 GPS or meter log on its UTC time directly.
 
+The external reference files of `hunt`, `correlate` and `investigate` (`--against-file`,
+`--control-file`, `--independent-of-file`) follow the same rule. An epoch or a timestamp with a
+zone is the instant it names, so a meter log in any zone joins to the captures with no
+conversion. A timestamp with no zone is read in the display zone.
+
 The scope flags read a typed date or time in the display zone too. `--date 2026-10-25` is that
 day of the display zone, and `--since 2026-10-25T00:00:00Z` (a `Z` at the end) is UTC. A capture
 is in scope by its own instant, so a recording that runs past midnight counts towards both days.

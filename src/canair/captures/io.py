@@ -216,7 +216,7 @@ def load_capture_file(path: Path) -> CaptureFile:
     return _load_capture_file(path)
 
 
-def _load_capture_file(path: Path) -> CaptureFile:
+def _load_capture_file(path: Path, *, expand: bool = True) -> CaptureFile:
     """Read and parse one capture file; every failure to do so names the file.
 
     Raises :class:`~canair.captures.folding.CaptureFormatError` for text that is not UTF-8
@@ -224,7 +224,8 @@ def _load_capture_file(path: Path) -> CaptureFile:
     encoding, so a caller can tell the user which file to repair.
     """
     try:
-        return parse_capture_text(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        return parse_capture_text(text) if expand else json.loads(text)
     except CaptureFormatError as e:
         raise CaptureFormatError(f"{path.name}: {e}") from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -249,13 +250,15 @@ def reading_once() -> Generator[None]:
         _READ_ONCE.reset(token)
 
 
-def load_sessions(path: Path) -> list[tuple[int, Mapping[str, Any]]]:
+def load_sessions(path: Path, *, folded: bool = False) -> list[tuple[int, Mapping[str, Any]]]:
     """``(index, session)`` for each session in a capture file, which must be well formed.
 
     A file that parses as JSON can still hold the wrong shapes (``null``, a ``null`` session).
     That raises an error naming the file, never a bare ``TypeError`` from deep in a reader.
+    ``folded`` leaves the captures as stored, for a reader that only counts them
+    (:func:`~canair.captures.folding.stored_polls`).
     """
-    data = load_capture_file(path)
+    data = _load_capture_file(path, expand=False) if folded else load_capture_file(path)
     if not isinstance(data, Mapping):
         raise CaptureFormatError(f"{path.name}: the top level must be an object")
     sessions = data.get("sessions", [])

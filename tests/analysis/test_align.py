@@ -26,6 +26,7 @@ from canair.analysis.align import (
 )
 from canair.analysis.fill import FillPolicy
 from canair.cli.profile_context import active
+from canair.render.clock import set_display_zone
 
 
 # ---------------------------------------------------------------------------
@@ -528,6 +529,28 @@ class TestLoadReferenceFile:
         by_value = {tp.value: tp.dt for tp in series}
         assert by_value[5.0] == datetime(2026, 7, 22, 9, 0, 0, tzinfo=UTC)
         assert by_value[6.0] == datetime(2026, 7, 22, 9, 0, 1).astimezone()
+
+    def test_naive_timestamps_read_in_the_display_zone(self, tmp_path):
+        # An epoch and a zoned timestamp are instants. A naive one is wall time in the display
+        # zone, which need not be this machine's.
+        p = tmp_path / "zone.csv"
+        p.write_text(
+            "2026-07-22T09:00:00,1.0\n"
+            "2026-07-22T09:00:00.250,2.0\n"
+            "2026-07-22T09:00:00+09:00,3.0\n"
+            "1784678400,4.0\n"
+        )
+        set_display_zone("Asia/Tokyo")
+        try:
+            series, _ = load_reference_file(p)
+        finally:
+            set_display_zone(None)
+        by_value = {tp.value: tp.ts for tp in series}
+        noon = datetime(2026, 7, 22, 0, 0, 0, tzinfo=UTC).timestamp()
+        assert by_value[1.0] == noon
+        assert by_value[2.0] == noon + 0.25
+        assert by_value[3.0] == noon
+        assert by_value[4.0] == 1784678400.0
 
     def test_malformed_rows_skipped(self, tmp_path):
         p = tmp_path / "messy.csv"

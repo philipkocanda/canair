@@ -243,7 +243,9 @@ tip: no anchors found? widen scope (drop --state), lower --min-r, or grow the
         dest="independent_of_file",
         metavar="FILE",
         help="Like --independent-of, but the driver is an external timestamp,value "
-        "CSV (mutually exclusive with --independent-of)",
+        "CSV (mutually exclusive with --independent-of). A timestamp is an epoch or "
+        "ISO 8601 with a zone, used as it is; one with no zone is read in the display "
+        "zone (display.timezone)",
     )
     parser.add_argument("--json", action="store_true", help="Machine-readable output")
     parser.add_argument(

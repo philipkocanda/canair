@@ -16,6 +16,7 @@ from canair.captures.folding import (
     _Folder,
     expand_captures,
     fold_captures,
+    stored_polls,
 )
 
 
@@ -241,6 +242,31 @@ class TestExpand:
     def test_malformed_gaps_raise(self, row):
         with pytest.raises(CaptureFormatError):
             expand_captures([row])
+
+
+class TestStoredPolls:
+    @pytest.mark.parametrize(
+        "row",
+        [
+            cap("2101", "AA", "10:00:00.000"),
+            {**cap("2101", "AA", "10:00:00.000"), MERGED_FIELD: [1, 2, 3]},
+            {**cap("2101", "AA", "10:00:00.000"), INLINE_FIELD: [5]},
+            {**tcap("2101", "AA", 1_000), MERGED_FIELD: []},
+            cap("2101", "AA", None),
+        ],
+        ids=["plain", "merged", "inline", "empty-list", "untimed"],
+    )
+    def test_counts_what_expansion_returns(self, row):
+        assert stored_polls(row) == len(expand_captures([row]))
+
+    @pytest.mark.parametrize(
+        "bad",
+        [{MERGED_FIELD: "5"}, {INLINE_FIELD: 3}, {INLINE_FIELD: [1], MERGED_FIELD: [1]}],
+        ids=["not-a-list", "a-number", "both"],
+    )
+    def test_a_gap_list_of_the_wrong_shape_raises(self, bad):
+        with pytest.raises(CaptureFormatError):
+            stored_polls({**cap("2101", "AA", "10:00:00.000"), **bad})
 
 
 class TestCaptureText:

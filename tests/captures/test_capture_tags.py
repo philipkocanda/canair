@@ -179,8 +179,9 @@ class TestScope:
 
     def test_the_untagged_sessions_are_noted_once(self, store, capsys):
         from canair.captures import store as capture_store
+        from canair.captures import tags as capture_tags
 
-        capture_store._noted_untagged.clear()
+        capture_tags._noted_untagged.clear()
         _select(store, None)
         capture_store.load_all_captures(profile=active())
         capture_store.load_all_captures(profile=active())

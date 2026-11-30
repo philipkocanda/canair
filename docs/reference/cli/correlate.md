@@ -83,9 +83,10 @@ options:
   --against-file FILE   Rank every signal against an external CSV
                         (timestamp,value) reference instead of a bus signal —
                         a calibrated meter log, GPS track, grid-voltage
-                        export. Joined by nearest timestamp; the file must be
-                        on the same absolute clock as the captures
-                        (relative/zero-based logs won't align)
+                        export. Joined by nearest timestamp. A timestamp is an
+                        epoch or ISO 8601 with a zone, used as it is; one with
+                        no zone is read in the display zone
+                        (display.timezone). A zero-based log won't align
   --include-intra       Include same-ECU+PID pairs (default: cross-PID/ECU
                         only)
   --include-self        With --against: keep the reference's own signal
@@ -137,7 +138,7 @@ options:
                         timestamp,value CSV instead
   --control-file FILE   Like --control, but the nuisance signal is an external
                         timestamp,value CSV (mutually exclusive with
-                        --control)
+                        --control). Timestamps are read as for --against-file
   --promote NAME        With --against: write the top raw-byte hit to ecus/ as
                         an unverified candidate param NAME (via pids upsert-
                         param), with the correlation evidence auto-filled into

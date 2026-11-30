@@ -5,12 +5,15 @@ beside the ``captures`` command, because non-command modules need it too:
 :mod:`canair.analysis.align` and :mod:`canair.captures.dates` load entries, and
 :mod:`canair.captures.state_inference` resolves PID definitions.
 
-Three concerns, in dependency order:
+Its concerns, in dependency order:
 
+* :func:`select_sessions` — the stored sessions a read keeps: the walk of the layers that
+  every reader below shares.
 * :func:`load_all_captures` — flatten every capture file into one list of rows,
   with the stored RX address resolved to its canonical ECU short name.
 * :func:`load_pid_captures` — the same, narrowed to one ECU+PID and reshaped to
   the slim rows the value-centric analysis views consume.
+* :func:`count_captures` — how many rows each ECU and PID has, without building one.
 * :func:`load_ecu_index` / :func:`resolve_pid_defs` — look up a PID's parameters
   and its ECU's TX id.
 * :func:`decoded_preview` — regenerate a capture's decoded parameter values.
@@ -22,7 +25,8 @@ layer: see :mod:`canair.cli.commands.captures.query`.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -31,20 +35,19 @@ from canair.captures import merge as captures_merge
 from canair.captures.actuations import session_actuations
 from canair.captures.clock import session_clock
 from canair.captures.decode import _decode_payload
+from canair.captures.folding import CaptureFormatError, expand_captures, stored_polls
 from canair.captures.link_events import session_link_events
+from canair.captures.tags import EVERY_SESSION, note_untagged, read_scope
 from canair.captures.types import CaptureEntry
 from canair.ecus.pids import build_ecu_index, load_pids, register_derived_cache
 from canair.ecus.registry import build_rx_index, ecu_name_from_ref
-from canair.ecus.revisions import determined_revisions
 from canair.privacy import sensitive
-from canair.profile.model import Profile, ProfileError
+from canair.profile.model import Profile
 from canair.render import messages
 from canair.states.spans import state_resolver
 from canair.states.tokens import state_tokens
 from canair.uds.support_map import map_byte_indices
-from canair.variants import VariantsError, load_variants
 from canair.variants import tags as variant_tags
-from canair.variants.tags import SCOPE_ALL, SCOPE_UNTAGGED
 
 # Decoded parameter values are NOT stored in capture files (they are derived data): they are
 # regenerated on demand from the payload and the PID definitions. The PID index is built once,
@@ -237,6 +240,56 @@ def entry_path(
     return capture_io.resolve_captures_dir(captures_dir, profile=profile) / entry["file"]
 
 
+def select_sessions(
+    captures_dir: Path | None = None,
+    *,
+    window: capture_io.Window | None = None,
+    folded: bool = False,
+    profile: Profile,
+) -> list[tuple[Path, int, Mapping[str, Any]]]:
+    """``(file, index in the file, session)`` for every stored session a read keeps, in order.
+
+    The one walk of the store, so the rows (:func:`load_all_captures`) and the counts
+    (:func:`count_captures`) come from the same sessions. A **layered** profile is read across
+    every layer (base first, then the user's overlay), and an explicit ``captures_dir`` alone.
+    Kept are the sessions of the files ``window`` can reach, in the profile's variant and
+    revision scope (:func:`canair.captures.tags.read_scope`; an explicit directory is never
+    scoped), each recording once (:func:`canair.captures.merge.distinct_sessions`).
+
+    ``folded`` leaves each session's captures as stored. Content is still compared expanded,
+    so the same sessions are kept either way.
+    """
+    layers = capture_io.resolve_capture_layers(captures_dir, profile=profile)
+    scope = read_scope(profile) if captures_dir is None else EVERY_SESSION
+    files = [f for layer in layers if layer.is_dir() for f in capture_io.iter_capture_files(layer)]
+    read = capture_io.files_in_window(files, window) if window is not None else None
+    untagged = 0
+    stored: list[tuple[int, Path, int, Mapping[str, Any]]] = []
+    for li, layer in enumerate(layers):
+        if not layer.is_dir():
+            continue
+        capture_io.ensure_migrated(layer)
+        for fpath in capture_io.iter_capture_files(layer):
+            if read is not None and fpath not in read:
+                continue
+            for s_idx, session in capture_io.load_sessions(fpath, folded=folded):
+                if scope.several and variant_tags.session_variant(session) is None:
+                    untagged += 1
+                if scope.keeps(session):
+                    stored.append((li, fpath, s_idx, session))
+    note_untagged(untagged, scope)
+    digest = _expanded_digest if folded else captures_merge.session_digest
+    return [stored[n][1:] for n in captures_merge.distinct_sessions(stored, digest)]
+
+
+def _expanded_digest(session: Mapping[str, Any]) -> bytes:
+    """The content digest of a session read folded: that of its expanded form."""
+    captures = session.get("captures")
+    if isinstance(captures, list):
+        session = {**session, "captures": expand_captures(captures)}
+    return captures_merge.session_digest(session)
+
+
 def load_all_captures(
     captures_dir: Path | None = None,
     *,
@@ -270,16 +323,10 @@ def load_all_captures(
     Plus internal locator keys (``_path``, ``_session_idx``, ``_capture_idx``) that
     address the capture within its source file, for in-place edits/deletes.
 
-    A **layered** profile is read across every layer (base first, then the user's
-    overlay). Layers are not merged into synthetic documents: each session is
-    flattened from the file it actually lives in, so the locators stay true to disk
-    and a mutation reopens the right file. A session present in both layers (a
-    ``git pull`` bringing home what you already had) is kept once, keyed by content
-    via :func:`captures_merge.session_digest`, and the base copy wins. A session the
-    user *edited* in their layer (same :func:`captures_merge.session_anchor`,
-    different content) supersedes the base's original instead: the overlay is the
-    only layer an edit can reach, so its copy is the current one. Either way every
-    recording is counted once.
+    Which sessions are read, across the layers of a layered profile and each recording once,
+    is :func:`select_sessions`. Layers are not merged into synthetic documents: each session is
+    flattened from the file it actually lives in, so the locators stay true to disk and a
+    mutation reopens the right file.
 
     ``pairs`` (``(ECU, PID)``, any case) builds a row only for a capture of one of them: a view
     of one PID needs no more. ``on_session(path, index, session)`` sees every session kept, with
@@ -293,56 +340,58 @@ def load_all_captures(
     """
     rx_index = _rx_index(profile)
     wanted = {(e.upper(), p.upper()) for e, p in pairs} if pairs is not None else None
-    layers = capture_io.resolve_capture_layers(captures_dir, profile=profile)
-    scope, several = _variant_scope(profile) if captures_dir is None else (SCOPE_ALL, False)
-    resolved = _revision_scope(profile) if captures_dir is None else {}
-    untagged = 0
-    files = [f for layer in layers if layer.is_dir() for f in capture_io.iter_capture_files(layer)]
-    read = capture_io.files_in_window(files, window) if window is not None else None
-
-    stored: list[tuple[int, Path, int, Mapping[str, Any]]] = []
-    for li, layer in enumerate(layers):
-        if not layer.is_dir():
-            continue
-        capture_io.ensure_migrated(layer)
-        for fpath in capture_io.iter_capture_files(layer):
-            if read is not None and fpath not in read:
-                continue
-            for s_idx, session in capture_io.load_sessions(fpath):
-                if several and variant_tags.session_variant(session) is None:
-                    untagged += 1
-                if variant_tags.in_scope(
-                    session, scope, several=several
-                ) and variant_tags.revisions_in_scope(session, resolved):
-                    stored.append((li, fpath, s_idx, session))
-    if untagged and scope not in (SCOPE_ALL, SCOPE_UNTAGGED):
-        _note_untagged(untagged, scope)
-    superseded = captures_merge.superseded_by_a_later_layer(stored) if len(layers) > 1 else set()
-    # An untagged copy of a tagged session (a stale layer, an old copy) is the same
-    # recording with less information: keep the tagged one, whichever layer it is in.
-    twins = _untagged_twins(stored)
-    superseded = (superseded - set(twins.values())) | set(twins)
-
     entries: list[CaptureEntry] = []
-    seen: set[bytes] = set()
-    for n, (_li, fpath, s_idx, session) in enumerate(stored):
-        if n in superseded:
-            continue
-        key = captures_merge.session_digest(session)
-        if key in seen:
-            continue
-        seen.add(key)
+    for fpath, s_idx, session in select_sessions(captures_dir, window=window, profile=profile):
         if on_session is not None:
             on_session(fpath, s_idx, session)
         entries.extend(
             flatten_session(fpath, s_idx, session, rx_index, pairs=wanted, profile=profile)
         )
     entries = _hide_sensitive(entries, captures_dir, profile)
-    if len(layers) > 1:
+    if len(capture_io.resolve_capture_layers(captures_dir, profile=profile)) > 1:
         # Within one store, file order already is chronological; across layers it
         # is not, and a stable sort leaves the single-layer result untouched.
         entries.sort(key=capture_order)
     return entries
+
+
+def count_captures(*, profile: Profile) -> Counter[tuple[str, str]]:
+    """How many rows :func:`load_all_captures` returns per ``(ECU, PID)``, both upper-case.
+
+    For a caller that needs the numbers and no row (``canair ecu``). The captures are counted
+    as stored, a row and the repeats folded into it at once
+    (:func:`canair.captures.folding.stored_polls`), so no repeat is expanded and no entry is
+    built. A gap list that only expansion can refuse is counted as it stands.
+    """
+    rx_index = _rx_index(profile)
+    sset = sensitive.set_for_captures(None, profile=profile)
+    counts: Counter[tuple[str, str]] = Counter()
+    names = {"": ""}
+    hidden = 0
+    for path, index, session in select_sessions(folded=True, profile=profile):
+        captures = capture_io.session_captures(session, path, index)
+        polls: Counter[tuple[str, str]] = Counter()
+        try:
+            for cap in captures:
+                polls[(capture_io.capture_rx(cap), str(cap.get("pid", "")))] += stored_polls(cap)
+        except CaptureFormatError as e:
+            raise CaptureFormatError(f"{path.name}: {e}") from e
+        for (rx, pid), n in polls.items():
+            if rx not in names:
+                names[rx] = ecu_name_from_ref(rx, rx_index, profile=profile)
+            if sset and sset.has(names[rx], pid):
+                # Only a hand-redacted row of a sensitive PID is ever shown.
+                shown = sum(
+                    stored_polls(c)
+                    for c in captures
+                    if sensitive.is_redacted(c)
+                    and (capture_io.capture_rx(c), str(c.get("pid", ""))) == (rx, pid)
+                )
+                hidden, n = hidden + n - shown, shown
+            if n:
+                counts[(names[rx].upper(), pid.upper())] += n
+    _note_hidden(hidden)
+    return counts
 
 
 def capture_order(entry: Mapping[str, Any]) -> tuple[str, float]:
@@ -375,64 +424,18 @@ def _hide_sensitive(
         for e in entries
         if sensitive.is_redacted(e) or not sset.has(e.get("ecu", ""), e.get("pid", ""))
     ]
-    hidden = len(entries) - len(kept)
+    _note_hidden(len(entries) - len(kept))
+    return kept
+
+
+def _note_hidden(hidden: int) -> None:
+    """Say once per process that ``hidden`` captures of sensitive PIDs were left out."""
     if hidden and not _noted_sensitive:
         _noted_sensitive.append(hidden)
         messages.note(
             f"{hidden} capture(s) of sensitive PIDs hidden — remove them with "
             "`canair captures purge-sensitive`."
         )
-    return kept
-
-
-def _variant_scope(profile: Profile) -> tuple[str | None, bool]:
-    """``profile``'s variant scope, and whether it declares several variants."""
-
-    try:
-        return profile.variant, len(load_variants(profile)) > 1
-    except (ProfileError, VariantsError):
-        return SCOPE_ALL, False
-
-
-def _revision_scope(profile: Profile) -> dict[str, str]:
-    """``profile``'s determined ECU revisions (ECU -> revision)."""
-
-    try:
-        return determined_revisions(profile)
-    except ProfileError:
-        return {}
-
-
-_noted_untagged: set[str | None] = set()
-
-
-def _note_untagged(count: int, scope: str | None) -> None:
-    """Say once per process how untagged sessions were treated in this scope."""
-    if scope in _noted_untagged:
-        return
-    _noted_untagged.add(scope)
-    how = f"read as {scope}" if scope else "left out, since no car is selected"
-    messages.note(
-        f"{count} untagged capture session(s) {how} — tag them with "
-        "`canair captures migrate-variants` (or scope with --variant all/untagged)."
-    )
-
-
-def _untagged_twins(stored: Sequence[tuple[int, Path, int, Any]]) -> dict[int, int]:
-    """``untagged position -> tagged position`` for every untagged copy of a tagged session."""
-    tagged: dict[bytes, int] = {}
-    for n, (_li, _f, _s, session) in enumerate(stored):
-        if variant_tags.session_variant(session):
-            tagged.setdefault(captures_merge.session_digest(variant_tags.strip_tag(session)), n)
-    if not tagged:
-        return {}
-    out: dict[int, int] = {}
-    for n, (_li, _f, _s, session) in enumerate(stored):
-        if variant_tags.session_variant(session) is None:
-            twin = tagged.get(captures_merge.session_digest(session))
-            if twin is not None:
-                out[n] = twin
-    return out
 
 
 def load_pid_captures(
