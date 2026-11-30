@@ -8,7 +8,7 @@ what those do not.
 |------|------|
 | onboard a reading (no device) | `canair import uds ECU:PID=PAYLOAD --label … --state …` |
 | check a record, histogram, peak or counter signal against live samples from inside its time span | the window recipe in [`verify-integrate.md`](verify-integrate.md): `decode --stats --since/--until`, `--first 1`/`--last 1`, `--compact --changes-only`, `--corr`, `align --csv` |
-| a join, sum or count that no command prints | `canair align A B --csv` piped to `awk`; never a script over `--json` |
+| a join, sum or count that no command prints | `canair align A B --csv` piped to `awk`; a script over `--json` only when that cannot do it (see `SKILL.md`) |
 | map bytes | `canair bix --annotate HEX` (+ `--ecu`/`--pid`: which signal maps each byte; `--torque`/`--obdb` add the Torque letter and OBDb bix columns) |
 | reason about a signal | [`signal-reasoning.md`](signal-reasoning.md) — ECU role, physics/EE, CS (enums/counters), statistics |
 | a value behind no DID (RAM, calibration) | `canair scan memory` → `memory dump` ×2 → `memory diff` → define `ECU:23/ADDRESS+SIZE` ([memory reads](../../../docs/concepts/memory-reads.md)); never shipped, gate it to a `software:` revision |

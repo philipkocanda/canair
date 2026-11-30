@@ -47,12 +47,16 @@ The rules are in `AGENTS.md` → The car and `docs/concepts/safety.md`. Skill-sp
   control. Signals cluster by the ECU's job, come in physically sensible units and ranges, sit
   in orderly blocks and are scaled to fit their field width. A decode no engineer would design
   is probably wrong.
-- **Analyse with the built-in commands, never with your own script.** Before the first analysis
-  step, read `docs/concepts/analysis-commands.md` and run `--help` on the command it names. Do
-  not parse `--json` output in Python to join, sum or count: a script has no known join policy,
-  nobody can rerun it, and its mistakes land in signal notes. When no command fits, tell the
-  user which commands you tried, use `align --csv` plus `awk` for the last step, and add the
-  gap to a plan (`plans/2026-11-30-analysis-window-checks.md` is the current list).
+- **Analyse with the built-in commands first.** Before the first analysis step, read
+  `docs/concepts/analysis-commands.md` and run `--help` on the command it names. A script over
+  `--json` output has no known join policy, nobody can rerun it, and its mistakes land in signal
+  notes. Script only when the commands cannot do the job. Then:
+  - tell the user which commands you tried and what is missing;
+  - prefer `align --csv` plus `awk` for a small last step. Use Python when the step needs more,
+    such as a time-weighted sum or an integral;
+  - keep the script's join rule and tolerance visible, and cross-check one result against a
+    built-in command (a count, an extreme, a first or last value);
+  - add the gap to a plan (`plans/2026-11-30-analysis-window-checks.md` is the current list).
 - **NEVER mark a signal `verified: true` without proof.** `verified` claims the decode was
   checked against *real data from this vehicle*: a capture matching a known physical state, a
   scan-tool cross-check, or a definitive constant. Not "looks plausible", not "copied from

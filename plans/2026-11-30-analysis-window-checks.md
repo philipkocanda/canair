@@ -127,9 +127,9 @@ that needs code.
 
 Done with this plan:
 
-- `AGENTS.md` → Prefer canair's built-in tooling: the rule now names offline analysis, the skill
-  to load and the ban on a script over `--json` output. The Tools map lists `signal` and points
-  at `docs/concepts/analysis-commands.md`.
+- `AGENTS.md` → Prefer canair's built-in tooling: the rule now names offline analysis and the
+  skill to load. A script over `--json` output is allowed only when no command can do the job.
+  The Tools map lists `signal` and points at `docs/concepts/analysis-commands.md`.
 - `reverse-engineer-signal` skill: the description names validating and auditing signals
   against captures. `verify-integrate.md` has the window recipe from "What worked", and
   `tool-cheatsheet.md` has its rows.

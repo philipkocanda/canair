@@ -114,7 +114,8 @@ guess from the note (rule 2).
    number a note cites with `canair bix -a`, since older notes mix WiCAN and ISO-TP numbering.
    Use only the built-in commands for this: the `reverse-engineer-signal` skill names which one
    answers which question (`tool-cheatsheet.md`), and its `verify-integrate.md` has the recipe
-   for checking a signal against live samples inside a time window. Do not script over `--json`.
+   for checking a signal against live samples inside a time window. Script over `--json` only
+   when no command can do the job.
 3. **Decide per signal** — remove (rule 3), rename (rule 4), and/or rewrite the note (rule 2).
    Move speculation worth keeping into a `research:` lead.
 4. **Apply via `canair pids`** — `rm-param` / `rename-param` / `upsert-param`, `add-research`,

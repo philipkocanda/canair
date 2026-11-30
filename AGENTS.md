@@ -71,9 +71,9 @@ messages, plan docs, skills, this file. It matches `line-length = 100` in `pypro
 
 ## Prefer canair's built-in tooling — do not hand-roll
 
-Use the subcommands in Tools, not raw sockets, your own scripts or hand-edited YAML. **This covers
-offline analysis: load the `reverse-engineer-signal` skill before you analyse, validate or audit
-signals against captures, and never script over `--json` output.** `raw` is a last resort.
+Use the subcommands in Tools, not raw sockets, ad-hoc scripts or hand-edited YAML (`raw` is a last
+resort). **For offline analysis, load the `reverse-engineer-signal` skill first.** Script over
+`--json` only when no command can do the job: say what is missing, and record the gap in a plan.
 
 - **Always pass `--save`** (with `--label`, `--state`, `--notes`) on an approved device read, so
   every payload lands in `captures/`. Works with `read`/`monitor`/`scan`/`raw`/`discover`. Saves are
