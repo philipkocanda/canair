@@ -2,8 +2,8 @@
 
 Status: **in progress** (2026-11-30): groups 1 to 5, items 7, 9, 15, 16 and 17 are built, see
 "Built". Open: item 12 (columnar series). Decision 3 was answered "measure first"; the numbers
-are in "Item 12: what the series hold", and the build decision and the design note follow from
-them.
+are in "Item 12: what the series hold", and the design note is
+`plans/2026-11-30-columnar-series.md`. The build decision is open.
 Written from a profiling pass over the offline analysis commands on
 `profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was sent to the
 car. The reason for the pass: the commands run slowly on less powerful hardware.
@@ -157,8 +157,8 @@ What is not verified: `hunt`, `align` and `decode --corr` over the full store (o
 covers `files_in_window`, not a real overlay); hardware weaker than this machine; and the
 `investigate can` and `correlate can` paths (domain B), which `tie_value` also touches.
 
-What is next: decide on item 12 from "Item 12: what the series hold", then write its design note;
-plumb `window` into `coverage` if a scoped run of it matters.
+What is next: decide on item 12 from `plans/2026-11-30-columnar-series.md`; plumb `window` into
+`coverage` if a scoped run of it matters.
 
 ### Item 15: the YAML loader in `canair --version` (`4edd8a75`)
 
@@ -264,7 +264,11 @@ sample, plus a temporary sorted list while it builds. One `array('d')` value col
 bytes per sample, and a `bytes` column of bit values 1. Applied to 11.3 million samples that is
 roughly 1.3 GB of the 3.0 GB peak. This is an estimate from the benchmark, not a measured run.
 
-What the design note has to settle, in this order:
+The design note is `plans/2026-11-30-columnar-series.md`. It replaces the estimate with measured
+runs: dropping the points alone gives 3.01 to 2.21 GB and 5% more user time, and one `array('d')`
+per signal gives 1.69 GB and 14% less user time, with a byte-identical `--json` report in both.
+
+What the design note had to settle, in this order:
 
 1. **A cheaper first try.** `prepare_series` already copies the clock and the values into lists.
    If a series' points can be dropped once it is prepared, the 56-byte `TimePoint` and its list
@@ -626,7 +630,8 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
 2. ~~Item 5: tuples for the shared session values, or shared lists with a test?~~ Decided in
    `ca982dfc`: shared lists, guarded by `tests/contracts/test_shared_row_values.py`.
 3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now? **Answered
-   2026-11-30: measure first.** The numbers are in "Item 12: what the series hold". The build
-   decision is open.
+   2026-11-30: measure first.** The numbers are in "Item 12: what the series hold", and the
+   measured prototype and the recommendation are in `plans/2026-11-30-columnar-series.md`: build
+   its steps 1 and 2 (columns for the matrix path), not step 1 alone. The build decision is open.
 4. ~~Item 15: a line in the build information, a note on stderr, or the docs only?~~ Decided
    2026-11-30: a line in `canair --version` plus the install page. Built in `4edd8a75`.
