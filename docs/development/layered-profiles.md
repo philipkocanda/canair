@@ -85,15 +85,19 @@ and `capture_layers`.
 
 ## Reads span layers, writes do not
 
-- `captures/io.py::resolve_capture_layers` is the read seam. `captures/store.py::load_all_captures`
-  iterates it.
+- `captures/io.py::resolve_capture_layers` is the read seam. `captures/store.py::select_sessions`
+  iterates it. `load_all_captures` (the rows) and `count_captures` (the counts behind
+  `canair ecu`) both take their sessions from it.
 
-    - `load_all_captures` dedupes sessions across layers by content, the `session_digest` of
-      `captures/merge.py::session_key`. The base wins, and a session that was contributed and then
-      pulled stays read-only.
+    - `captures/merge.py::distinct_sessions` keeps each recording once across layers, by content
+      (the `session_digest` of `session_key`). The base wins, and a session that was contributed
+      and then pulled stays read-only.
     - It lets an overlay copy **supersede** the base when the copy shares the `session_anchor` of a
       base session but not its content. canair never counts an edited copy twice.
-    - It sorts chronologically **only when layered**, so single-layer results stay byte-identical.
+    - It compares content only between sessions that share an anchor, so a store of distinct
+      recordings is never hashed.
+    - `load_all_captures` sorts chronologically **only when layered**, so single-layer results
+      stay byte-identical.
 
 - **A reader that bypasses `load_all_captures` needs a decision per call site.**
   `validation/captures.py` and `cli/commands/coverage/` walk **both** layers, because a schema

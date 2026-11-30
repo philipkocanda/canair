@@ -116,11 +116,12 @@ signal to `[R]`.
   `current_capture_tag` and `captures/tags.py::capture_tag`. The tag applies only to the own store
   of the active profile. The journal fixes the tag when it opens, so a later `--recover` cannot
   retag.
-- **Scoping.** `captures/store.py::load_all_captures` scopes analysis when no explicit `--dir` is
-  given.
+- **Scoping.** `captures/store.py::select_sessions` scopes every read of the store, the rows of
+  `load_all_captures` and the counts of `count_captures`, when no explicit `--dir` is given
+  (`captures/tags.py::read_scope`).
 
-    - With a named car, it returns the sessions of that car plus the untagged ones.
-    - With no car, it returns every tagged session and no untagged one. A once-per-process stderr
+    - With a named car, it keeps the sessions of that car plus the untagged ones.
+    - With no car, it keeps every tagged session and no untagged one. A once-per-process stderr
       note says how many untagged sessions canair left out. It also names the fix: `captures
       migrate-variants`.
 

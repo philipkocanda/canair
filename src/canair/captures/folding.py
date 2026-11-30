@@ -177,6 +177,21 @@ def expand_captures(stored: Sequence[Any]) -> list:
     return out
 
 
+def stored_polls(cap: Mapping[str, Any]) -> int:
+    """How many rows :func:`expand_captures` makes of one stored row: itself and its repeats.
+
+    For a reader that counts polls and needs none of them. Only the shape of the gap list is
+    checked (one list at most): a gap that expansion would refuse still counts.
+    """
+    merged, inline = cap.get(MERGED_FIELD), cap.get(INLINE_FIELD)
+    if merged is None and inline is None:
+        return 1
+    gaps = merged if inline is None else inline
+    if (merged is not None and inline is not None) or not isinstance(gaps, list):
+        raise CaptureFormatError(f"{MERGED_FIELD} or {INLINE_FIELD} is not one list of gaps")
+    return 1 + len(gaps)
+
+
 class _Folder:
     """One pass of :func:`fold_captures` over a session's rows, in order."""
 

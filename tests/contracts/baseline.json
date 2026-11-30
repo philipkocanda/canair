@@ -7,7 +7,7 @@
     "canair.analysis.counters": 591,
     "canair.analysis.cross_signal": 890,
     "canair.captures.journal": 520,
-    "canair.captures.store": 532,
+    "canair.captures.store": 520,
     "canair.tui.apps.captures_step.model": 791,
     "canair.tui.apps.captures_step.app": 665,
     "canair.device.lock": 563,
@@ -21,7 +21,7 @@
     "canair.yaml_edit.text": 777
   },
   "long_modules": {},
-  "deferred_internal_imports": 87,
+  "deferred_internal_imports": 85,
   "deferred_imports_without_reason": 0,
   "parser_build_modules": 659,
   "ambient_profile_calls": 0,

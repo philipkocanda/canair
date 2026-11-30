@@ -6,7 +6,7 @@ from collections import Counter
 
 from canair.captures.clock import utc_text
 from canair.captures.dates import entry_epoch
-from canair.captures.store import decoded_preview, load_all_captures
+from canair.captures.store import count_captures, decoded_preview, load_all_captures
 from canair.captures.types import CaptureEntry
 from canair.ecus.pid_status import pid_status
 from canair.ecus.registry import rx_addr_str
@@ -50,28 +50,29 @@ def pid_stats(ecu_def: dict) -> dict:
     }
 
 
+def _capture_counts(profile: Profile) -> Counter[tuple[str, str]]:
+    """Capture counts per ``(ECU, PID)``; none when the store cannot be read."""
+    try:
+        return count_captures(profile=profile)
+    except Exception:
+        return Counter()
+
+
 def captures_by_pid(ecu_name: str, *, profile: Profile) -> tuple[Counter, int]:
     """Return (per-PID capture counts, total captures) for an ECU name."""
-    try:
-        caps = load_all_captures(profile=profile)
-    except Exception:
-        return Counter(), 0
     per_pid: Counter = Counter()
-    total = 0
-    for c in caps:
-        if str(c.get("ecu", "")).upper() == ecu_name.upper():
-            total += 1
-            per_pid[str(c.get("pid", "")).upper()] += 1
-    return per_pid, total
+    for (ecu, pid), n in _capture_counts(profile).items():
+        if ecu == ecu_name.upper():
+            per_pid[pid] += n
+    return per_pid, per_pid.total()
 
 
 def all_captures_by_ecu(profile: Profile) -> Counter:
     """Total capture counts keyed by canonical ECU short name (upper-cased)."""
-    try:
-        caps = load_all_captures(profile=profile)
-    except Exception:
-        return Counter()
-    return Counter(str(c.get("ecu", "")).upper() for c in caps)
+    by_ecu: Counter = Counter()
+    for (ecu, _pid), n in _capture_counts(profile).items():
+        by_ecu[ecu] += n
+    return by_ecu
 
 
 # Sort columns → (record key, direction). Numeric columns sort descending
