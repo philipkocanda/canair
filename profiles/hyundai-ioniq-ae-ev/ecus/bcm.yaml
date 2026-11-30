@@ -1226,26 +1226,30 @@ BCM:
         tyre was changed.
     - type: decode
       target: 22B004-22B00E support bitmap (B05-B07, B09); 22B003 byte map
-      status: pending
+      status: captured
       priority: P2
       vehicle_states: [READY, CHARGING]
       created: "2026-10-29"
-      updated: "2026-10-29"
+      updated: "2026-11-30"
       result: >-
-        Same layout as IGPM 22BC03-07. In 22B004-22B00E the constant bytes B05, B06, B07, B09 map
-        the data bits of B10, B11, B12, B13, MSB first: 34 of the 41 bits ever set lie inside the
-        map, against 12-20 for a random pairing. 22B003 uses a per-byte map (BF 8B 80 00) marking
-        B10, B12-B15, B17-B19, B23 and B26-B28; 11 of its 12 varying bytes are inside (not B20, an
-        unconnected input).
+        Same layout as IGPM: 22B004-22B00E maps 34 of 41 set bits (12-20 expected at random); 22B003
+        marks 11 of 12 varying bytes. New captures show 22B007 B12:7/B13:0-2 as one short-lived
+        group in six episodes; meaning unresolved.
       notes: >-
-        Exceptions: in 22B005 (map 20 00 10 00) only B10:2 and B12:3 are marked, yet B10:3 and
-        B10:5-7 move (unlock, light stalk), so the map is not authoritative on the BCM.
-        BCM_B004_B12_5 is outside the 22B004 map (0x99 marks B12:0, 3, 4, 7). 22B007 B12:7 and
-        B13:0-2 are set in one row only, in a session with many transport errors (2026-10-25
-        12:23:32). Always 1: 22B005 B12:3, 22B008 B11:3 and B11:7, 22B00A B12:0 and B12:2. Never
-        set: 22B004 B12:0, B12:4, B13:5; 22B008 B11:1, B12:5; 22B009 24 of its 26 marked bits;
-        22B00A B10:0, B10:1, B10:6, B10:7, B11:0-2, B11:4, B12:1; 22B00C B10:3-7; 22B00D B11:0-2,
-        B12:0-2; 22B00E B10:4.
+        Exceptions: 22B005 map 20 00 10 00 marks only B10:2 and B12:3, yet B10:3 and B10:5-7 move
+        (unlock/light stalk), so the map is not authoritative on the BCM. BCM_B004_B12_5 is outside
+        the 22B004 map (0x99 marks B12:0, 3, 4, 7). The 22B007 B12:7/B13:0-2 group was first seen in
+        one row with transport errors on 2026-10-25, but investigate --events now shows six short
+        pulses through 2026-11-22, plus an earlier set-to-clear spanning 2026-04-17 to 2026-04-20.
+        B13 is only 0 or 7; B12 is only 0 or 128. B13:0-2 agree in all 4,459 rows; B12:7 agrees with
+        them in 4,457/4,459. At 2026-11-02T09:09:48.240Z the group set while BCM_IGN_ON_B007,
+        BCM_IGN_ON_B008, BCM_IGN_STATE_B004=14 and IGPM IGN1 were on; it cleared at 09:09:56.996Z
+        while those stayed on, with VCU_EV_READY and BMS_MAIN_RELAY still 0. Available bits never
+        vary independently, so treat them as one composite-code candidate, not four flags; no
+        narrated action identifies its meaning. Always 1: 22B005 B12:3, 22B008 B11:3 and B11:7,
+        22B00A B12:0 and B12:2. Never set: 22B004 B12:0, B12:4, B13:5; 22B008 B11:1 and B12:5;
+        22B009 24 of 26 marked bits; 22B00A B10:0, B10:1, B10:6, B10:7, B11:0-2, B11:4, B12:1;
+        22B00C B10:3-7; 22B00D B11:0-2 and B12:0-2; 22B00E B10:4.
       sources:
         - byte sweep over all stored BCM captures, 2026-10-29
       what_to_test:

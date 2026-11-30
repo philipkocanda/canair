@@ -1007,6 +1007,21 @@ HVAC:
             just before and 0 three seconds later. Keep off-device pending transition checks; the
             exception may be page-update skew or a data anomaly.
           ship: false
+        HVAC_DUCT_TEMP_1_MIRROR_A2:
+          expression: "[B21:B22]/10"
+          unit: °C
+          min: "0"
+          max: "90"
+          source: canair decode --try vs HVAC:2201A1:HVAC_DUCT_TEMP_1_FINE, 2026-11-30
+          verified: false
+          notes: >-
+            Candidate duct-temperature mirror at 0.1 °C/count. In 164 no-fill joins during the
+            2026-11-07 heat-pump run, it tracked HVAC:2201A1:HVAC_DUCT_TEMP_1_FINE (r=0.999, fit
+            y=1.0785*x-3.80, mean absolute error 1.2 °C, max 2 °C). It is not a live sensor in every
+            state: on 2026-11-29 it stayed at 40.5 °C while A1 fell to 6.8 °C; at the 2026-11-27
+            cold wake it read 54 °C while A1 read -4.4 °C. Treat as stale/target-like outside active
+            heating until checked.
+          ship: false
     2201A3:
       response_frames: 8
       status: draft
@@ -1676,6 +1691,27 @@ HVAC:
       capture_protocol: >-
         uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:2201A2,220102,220100 --save
         --keep-all --interval 1 --label 'HVAC A2 B14 mode candidate' --state READY
+    - type: verify
+      target: 2201A2 B21:B22 duct-temperature mirror
+      status: captured
+      priority: P3
+      vehicle_states: [READY]
+      created: "2026-11-30"
+      updated: "2026-11-30"
+      result: >-
+        B21:B22/10 tracks A1 duct temperature during active heating, but can retain a stale value
+        when HVAC is inactive.
+      notes: >-
+        On 2026-11-07, 164 no-fill joins vs HVAC:2201A1:HVAC_DUCT_TEMP_1_FINE gave r=0.999 and mean
+        error 1.2 °C (max 2 °C). On 2026-11-29, B21:B22/10 stayed at 40.5 °C while A1 fell to 6.8
+        °C; on 2026-11-27 it read 54 °C while A1 read -4.4 °C. It may be a held target or last
+        value, not a live sensor.
+      what_to_test:
+        - Compare A1/A2 temperatures with a thermometer while heating.
+        - Check B21:B22 after climate-off and a cold wake.
+      capture_protocol: >-
+        uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:220100,2201A1,2201A2 --save
+        --keep-all --interval 1 --label 'HVAC A2 duct mirror' --state READY
   # Meanings, causes, thresholds and fail-safes are from the Ioniq Electric 2017 service manual,
   # Air Conditioning System chapter. The manual checks every code only with the ignition on.
   # "Listed as" gives the manual's code with its failure-type byte (B1285-77). The key is the
