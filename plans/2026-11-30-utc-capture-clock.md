@@ -242,6 +242,44 @@ and belongs in the release notes.
 - Before stage 2 changes any output, list the commands whose `--json` or CSV carries `date` or
   `time` keys. Use one key name for all of them, and record the name and the list here.
 
+**The key is `timestamp`** (recorded 2026-11-30, before the output change). Its value is ISO
+8601 UTC with milliseconds and a `Z`, for example `2026-10-25T01:59:54.123Z`. It replaces the
+`date` and `time` keys of a row, and a CSV's `time` column. Two derived names follow the same
+rule:
+
+- `until_timestamp` is the end of an interval (a link event, an inferred gap).
+- `first_timestamp` and `last_timestamp` are the first and last capture of a session, and
+  `timestamps` is a list of instants.
+
+A session's own `date` stays where an output names a session or a file and carries no time of
+day (`--sessions`, `coverage`, `search` first and last, `--summary` `by_date`, `captures can`,
+`import can`, `import uds --from-log`). For a UTC session it is the UTC date of `start`.
+
+The commands and modes whose output carries a capture time today, and the keys that change:
+
+| Command or mode | Keys today |
+|---|---|
+| `captures uds QUERY --json`, `--latest --json` | `date`, `time` |
+| `captures uds --delete --json` | `date`, `time` |
+| `captures uds --sessions --json` | `time_start`, `time_end`, `inferred_gaps[].at`/`until`, `link_events[].at`/`until`, `actuations[].at` |
+| `captures uds --set-state`, `--set-notes`, `--set-transport`, `--set-variant`, `--backfill-states`, `--backfill-state-spans` with `--json` | `times[]` |
+| `captures uds --step --json` | frame `time`, `blocks[].date`/`time`, `gaps_before[].at`/`until`, `actuations_before[].at` |
+| `captures split-batched --json` | `time` |
+| `align --json` | `date`, `time` |
+| `align --csv` | column `time` |
+| `decode --json` (and `signal --json`) | `date`, `time` |
+| `decode --dump-bytes --json` | `rows[].date`, `rows[].time` |
+| `decode --dump-bytes` CSV | column `time` |
+| `investigate --events --json` (also with `--field`) | `events[].time`, `actuations[].time`/`at` |
+| `contribute --json` | `replaced_sessions[].date`, `time` |
+| `import uds --json` | `session.captures[].time` |
+| `ecu show ECU pids --json` | `pids[].date`, `time` |
+| `discover --functional --json` (live) | `rounds[].time` |
+| `dtc --json` (live) | `dtcs[].snapshots[].time` |
+
+`investigate --counters --json` keeps `start_t` (epoch seconds, already zone-free). The other
+stores (the DTC log, memory dumps, `logs`, `lock`) are decision 5 and do not change here.
+
 ### 8. External references and frame logs
 
 - `--against-file`, `--control-file` and `--independent-of-file`: an epoch or a zoned timestamp
