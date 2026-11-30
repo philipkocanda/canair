@@ -587,6 +587,21 @@ HVAC:
             (r=0.989, n=4915 no-fill rows); 0-107. Live in IG3-only captures, unlike most of this
             page. Same sun-heating confound as B14.
           ship: false
+        HVAC_DRIVER_ONLY_STATE_B55:
+          expression: B55
+          type: enum
+          values:
+            0: inactive
+            11: active_candidate
+          source: Narrated HVAC mode cycle, 2026-07-26
+          verified: false
+          notes: >-
+            Candidate driver-only HVAC state/readout, not known to be the button or LED. In the
+            narrated 2026-07-26 mode cycle, B55 changed 0 to 0x0B at 17:11:50 as 220100 B20 moved to
+            4.70 V while driver-door B17 stayed at 1.37 V; it returned to 0 at 17:12:51 as B20 left
+            4.70 V. These were the only 20 stored nonzero rows across 6,875 stored records, all in
+            one episode; no independent repeat yet.
+          ship: false
     2201A1:
       response_frames: 9
       status: draft
