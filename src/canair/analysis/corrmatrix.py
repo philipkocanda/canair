@@ -321,12 +321,15 @@ def _rank_bucket_pair(
     n = len(ref_idx)
     if n < min_n or n < 2:
         return []
-    # Clock-only, like the join itself: one extra strict join per *bucket* pair
-    # (not per signal pair) tells every hit here how much of its overlap was
-    # reconstructed by forward fill rather than measured.
+    # Clock-only, like the join itself: a row the join took from a candidate beyond ``tol_s``
+    # was reconstructed by forward fill, so one pass over the pairs tells every hit here how
+    # much of its overlap was carried rather than measured (as ``join_timing`` counts them).
     n_filled = 0
     if cand_clock.hold is not None:
-        n_filled = n - len(join_indices(ref_clock.ts, cand_clock.ts, tol_s)[0])
+        ref_ts, cand_ts = ref_clock.ts, cand_clock.ts
+        n_filled = sum(
+            1 for k, j in zip(ref_idx, cand_idx, strict=True) if abs(ref_ts[k] - cand_ts[j]) > tol_s
+        )
 
     ref_stats: dict[str, _SubStats | None] = {}
     cand_stats: dict[str, _SubStats | None] = {}

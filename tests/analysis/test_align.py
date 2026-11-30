@@ -267,6 +267,14 @@ class TestForwardFill:
         assert cols["B"] == [7.0] * len(ref)
 
 
+class TestTimePointLayout:
+    def test_a_sample_has_no_instance_dict(self):
+        assert not hasattr(_tp(0.0, 1.0), "__dict__")
+
+    def test_a_sample_defaults_to_a_point_sample(self):
+        assert _tp(0.0, 1.0).hold_until is None
+
+
 class TestJoinFillStats:
     def test_splits_measured_from_reconstructed(self):
         ref = [_tp(float(i), float(i)) for i in range(0, 40, 5)]

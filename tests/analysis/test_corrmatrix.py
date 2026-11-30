@@ -21,8 +21,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from canair.analysis import corrmatrix
 from canair.analysis.align import (
     TimePoint,
+    join_fill_stats,
     join_prepared,
     prepare_series,
     series_time_ranges_disjoint,
@@ -503,3 +505,49 @@ class TestBestPartners:
         want = _naive_best_partners(targets, anchors, 1.0, min_n, top)
         assert any(want.values())  # the corpus must give the comparison something to compare
         assert got == want
+
+
+class TestFilledRows:
+    """``n_filled`` counts the rows a hold carried, from the one join of each bucket pair."""
+
+    @staticmethod
+    def _series() -> dict[str, list[TimePoint]]:
+        rng = random.Random(5)
+        start = datetime(2026, 7, 22, 9, 0, 0)
+        ref = [_tp(float(i), rng.gauss(0.0, 1.0)) for i in range(120)]
+        held = [
+            TimePoint(
+                start + timedelta(seconds=sec),
+                rng.gauss(0.0, 1.0),
+                start + timedelta(seconds=sec + 9),
+            )
+            for sec in range(0, 120, 12)
+        ]
+        return {"A:2101:REF": ref, "B:2101:HELD": held}
+
+    def test_matches_the_split_of_join_fill_stats(self):
+        series = self._series()
+        hits = correlate_matrix(series, tol_s=1.0, min_r=0.0, min_n=5, include_intra=True)
+        stats = join_fill_stats(
+            prepare_series(series["A:2101:REF"]), prepare_series(series["B:2101:HELD"]), 1.0
+        )
+        assert stats.n_filled > 0
+        assert [(h.n, h.n_filled) for h in hits] == [(stats.n, stats.n_filled)]
+
+    def test_counts_nothing_for_a_candidate_without_holds(self):
+        series = self._series()
+        series["B:2101:HELD"] = [TimePoint(tp.dt, tp.value) for tp in series["B:2101:HELD"]]
+        hits = correlate_matrix(series, tol_s=1.0, min_r=0.0, min_n=2, include_intra=True)
+        assert [h.n_filled for h in hits] == [0]
+
+    def test_joins_each_bucket_pair_once(self, monkeypatch):
+        calls = []
+        real = corrmatrix.join_indices
+
+        def counting(*args, **kwargs):
+            calls.append(args)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(corrmatrix, "join_indices", counting)
+        correlate_matrix(self._series(), tol_s=1.0, min_r=0.0, min_n=5, include_intra=True)
+        assert len(calls) == 1

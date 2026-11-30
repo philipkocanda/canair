@@ -15,6 +15,7 @@ from canair.uds.byteindex import (
     letter_to_torque_idx,
     mapped_bits,
     mapped_offsets,
+    payload_to_wican_bytes,
     payload_to_wican_frame,
     torque_idx_to_letter,
     torque_label,
@@ -499,3 +500,30 @@ class TestDeclaredPayloadLen:
         for n in (1, 6, 7, 8, 19, 20, 63):
             wican = bytes(v for v, _ in payload_to_wican_frame(list(range(n))))
             assert declared_payload_len(wican) == n
+
+
+def _frame_bytes_by_listing(payload_hex: str) -> bytes:
+    """The frame as :func:`payload_to_wican_frame` lays it out, the reference for the fast path."""
+    hex_ = payload_hex.replace(" ", "")
+    payload = [int(hex_[i : i + 2], 16) for i in range(0, len(hex_), 2)]
+    return bytes(b for b, _ in payload_to_wican_frame(payload))
+
+
+class TestPayloadToWicanBytes:
+    @pytest.mark.parametrize("n", [*range(0, 40), 62, 63, 64, 255, 256, 300, 4095])
+    def test_matches_the_listing_for_every_length(self, n):
+        payload = "".join(f"{(i * 37 + 11) % 256:02X}" for i in range(n))
+        assert payload_to_wican_bytes(payload) == _frame_bytes_by_listing(payload)
+
+    def test_ignores_spaces_and_case(self):
+        assert payload_to_wican_bytes("61 01 ab cd") == payload_to_wican_bytes("6101ABCD")
+
+    @pytest.mark.parametrize("payload", ["610", "61 0", "6101A", "+1", " 1", "0x"])
+    def test_a_loose_hex_string_parses_as_before(self, payload):
+        try:
+            expected = _frame_bytes_by_listing(payload)
+        except ValueError:
+            with pytest.raises(ValueError):
+                payload_to_wican_bytes(payload)
+        else:
+            assert payload_to_wican_bytes(payload) == expected

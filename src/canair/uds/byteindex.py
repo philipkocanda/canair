@@ -346,32 +346,16 @@ def payload_to_wican_frame(payload_bytes: list[int]) -> list[tuple[int, int | No
     ``payload_index`` is None for PCI bytes.
     """
     n = len(payload_bytes)
-    if n <= 7:
-        # Single Frame: PCI = 0x0n where n = length
-        frame: list[tuple[int, int | None]] = [(n, None)]  # SF PCI
-        for i, b in enumerate(payload_bytes):
-            frame.append((b, i))
-        return frame
-    # First Frame: PCI = 10 nn (2 bytes)
-    frame = [(0x10 | ((n >> 8) & 0x0F), None), (n & 0xFF, None)]
-    pi = 0  # payload index
-    # First frame carries 6 data bytes
-    for _ in range(min(6, n)):
-        frame.append((payload_bytes[pi], pi))
-        pi += 1
+    if n <= 7:  # Single Frame: PCI = 0x0n where n = length
+        return [(n, None), *((b, i) for i, b in enumerate(payload_bytes))]
+    # First Frame: PCI = 10 nn (2 bytes), 6 data bytes
+    frame: list[tuple[int, int | None]] = [(0x10 | ((n >> 8) & 0x0F), None), (n & 0xFF, None)]
+    frame += ((payload_bytes[i], i) for i in range(6))
     # Consecutive frames: PCI = 2x, carry 7 data bytes each
-    seq = 1
-    while pi < n:
-        frame.append((0x20 | (seq & 0x0F), None))  # CF PCI
-        seq += 1
-        for _ in range(min(7, n - pi)):
-            frame.append((payload_bytes[pi], pi))
-            pi += 1
+    for seq, start in enumerate(range(6, n, 7), 1):
+        frame.append((0x20 | (seq & 0x0F), None))
+        frame += ((payload_bytes[i], i) for i in range(start, min(start + 7, n)))
     return frame
-
-
-# Backwards-compatible alias (was defined in bix.py).
-_payload_to_wican_frame = payload_to_wican_frame
 
 
 def payload_index_to_wican(payload_bytes: list[int]) -> dict[int, int]:
@@ -505,10 +489,26 @@ def payload_to_wican_bytes(payload_hex: str) -> bytes:
 
     The single canonical hex→frame converter used by ``decode``, ``align``, and
     the cross-signal analysis engine, so byte indexing is identical everywhere.
+    It lays the frame out by slicing and returns the bytes that
+    :func:`payload_to_wican_frame` lists with their payload indexes. Not memoised: a cache
+    of the 150,088 distinct payloads in the bundled Ioniq store holds 80 MB and does not
+    speed up the analysis commands.
     """
-    payload_hex = payload_hex.replace(" ", "")
-    payload_bytes = [int(payload_hex[i : i + 2], 16) for i in range(0, len(payload_hex), 2)]
-    return bytes(b for b, _ in payload_to_wican_frame(payload_bytes))
+    hex_ = payload_hex.replace(" ", "")
+    try:
+        data = bytes.fromhex(hex_)
+    except ValueError:
+        data = b""
+    if len(data) * 2 != len(hex_):  # odd length or a stray sign: the lenient parse
+        data = bytes(int(hex_[i : i + 2], 16) for i in range(0, len(hex_), 2))
+    n = len(data)
+    if n <= 7:
+        return bytes((n,)) + data
+    frame = bytearray((0x10 | ((n >> 8) & 0x0F), n & 0xFF)) + data[:6]
+    for seq, start in enumerate(range(6, n, 7), 1):
+        frame.append(0x20 | (seq & 0x0F))
+        frame += data[start : start + 7]
+    return bytes(frame)
 
 
 # ---------------------------------------------------------------------------

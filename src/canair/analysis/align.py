@@ -110,7 +110,7 @@ class SignalRef:
         return cls(parts[0].strip(), parts[1].strip(), parts[2].strip())
 
 
-@dataclass
+@dataclass(slots=True)
 class TimePoint:
     """One decoded sample: a timestamp, a numeric value, and how long it holds.
 
