@@ -327,11 +327,13 @@ HVAC:
             Refrigerant high-side gauge pressure, 0.2 kgf/cm2 (0.196 bar) per count; raw 9-94. The
             e-Niro sheet labels this byte 'pressure (kgf/cm2)/5'. AAF:2180:AAF_REFRIGERANT_PRESSURE
             carries the same value in 2 psi counts (B19 = 1.42 x AAF B17, r=1.000, n=2387), and
-            2201A1 HVAC_REFRIGERANT_PRESSURE_FINE at twice the resolution. The R1234yf saturation
-            temperature at this pressure is within 0.3 °C of HVAC_AAT with the compressor off and
-            the circuit at ambient (median, n=58), and within 0.3 °C of HVAC_HEAT_EXCHANGER_TEMP in
-            heat-pump mode (median, n=314). Cold-soaked at -3 °C (2026-11-27) it read 1.76 bar:
-            about -3 °C saturation as gauge pressure, about -17 °C if it were absolute.
+            2201A1 HVAC_REFRIGERANT_PRESSURE_FINE at twice the resolution. The refrigerant is
+            R1234yf (label under the bonnet; the US manual says R-134a). Its saturation temperature
+            at this pressure is within 0.3 °C of HVAC_AAT with the compressor off and the circuit at
+            ambient (median, n=58), and within 0.3 °C of HVAC_HEAT_EXCHANGER_TEMP in heat-pump mode
+            (median, n=314). R-134a would sit 1.4 °C off over 537 ambient rows against -0.6 °C for
+            R1234yf. Cold-soaked at -3 °C (2026-11-27) it read 1.76 bar: about -3 °C saturation as
+            gauge pressure, about -17 °C if it were absolute.
           min: "0"
           verified: true
         HVAC_HEAT_PUMP_ON_MIRROR_B12:

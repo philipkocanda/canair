@@ -25,6 +25,9 @@ open), relations to the other documents and plans, and sources:
 - `VCU_FIRMWARE_FINDINGS.md`, `OBC_FIRMWARE_FINDINGS.md`, `MCU_FIRMWARE_FINDINGS.md` — static
   reads of the VCU, OBC and MCU flash images: service sets and session matrices, every record
   byte's source, CAN frame layouts, and (OBC section 9) requests that must never be sent.
+- `HVAC_FINDINGS.md` — the climate unit (DATC): the manual's sensors, actuator feedback voltages,
+  heat pump, PTC and compressor, which `220100` and `2201A0-A3` byte each maps to, the humidity,
+  photo-sensor and compressor evidence from the captures, and the open questions.
 - `DTC_MEANINGS_FINDINGS.md` — what Hyundai's service manual says each stored DTC means for the
   units with no `dtcs:` section yet (ESC, BCM, IGPM, smart key, TPMS).
 
