@@ -1,8 +1,7 @@
 # Capture clock: a UTC session start plus an offset per row
 
-Status: **stages 1 and 2 built, and the code of stage 3** (2026-11-30), see "Built". The bundled
-profiles are not converted yet: a person approves that run, see "Stage 3: the migration mode".
-Stage 4 is open. Design note for items 7 and 8 of
+Status: **stages 1, 2 and 3 built, and the bundled profiles converted** (2026-11-30), see
+"Built". Stage 4 is open. Design note for items 7 and 8 of
 `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It changes the
 capture format and what several commands print, so it is user-facing.
 
@@ -160,14 +159,13 @@ Differences from the design:
 Not verified: a `monitor --save` recording (the TUI) on the emulator, a recording that crosses
 a real clock change on a real machine, and an older canair reading a new session (Compatibility).
 
-What is next: converting the bundled profiles (stage 3, last step), and decisions 4 and 5, which
-stay open.
+What is next: stage 4, and decisions 4 and 5, which stay open.
 
 ### Stage 3: the migration mode
 
-The code is built. No file under `profiles/` has been converted: every run below on a bundled
-profile was `--dry-run`. The mode ran for real only on throwaway copies in the temporary
-directory.
+The code is built, and the bundled profiles are converted: see "The run on the bundled
+profiles". Before that run, every run on a bundled profile was `--dry-run`, and the mode ran for
+real only on throwaway copies in the temporary directory.
 
 What is in the tree:
 
@@ -261,11 +259,89 @@ recorded the Kona, Leaf, Ioniq 5 or XPeng files.
   5 sessions under `TZ=UTC` and `TZ=America/New_York`; `investigate --counters`, `correlate`,
   `hunt` and `align` with `--since`/`--until` in UTC print byte-identical `--json` under those two
   settings.
-- **Not verified:** a real run on the bundled profiles (waits for approval); a layered profile's
-  overlay; a crash between two file writes (it would leave a legacy and a converted copy of one
-  moved session, and a second run would convert the legacy copy again); the Kona, Leaf, Ioniq 5
-  and XPeng zones; "five accumulators" of the Verification section (the counters list shows 4
-  lines on the converted copy and 3 before, I did not map them to the five the plan names).
+- **Not verified by the dry runs:** a layered profile's overlay; a crash between two file writes
+  (it would leave a legacy and a converted copy of one moved session, and a second run would
+  convert the legacy copy again); the Kona, Leaf, Ioniq 5 and XPeng zones.
+
+#### The run on the bundled profiles (2026-11-30, zone `Europe/Amsterdam`)
+
+The person who owns the corpus approved the run and confirmed the zone, that no other clone
+holds unmerged captures, and that no recording or journal was waiting. `captures uds --recover`
+found no orphaned journal in any of the six profiles. The tree had no uncommitted capture file.
+Each profile was converted with `--profile NAME` and `--yes`, and committed alone. The zone is
+the recorder's for the Ioniq. For the Kona, Leaf, Ioniq 5 and XPeng it is the person's
+confirmation, not something I checked.
+
+| Profile | Commit | Converted | Untimed | Sessions moved | Rows before and after | Bytes before and after |
+|---|---|---|---|---|---|---|
+| `hyundai-ioniq-ae-ev` | `d0199afd` | 252 | 186 | 11 | 502,287 and 502,287 | 29,807,689 to 28,374,329 (-4.8%) |
+| `hyundai-kona-os-ev` | `69accecc` | 8 | 0 | 5 | 5,844 and 5,844 | 595,075 to 566,381 (-4.8%) |
+| `nissan-leaf-ze1-ev` | `c414165a` | 3 | 2 | 0 | 114 and 114 | 19,888 to 18,891 (-5.0%) |
+| `xpeng-g6-f30-ev` | `65f1c95a` | 3 | 0 | 0 | 12 and 12 | 3,559 to 3,552 (-0.2%) |
+| `hyundai-ioniq-5-ne-ev` | `f6b97898` | 1 | 0 | 0 | 1 and 1 | 378 to 412 (+9.0%) |
+| `kia-niro-de-ev` | none | none | none | none | no capture files | none |
+
+Every run matches its dry run. The Ioniq store is 54 files, 438 sessions and 502,287 rows before
+and after, and `du` reports 29,212 KB before and 27,828 KB after. The 5% estimate holds. The
+Ioniq 5 profile grows because its one row is tiny and gains a `start`.
+
+Checks of the Verification section on the converted Ioniq profile. The reference output is the
+tree before the run, with `--until 2026-11-29`:
+
+- **`OPERATING_TIME` has no down-step.** In timestamp order, the 18,141 timed rows had 90
+  down-steps before and have none after.
+- **All five accumulators are listed** by `investigate BMS 2101 --counters`:
+  `OPERATING_TIME`, `CUMULATIVE_CURRENT_CHARGED`, `CUMULATIVE_CURRENT_DISCHARGED`,
+  `CUMULATIVE_ENERGY_CHARGED` and `CUMULATIVE_ENERGY_DISCHARGED`. Before, it listed three, and
+  showed `OPERATING_TIME` as a flat cycle counter (324 to 357). The gate did not change.
+- **`--counters --date 2026-10-25` reports 5 sessions** under `TZ=UTC` and under
+  `TZ=America/New_York`. The capture count differs (520 and 964), because `--date` now reads a
+  day in the display zone. Before the run both settings read 1,185 captures.
+- **`--json` is byte-identical under the two `TZ` values** for `hunt` and `correlate` over the
+  whole store with `--until 2026-11-29`, and for `align` over `2026-10-24T00:00Z` to
+  `2026-10-26T00:00Z`. A test pins it on the bundled store:
+  `test_the_bundled_repeated_hour_reads_the_same_in_every_zone` in
+  `tests/integration/test_utc_analysis_zone.py` (`align`, `correlate`, `hunt`, window
+  `2026-10-24T22:00Z` to `2026-10-25T04:00Z`). The converted-session test beside it stays.
+- **`validate captures`** reports "All 54 files valid" and 47 per-file warnings, the same 47 as
+  before. The two legacy-clock warnings (252 timed sessions, and the session that spans the
+  repeated hour) are gone. One warning names `sessions[1]` where it named `sessions[2]`, because a
+  session left the file.
+- **`captures uds --summary --until 2026-11-29`** shows 53 files, 436 sessions and 498,822
+  entries, as before. The by-ECU counts are identical. The by-date counts of four days move,
+  because the sessions moved files: `2026-10-24` 4,202 to 52,898, `2026-10-25` 50,736 to 2,040,
+  `2026-11-07` 43,552 to 43,572 and `2026-11-08` 99 to 79. The unscoped summary is 54 files, 438
+  sessions and 502,287 entries.
+- **Reports that changed, and why.** `investigate BMS` and `decode BMS 2101` are byte-identical.
+  `investigate BMS 2101`, `investigate BMS 2101 --bits` and `correlate` changed in the last digits
+  of `r`, `slope` and `n` for the pairs that read the repeated hour. With `--until 2026-10-23`,
+  and with `--since 2026-10-26 --until 2026-11-29`, the `--json` of `correlate` and of
+  `investigate BMS 2101` is byte-identical between the legacy store (commit `ee9d0612`) and the
+  converted store. So the change comes only from 2026-10-24 and 2026-10-25. In the 40-pair
+  `correlate` report, 23 pairs were replaced and 14 of the other 17 changed in `n` or in the last
+  digits of `r`. All of them sit at `|r|` of 1.0, so the report is a tie list.
+- **Time cost.** The ten reference commands took 134.7 s before and 129.2 s after.
+
+Found, not fixed: `investigate --counters --json` reports `span_days` 227.06 under `TZ=UTC` and
+227.02 under `TZ=America/New_York`, and the text view's span has the same cause. Both subtract
+two display-zone wall-clock datetimes (`cli/commands/investigate/counters.py`), so a span over a
+clock change differs by an hour. It is a leftover of the wall-clock readings that "Choices made
+while building" (stage 1) says stage 3 removes. They are still in the code. The fix is to
+subtract epochs.
+
+Tests, full suite after the run: 13,455 passed, 3 failed, 12 skipped. Two tests read the corpus
+as legacy and were changed: `test_explorer_series.py` finds a timed capture by `time` or `t_ms`,
+and `TestBundledCorpus` in `test_utc_conversion.py` now checks the converted corpus (the start
+`2026-10-24T22:00:09.017Z`, 48,696 rows, offsets from 0, and the 6.361 s gap at 00:59:54Z) in
+place of converting a copy. The 3 failures are
+`test_the_28kwh_ioniq_build_is_the_committed_one[4]` and `[6]`, and
+`test_without_a_query_it_is_the_committed_build`. They compare the generated AutoPID build with
+`profiles/hyundai-ioniq-ae-ev/out/28kwh/`, which does not include the HVAC door signals added by
+the commits after `473f74e4`. They do not read captures, and no file under `ecus/` or `out/`
+changed in this run. The builds need a regeneration (not done here).
+
+Not verified: a layered profile's overlay (no bundled overlay exists), and the Kona, Leaf, Ioniq 5
+and XPeng zones. Decision 4 (fail fast on an unconverted profile) is now open to decide.
 
 ## Problem (measured 2026-11-30)
 
@@ -584,8 +660,7 @@ Each stage leaves the tree working and is one reviewable change.
 
 1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). **Done**, `db315787`.
 2. **Stage 1 of this plan, with speed item 9 inside it.** **Done**, see "Built".
-3. **Stages 2 and 3.** Stage 2 is **done**. The code of stage 3 is **done**, see "Built". Its
-   last step, converting the bundled profiles with the mode, waits for approval.
+3. **Stages 2 and 3.** Both are **done**, and the bundled profiles are converted, see "Built".
 4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
    settles, because a session can then run past the date of its file.
 5. **Speed item 13** (`math.sumprod`), as its own commit. It is decided, and it waits for this
