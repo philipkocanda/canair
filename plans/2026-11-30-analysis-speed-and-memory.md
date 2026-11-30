@@ -1,8 +1,9 @@
 # Analysis commands: processor time and memory
 
-Status: **in progress** (2026-11-30): groups 1 to 5, items 7, 9 and 15 are built, see "Built".
-Open: item 12 (columnar series). Decision 3 was answered "measure first"; the numbers are in
-"Item 12: what the series hold", and the build decision and the design note follow from them.
+Status: **in progress** (2026-11-30): groups 1 to 5, items 7, 9, 15, 16 and 17 are built, see
+"Built". Open: item 12 (columnar series). Decision 3 was answered "measure first"; the numbers
+are in "Item 12: what the series hold", and the build decision and the design note follow from
+them.
 Written from a profiling pass over the offline analysis commands on
 `profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was sent to the
 car. The reason for the pass: the commands run slowly on less powerful hardware.
@@ -176,6 +177,76 @@ Python 3.15), and it has no `yaml._yaml`. Homebrew's `yaml.h` is in `/opt/homebr
 build did not find libyaml although it is installed. I did not rebuild PyYAML, so I did not verify
 which flag makes the build find it. That stays open.
 
+### Items 16 and 17: counts without rows, content compared on a shared anchor (`7c62c053`)
+
+`canair ecu` took 1.9 s to print 30 counts. A measurement of `load_all_captures` on the store of
+2026-11-30 (54 files, 438 sessions, 187,626 stored rows that expand to 450,667) gave: building
+the rows 820 ms, the content digest of every session 535 ms (each session hashed twice, once
+for the duplicate check and once to find untagged copies), fold expansion 436 ms, the JSON
+parse 140 ms and the sensitive-PID check 100 ms. Findings L7 and L8, items 16 and 17.
+
+- **Item 16, `captures/store.py::count_captures`.** It returns the number of rows that
+  `load_all_captures` returns per `(ECU, PID)`, and builds none. It reads the sessions as stored
+  (`captures/io.py::load_sessions(folded=True)`), and a stored row counts for itself and each
+  repeat folded into it (`captures/folding.py::stored_polls`). `analysis/ecu_summary.py` takes
+  the counts of `canair ecu` and `canair ecu <name>` from it.
+- **One walk of the store.** `captures/store.py::select_sessions` holds the walk that
+  `load_all_captures` did inline: the layers, the window, the variant and revision scope
+  (`captures/tags.py::read_scope`) and each recording once
+  (`captures/merge.py::distinct_sessions`). The rows and the counts both take their sessions
+  from it, so they cannot disagree about which sessions exist. A session read folded is
+  compared by the content of its expanded form, so the same sessions are kept either way.
+- **Item 17, `distinct_sessions`.** It computes a content digest only for sessions that share a
+  `session_anchor`. Equal sessions have equal anchors. A tagged session and its untagged copy
+  have equal anchors too, because an anchor reads no tag field. In this store 4 of 438 sessions
+  share an anchor.
+
+Checks:
+
+- `count_captures` equals the rows of `load_all_captures`, counted, for all 509 `(ECU, PID)`
+  pairs of the Ioniq store. `tests/captures/test_count_captures.py` holds the same comparison
+  on stores with folded runs, duplicates, a folded and an unfolded copy, an overlay, variant
+  scopes and a sensitive PID.
+- `load_all_captures` returns the same 450,667 rows as the tree before it, in the same order and
+  key order (one digest over every row but `_path`).
+- `tests/captures/test_captures_merge.py` compares `distinct_sessions` with a version that
+  hashes every session, on 40 random stores of up to three layers. That version gives the same
+  result as the code before this change on 3,000 random stores.
+- Byte-identical output, stdout and stderr: `ecu`, `ecu --json`, `ecu bms`, `ecu bms --json`,
+  `ecu bms pids`, `captures uds --summary`, `coverage` and `decode BMS 2101`.
+
+Wall time on this machine with libyaml, machine load 4 to 5:
+
+| What | Before | After |
+|---|---|---|
+| `canair ecu` | 1.94 s | 0.39 s |
+| `canair ecu bms` | 1.94 s | 0.43 s |
+| `load_all_captures` (3 runs) | 1.64 s | 1.26 s |
+| `count_captures` (3 runs) | – | 0.16 s |
+| `captures uds --summary` | 2.71 s | 2.32 s |
+| `coverage` | 2.42 s | 2.01 s |
+| `decode BMS 2101` | 2.18 s | 1.81 s |
+
+Choices made while building:
+
+- **A gap list is counted, not checked.** `stored_polls` raises on a gap list of the wrong
+  shape. A gap that only expansion can refuse (a float, a time past midnight) still counts.
+  `canair validate captures` reports it.
+- **No new module.** Building the parser loads 659 modules, which is the ceiling, so the new
+  code went into modules that load already. The read scope moved from `captures/store.py` to
+  `captures/tags.py`, and the untagged-copy search to `captures/merge.py`, next to the anchors
+  it reads.
+- **Ceilings.** `captures/store.py` went from 517 to 520 lines, and its baseline from 532 to
+  520. `captures/merge.py` is at 500 lines, the limit. It now holds the merge driver, the
+  contribute overlay and the read identity. The next addition there needs a split, and a
+  module of its own for the read identity needs the parser-build ceiling raised by one.
+
+What is not verified: hardware weaker than this machine; a layered profile with a real overlay
+(tests cover synthetic ones); the other bundled profiles.
+
+What is next: `canair ecu <name> pids` still loads every row to find the latest capture of each
+PID (1.5 s). It can pass `pairs=` for the ECU's defined PIDs.
+
 ### Item 12: what the series hold (measured, not built)
 
 `investigate uds BMS 2101 --bits --until 2026-11-29`, counted when `best_partners` starts:
@@ -296,6 +367,8 @@ Where the profiled time goes:
 | L4 | A date scope is applied after the whole store is loaded. | `--today`, `--date`, `--since` and `--last-session` filter the flattened rows. All 436 sessions carry the date of the file they are in. |
 | L5 | `correlate uds` reads the store three times. | `discover_signal_specs`, `_scope_keep_flags` and `_gather_series` each call `load_all_captures`: 1,308 `flatten_session` calls for 436 sessions. `investigate` already passes `entries=`. |
 | L6 | The duplicate check keeps the JSON text of every session. | `captures/merge.py::session_key` returns the full text, and `load_all_captures` holds all of it in a set: 60 MB and 0.17 s per load. |
+| L7 | A command that needs only capture counts loads every row. | `canair ecu` builds 450,667 rows to print 30 counts: 1.9 s, of which the load is 1.6 s. |
+| L8 | Every session's content is hashed, twice. | The duplicate check and the search for untagged copies each call `session_digest` per session: 876 calls and 535 ms for 438 sessions. Only 4 of them share an anchor with another session. |
 
 ### N. The numeric loops
 
@@ -360,6 +433,10 @@ Each item keeps every report byte-identical.
    files outside the date scope". The file name bounds a file from below only.
 8. **Keep a digest in the duplicate check, not the text** (L6). `session_key` stays as it is for
    its other callers. The loader stores `hashlib.blake2b` of the key.
+16. **Count the stored rows for a caller that needs only counts** (L7). **Built**, see "Items 16
+    and 17".
+17. **Hash a session only when another session shares its anchor** (L8). **Built**, see "Items 16
+    and 17".
 
 ### One instant and one frame per capture
 
@@ -423,6 +500,7 @@ capture-clock plan" says otherwise.
 | 6 | 9, then 7 | **done** (9 in clock stage 1, 7 in `4b8728d0`) | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
 | 7 | 12 | measured, build open | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
 | Any time | 15 | **done**, `4edd8a75` | It touches only the version output and the docs. | – |
+| Any time | 16, 17 | **done**, `7c62c053` | The loader keeps its rows, and a count path beside it shares its walk of the store. | Group 6 |
 
 The reasons for the grouping:
 
