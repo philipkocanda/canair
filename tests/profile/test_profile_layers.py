@@ -45,6 +45,7 @@ TUI_APPS = CAPTURES_CMD.parents[2] / "tui" / "apps"
 # around as a value (session_fields) is found too.
 _CAPTURE_WRITERS = (
     "delete_capture",
+    "delete_captures",
     "discover_migrate",  # migrate-discover's in-place repair (migrate_dir / migrate_file)
     "set_capture_note",
     "set_session_keep_mode",

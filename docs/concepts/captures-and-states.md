@@ -232,6 +232,21 @@ canair captures uds OBC 2101 --delete --yes        # non-interactive
 through canair's own helpers, so the record stays consistent. Never hand-edit files to remove
 data.
 
+The report has one line per session: the file, how many captures go, over what time, and from
+which ECUs. It lists single rows only when 20 or fewer match. Each file is rewritten once, so
+removing tens of thousands of captures takes seconds.
+
+To cut a recording that ran on after the car stopped charging, bound the delete by time and
+name the ECUs that answered. A timestamp that ends in `Z` is UTC:
+
+```bash
+canair captures uds "BCM IGPM" --delete --since 2026-11-29T08:50:00Z --until 2026-11-29T11:00:00Z --dry-run
+```
+
+When a delete removes the end of a session, the state spans and link events that begin after the
+new last capture go with it. The session keeps its `vehicle_states` and `quality` totals, which
+describe the whole recording, and its actuations, which record what was sent to the car.
+
 On a [layered profile](profiles.md#layering-your-captures-over-someone-elses-definitions), the
 base layer's captures are **read-only**. `--delete`, the `--set-*` editors and
 `--backfill-states` refuse to run when a matched row belongs to the base. They name the file.

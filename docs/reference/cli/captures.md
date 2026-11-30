@@ -283,6 +283,7 @@ Examples (a bare `canair captures …` is shorthand for `canair captures uds …
   canair captures uds --latest              # Latest payload per PID (all ECUs)
   canair captures uds OBC 2101 --delete --dry-run  # Preview a delete
   canair captures uds OBC 2101 --delete --yes      # Delete (non-interactive)
+  canair captures uds BCM --delete --since '2026-11-29 09:50' --dry-run  # Cut a session's tail
   canair captures uds --set-notes 'Car off.' --label sweep --dry-run  # Fix a note
   canair captures uds BMS 2102 --limit 200  # Widen the default 50-row cap
   canair captures uds BMS 2102 --limit 0    # Every matching capture (no cap)

@@ -1,9 +1,12 @@
 """Editing a saved session: its notes, transport, variant, states, spans and removal."""
 
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from canair.captures import io as capture_io
+from canair.captures.clock import SessionClock, session_clock
 from canair.captures.keepmode import KeepMode, PersistedKeepMode, persisted_keep_mode
 from canair.captures.state_inference import DEFAULT_CYCLE_TOL_S, session_state_spans
 from canair.captures.store import flatten_session
@@ -214,15 +217,98 @@ def annotate_session_spans(
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class Deletion:
+    """What :func:`delete_captures` removed from one file.
+
+    ``pruned`` counts the state spans and link events dropped from the end of a trimmed session.
+    """
+
+    deleted: int
+    removed_sessions: int
+    pruned: int
+
+
+def delete_captures(fpath: Path, locators: Iterable[tuple[int, int]]) -> Deletion:
+    """Delete captures, addressed by ``(session_idx, capture_idx)``, rewriting the file once.
+
+    Every locator is checked before anything changes, so an index that does not resolve raises
+    IndexError and leaves the file as it was. A session left with no capture is removed.
+
+    When a deletion removes the end of a session, the state spans and link events that begin
+    after its new last capture describe nothing that remains, so they go too
+    (:func:`_prune_past_end`). The session's ``vehicle_states`` and ``quality`` keep describing
+    the whole recording, and its actuations stay: they record what was sent to the car.
+    """
+    doomed: dict[int, set[int]] = {}
+    for session_idx, capture_idx in locators:
+        doomed.setdefault(session_idx, set()).add(capture_idx)
+    with capture_io.write_lock(fpath.parent):
+        data = capture_io.load_capture_file(fpath)
+        sessions = data["sessions"]
+        for session_idx, indices in doomed.items():
+            if not 0 <= session_idx < len(sessions):
+                raise IndexError(f"session index {session_idx} out of range")
+            size = len(sessions[session_idx]["captures"])
+            if any(not 0 <= i < size for i in indices):
+                raise IndexError(f"capture index out of range for session {session_idx}")
+        deleted = pruned = 0
+        for session_idx, indices in doomed.items():
+            session = sessions[session_idx]
+            captures = session["captures"]
+            old_end = _last_offset(session, captures)
+            session["captures"] = [c for i, c in enumerate(captures) if i not in indices]
+            deleted += len(indices)
+            new_end = _last_offset(session, session["captures"])
+            if old_end is not None and new_end is not None and new_end < old_end:
+                pruned += _prune_past_end(cast(dict, session), new_end)
+        emptied = [i for i in doomed if not sessions[i]["captures"]]
+        for session_idx in sorted(emptied, reverse=True):
+            del sessions[session_idx]
+        _write_captures_file(fpath, data)
+    return Deletion(deleted=deleted, removed_sessions=len(emptied), pruned=pruned)
+
+
 def delete_capture(fpath: Path, session_idx: int, capture_idx: int) -> bool:
     """Delete one capture, addressed by index. Returns True if its (now empty)
     session was removed too. Raises IndexError if the indices don't resolve.
     """
-    data = capture_io.load_capture_file(fpath)
-    captures = data["sessions"][session_idx]["captures"]
-    del captures[capture_idx]
-    removed_session = not captures
-    if removed_session:
-        del data["sessions"][session_idx]
-    _write_captures_file(fpath, data)
-    return removed_session
+    return delete_captures(fpath, [(session_idx, capture_idx)]).removed_sessions > 0
+
+
+def _last_offset(session: Mapping[str, Any], captures: Sequence[Mapping[str, Any]]) -> float | None:
+    """Where the last timed capture of a session sits on its clock, or None when none is timed."""
+    clock = session_clock(session)
+    offsets = [offset for cap in captures if (offset := clock.row(cap)[0]) is not None]
+    return max(offsets) if offsets else None
+
+
+def _prune_past_end(session: dict[str, Any], end: float) -> int:
+    """Drop the state spans and link events that begin after ``end``; return how many went.
+
+    ``end`` is where the session's last remaining capture sits on its clock. An item whose time
+    cannot be read stays.
+    """
+    clock = session_clock(session)
+    dropped = 0
+    block = session.get("state_spans")
+    if isinstance(block, dict) and isinstance(block.get("spans"), list):
+        kept = [s for s in block["spans"] if not _begins_after(clock, s, end)]
+        dropped += len(block["spans"]) - len(kept)
+        block["spans"] = kept
+    events = session.get("link_events")
+    if isinstance(events, list):
+        kept = [e for e in events if not _begins_after(clock, e, end)]
+        dropped += len(events) - len(kept)
+        if kept:
+            session["link_events"] = kept
+        else:
+            del session["link_events"]
+    return dropped
+
+
+def _begins_after(clock: SessionClock, item: Any, end: float) -> bool:
+    if not isinstance(item, Mapping):
+        return False
+    at = clock.mark(item)
+    return at is not None and at > end
