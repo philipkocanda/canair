@@ -619,7 +619,7 @@ VCU:
           unit: km
           min: "0"
           max: "255"
-        VCU_21F2_SHARE_MODE1_REGEN0:
+        VCU_21F2_SHARE_NORMAL_REGEN0:
           expression: (B46<<8)|B45
           unit: "%"
           min: "0"
@@ -630,7 +630,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 1 (0x579 VCU_DRIVE_MODE) at
             regen level 0 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE1_REGEN1:
+        VCU_21F2_SHARE_NORMAL_REGEN1:
           expression: (B49<<8)|B47
           unit: "%"
           min: "0"
@@ -641,7 +641,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 1 (0x579 VCU_DRIVE_MODE) at
             regen level 1 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE1_REGEN2:
+        VCU_21F2_SHARE_NORMAL_REGEN2:
           expression: (B51<<8)|B50
           unit: "%"
           min: "0"
@@ -652,7 +652,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 1 (0x579 VCU_DRIVE_MODE) at
             regen level 2 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE1_REGEN3:
+        VCU_21F2_SHARE_NORMAL_REGEN3:
           expression: (B53<<8)|B52
           unit: "%"
           min: "0"
@@ -663,7 +663,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 1 (0x579 VCU_DRIVE_MODE) at
             regen level 3 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE0_REGEN0:
+        VCU_21F2_SHARE_ECO_REGEN0:
           expression: (B55<<8)|B54
           unit: "%"
           min: "0"
@@ -674,7 +674,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 0 (0x579 VCU_DRIVE_MODE) at
             regen level 0 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE0_REGEN1:
+        VCU_21F2_SHARE_ECO_REGEN1:
           expression: (B58<<8)|B57
           unit: "%"
           min: "0"
@@ -685,7 +685,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 0 (0x579 VCU_DRIVE_MODE) at
             regen level 1 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE0_REGEN2:
+        VCU_21F2_SHARE_ECO_REGEN2:
           expression: (B60<<8)|B59
           unit: "%"
           min: "0"
@@ -698,7 +698,7 @@ VCU:
             every stored 21F2 (truncation). On 2026-11-28 at 20:08:27, this bin was 100% and all
             other mode/regen bins were 0%; the user confirmed the preceding drive used ECO. This
             supports mode index 0 = ECO, but the share decode remains unverified.
-        VCU_21F2_SHARE_MODE0_REGEN3:
+        VCU_21F2_SHARE_ECO_REGEN3:
           expression: (B62<<8)|B61
           unit: "%"
           min: "0"
@@ -709,7 +709,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 0 (0x579 VCU_DRIVE_MODE) at
             regen level 3 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE2_REGEN0:
+        VCU_21F2_SHARE_SPORT_REGEN0:
           expression: (B65<<8)|B63
           unit: "%"
           min: "0"
@@ -720,7 +720,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 2 (0x579 VCU_DRIVE_MODE) at
             regen level 0 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE2_REGEN1:
+        VCU_21F2_SHARE_SPORT_REGEN1:
           expression: (B67<<8)|B66
           unit: "%"
           min: "0"
@@ -731,7 +731,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 2 (0x579 VCU_DRIVE_MODE) at
             regen level 1 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE2_REGEN2:
+        VCU_21F2_SHARE_SPORT_REGEN2:
           expression: (B69<<8)|B68
           unit: "%"
           min: "0"
@@ -742,7 +742,7 @@ VCU:
             Share of the previous cycle's time spent in drive mode index 2 (0x579 VCU_DRIVE_MODE) at
             regen level 2 (0x202 VCU_REGEN_LEVEL), whole percent. The twelve shares sum to 97-100 in
             every stored 21F2 (truncation).
-        VCU_21F2_SHARE_MODE2_REGEN3:
+        VCU_21F2_SHARE_SPORT_REGEN3:
           expression: (B71<<8)|B70
           unit: "%"
           min: "0"
