@@ -1,6 +1,6 @@
 ---
 name: reverse-engineer-signal
-description: "Generic, vehicle-agnostic reverse-engineering workflow for canair — the whole flow from orient/discover through capture, analyze, define, verify, integrate, for ANY signal (a PID/DID signal, a raw broadcast frame field, a routine, an IOControl actuator) on ANY car. Covers WiCAN Bnn / ISO-TP / PCI byte indexing, expression syntax, the analysis reasoning (signal types, physics/EE, statistics), and writing/validating definitions. Use when discovering, decoding, or verifying anything on a vehicle bus, writing or fixing an expression, working out a byte offset, or working a research: backlog — on the bundled Ioniq profile or a profile you built for another car. Examples use the Ioniq for concreteness; the method is generic."
+description: "Generic, vehicle-agnostic reverse-engineering workflow for canair — the whole flow from orient/discover through capture, analyze, define, verify, integrate, for ANY signal (a PID/DID signal, a raw broadcast frame field, a routine, an IOControl actuator) on ANY car. Covers WiCAN Bnn / ISO-TP / PCI byte indexing, expression syntax, the analysis reasoning (signal types, physics/EE, statistics), and writing/validating definitions. Use when discovering, decoding, or verifying anything on a vehicle bus, analysing, validating or auditing already-defined signals against captures (which offline analysis command to use: decode, signal, align, correlate, hunt, investigate), writing or fixing an expression, working out a byte offset, or working a research: backlog — on the bundled Ioniq profile or a profile you built for another car. Examples use the Ioniq for concreteness; the method is generic."
 ---
 
 # Reverse-engineering a vehicle signal (generic)
@@ -47,6 +47,12 @@ The rules are in `AGENTS.md` → The car and `docs/concepts/safety.md`. Skill-sp
   control. Signals cluster by the ECU's job, come in physically sensible units and ranges, sit
   in orderly blocks and are scaled to fit their field width. A decode no engineer would design
   is probably wrong.
+- **Analyse with the built-in commands, never with your own script.** Before the first analysis
+  step, read `docs/concepts/analysis-commands.md` and run `--help` on the command it names. Do
+  not parse `--json` output in Python to join, sum or count: a script has no known join policy,
+  nobody can rerun it, and its mistakes land in signal notes. When no command fits, tell the
+  user which commands you tried, use `align --csv` plus `awk` for the last step, and add the
+  gap to a plan (`plans/2026-11-30-analysis-window-checks.md` is the current list).
 - **NEVER mark a signal `verified: true` without proof.** `verified` claims the decode was
   checked against *real data from this vehicle*: a capture matching a known physical state, a
   scan-tool cross-check, or a definitive constant. Not "looks plausible", not "copied from

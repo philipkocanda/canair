@@ -71,8 +71,9 @@ messages, plan docs, skills, this file. It matches `line-length = 100` in `pypro
 
 ## Prefer canair's built-in tooling — do not hand-roll
 
-Use the subcommands in Tools, not raw sockets, ad-hoc scripts or hand-edited YAML. `raw` is a last
-resort.
+Use the subcommands in Tools, not raw sockets, your own scripts or hand-edited YAML. **This covers
+offline analysis: load the `reverse-engineer-signal` skill before you analyse, validate or audit
+signals against captures, and never script over `--json` output.** `raw` is a last resort.
 
 - **Always pass `--save`** (with `--label`, `--state`, `--notes`) on an approved device read, so
   every payload lands in `captures/`. Works with `read`/`monitor`/`scan`/`raw`/`discover`. Saves are
@@ -200,16 +201,15 @@ change a transport backend, debug a desync or timeout, or call a device API.
 
 ## Tools
 
-All functionality is one CLI, `canair` (invoked as `uv run canair` here). Flags are in
-`canair <cmd> --help` and `docs/reference/cli/<cmd>.md`. **Load the `canair-commands` skill before
-you run, script or change a subcommand**: it holds each command's purpose and the rules `--help`
-does not carry. The map:
+All functionality is one CLI, `canair`. Flags are in `canair <cmd> --help` and
+`docs/reference/cli/<cmd>.md`. **Load the `canair-commands` skill before you run, script or change a
+subcommand**: it holds each command's purpose and the rules `--help` does not carry. The map:
 
 - **Live device** (talks to the car; see The car): `read` (alias `query`), `monitor`, `scan`,
   `discover`, `identity`, `io`, `routines`, `reset`, `action`, `memory`, `dtc`, `sniff`, `raw`,
   `repl`, `status`. `lock` and `logs` are local.
-- **Analysis** (offline): `captures`, `decode`, `align`, `correlate`, `hunt`, `investigate`,
-  `search`, `research`, `coverage`.
+- **Analysis** (offline): `captures`, `decode`, `signal`, `align`, `correlate`, `hunt`,
+  `investigate`, `search`, `research`, `coverage`. Map: `docs/concepts/analysis-commands.md`.
 - **Authoring** (writes into a profile): `pids`, `signals`, `ecu`, `states`, `groups`, `variants`,
   `bus`, `validate`, `wican`, `bix`, `config`. Every definition edit goes through `yaml_edit/`.
 - **Import / export / sharing**: `import`, `export`, `contribute` (alias `share`), `update`.

@@ -112,6 +112,9 @@ guess from the note (rule 2).
    (rule 1). Check payload lengths per PID before you trust a range or correlation: a legacy
    capture with a dropped or duplicated ISO-TP frame shifts every later byte. Re-derive any byte
    number a note cites with `canair bix -a`, since older notes mix WiCAN and ISO-TP numbering.
+   Use only the built-in commands for this: the `reverse-engineer-signal` skill names which one
+   answers which question (`tool-cheatsheet.md`), and its `verify-integrate.md` has the recipe
+   for checking a signal against live samples inside a time window. Do not script over `--json`.
 3. **Decide per signal** — remove (rule 3), rename (rule 4), and/or rewrite the note (rule 2).
    Move speculation worth keeping into a `research:` lead.
 4. **Apply via `canair pids`** — `rm-param` / `rename-param` / `upsert-param`, `add-research`,

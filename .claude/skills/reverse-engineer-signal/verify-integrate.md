@@ -18,6 +18,47 @@ canair pids set-status MCU 2102 done --type decode                      # close 
 Promote to `--verified` only under the `verified` rule in `SKILL.md` (real data from this
 vehicle as proof).
 
+### Verify against a time window (record and histogram signals)
+
+Some signals describe a span of time: a record of the previous drive or charge cycle, a
+histogram, a peak, a counter. The vehicle state at read time does not describe that span.
+Compare the signal with live samples from inside the span, here with BMS `21F2` (the record)
+and BMS `2101` (the live data):
+
+```bash
+# 1. The distinct records and the time each first appears (a frozen PID repeats its payload)
+canair decode BMS:21F2 --compact --changes-only --param LAST_CYCLE_DURATION LAST_CYCLE_SOC_END
+
+# 2. The window: when the gating signal (here the main relay) closed and opened
+canair decode BMS:2101 --compact --changes-only --date 2026-08-08 --param BMS_MAIN_RELAY
+
+# 3. Extremes inside the window; a counter's rise is max minus min
+canair decode BMS:2101 --stats --since "2026-08-08 10:02:00" --until "2026-08-08 11:41:07.5" \
+    --param MIN_CELL_VOLTAGE MAX_CELL_VOLTAGE BATTERY_POWER CUMULATIVE_ENERGY_DISCHARGED
+
+# 4. The value at the start and at the end: the same scope with --first 1, then --last 1
+canair decode BMS:2101 --first 1 --since … --until … --param SOC_BMS OPERATING_TIME
+
+# 5. Agreement with the same quantity on another ECU, then the pairs that disagree
+canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param LAST_CYCLE_SOC_END
+canair align BMS:21F2:LAST_CYCLE_SOC_END VCU:21F2:VCU_21F2_SOC --csv
+
+# 6. Time spent in a band: no command does it; export and sum the gaps between rows
+canair align BMS:2101:SOC_BMS BMS:2101:BMS_MAIN_RELAY --since … --until … --csv | awk …
+```
+
+Limits to keep in mind (`plans/2026-11-30-analysis-window-checks.md`):
+
+- `r` near 1 does not prove agreement. Against a reference on another PID, `--corr` prints no
+  `|y-x|` figure, so read the pairs from the `align --csv` table before you write a count into a
+  note.
+- A frozen record is read many times: `n` counts reads, not records. Count the records from
+  step 1.
+- `--stats` means are sample means, not time-weighted, and a `keep:changes` row count measures
+  volatility.
+- `--try` has no comparison operators, and there is no integral. State a claim that needs
+  either as unverified.
+
 ### Always mark off a worked lead (do not leave it open)
 
 **Every time you touch a `research:` lead you MUST update its status before moving on**

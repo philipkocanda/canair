@@ -1,0 +1,172 @@
+# Analysis commands: checking a record signal against a time window
+
+Status: **proposed** (2026-11-30). Written from the validation of BMS `21F2` in
+`profiles/hyundai-ioniq-ae-ev/` (commits `0541d8f7` and `97b27224`). `21F2` is a record of the
+previous drive or charge cycle. To validate it, each record is compared with live `BMS:2101`
+samples from inside that cycle: the extremes, the first and last value, the counter rises, the
+time spent in each state-of-charge (SOC) band and the integrated energy.
+
+**Result.** The pass did this work in a Python script over `decode --json` output, against the
+repository rule to prefer the built-in commands. A second run with the built-in commands
+reproduced every verified value, so the commands can do most of the job. The gaps below are what
+that second run could not do, or could do only with `awk`. One gap (W5) let a wrong count into a
+signal note.
+
+## Scope of the pass
+
+- Corpus: 64 captures of `BMS:21F2` (22 distinct records) and the `BMS:2101` samples inside six
+  cycles, 2026-07-22 to 2026-11-30.
+- Commands used in the second run: `decode --stats`, `decode --first 1` and `--last 1`,
+  `decode --compact --changes-only`, `decode --try`, `decode --corr`, `align --csv`.
+- The working tree held unfinished changes to `src/canair/analysis` and `correlate` from another
+  session. The findings name the code they rest on, so check each against `main` first.
+- **Not covered:** `investigate --events` and `--dwell` (they may answer W8), `signal`, `hunt`,
+  `correlate`, `decode --plot`, and every live command. Nothing was sent to the car.
+
+## Relation to earlier plans
+
+- `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (proposed) judges the open-ended
+  discovery commands. Its A4 says that `decode --corr` printed `r` only, and the fit and the
+  error were added since. W5 is the case that the addition does not reach.
+- `plans/2026-11-20-analysis-tooling-friction.md` (proposed) covers `investigate`, the journal
+  and the research editors. Nothing here repeats it.
+- `plans/2026-08-01-align-and-discriminate-axis.md` (done) built `align`. W2 and W7 use it as
+  the export step, which is the use that plan names.
+
+## What worked
+
+| Check | Command |
+|---|---|
+| Minimum and maximum of a signal inside a cycle | `decode BMS:2101 --stats --since … --until …` |
+| Value at the start and at the end of a cycle | the same scope with `--first 1`, then `--last 1` |
+| The distinct records of a frozen PID, with the time each first appears | `decode BMS:21F2 --compact --changes-only` |
+| Agreement of two signals on different ECUs | `decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC` |
+| A table for anything else | `align A B --csv` |
+
+## Findings (measured 2026-11-30)
+
+| # | What | Evidence | Impact |
+|---|---|---|---|
+| W1 | An expression has no comparison operator, and `--stats` hides the parse error. | `decode BMS:2101 --last 3 --try "X=B09>80"` prints `Invalid character '>' at position 3`. The same candidate under `--stats` prints `» IN_40_50 (try): no value`. | A condition such as "SOC between 40 and 50 %" cannot be a candidate. Under `--stats` it reads like a signal with no data. |
+| W2 | No command reports the time a signal spends in a band or at a value. `--stats` counts samples, and under `keep:changes` a sample count measures volatility. | The SOC bins of `21F2` are minutes per 10 % band. The check needed `align BMS:2101:SOC_BMS BMS:2101:BMS_MAIN_RELAY --csv` and an `awk` program (17.4, 13.3, 12.9, 13.6, 14.9, 26.8 min against the record's 17, 13, 12, 13, 14, 27). | The temperature bands and the SOC bins of this PID are all histogram signals of this kind. |
+| W3 | `--stats` has no first value, last value or rise. The mean is a sample mean, not a time-weighted one. | A counter rise (`CUMULATIVE_ENERGY_DISCHARGED` 12392.9 to 12410.1 kWh) is read as max minus min, which is right only for a counter that never steps down. The start and end SOC need two more runs. Module temperature: sample mean 18.98 °C, time-weighted 19.02 °C. | Three runs per cycle where one would do. The mean drifts further when the poll rate changes inside the scope. |
+| W4 | No integral over time, of a signal or of a product of two signals. | Energy charged: the record reads 1402 Wh. The integral of voltage × current gave 1408 Wh in Python. The built-in estimate is mean `BATTERY_POWER` × the `OPERATING_TIME` span, about 1.40 kWh. | The Ah counts (`LAST_CYCLE_AH_*`) fit an integral of the current truncated to whole amps. No command can test that, so they stay unverified. |
+| W5 | `decode --corr` never prints the absolute error against a reference on another PID or ECU, and `--json` carries neither the fit nor the error. | `cli/commands/decode/analysis.py::print_correlations` calls `scale_check(xs, ys, None, None, method)` on the cross-reference path, so the unit test for `\|y-x\|` cannot pass. Both signals here are in %. Output: `r=+1.000 n=41 fit y=0.9993·x+0.11`. | Three record pairs differ by 0.2 to 0.5 %, and one pair by 54.7 % (W6). Nothing in the line shows it. The note of `LAST_CYCLE_SOC_END` first said "15 of 16" where 16 of 19 agree. |
+| W6 | No view lists the joined pairs that disagree. | `align BMS:21F2:LAST_CYCLE_SOC_END VCU:21F2:VCU_21F2_SOC --csv` with an `awk` filter on the difference. It showed 40.5 against 95.2 at 2026-08-08 11:41:08: the BMS had written its new record and the VCU had not. | The outliers carry the finding. A person reads them from a CSV file. |
+| W7 | A frozen record inflates `n`. `--changes-only` works only with `--compact`. | `decode BMS:21F2 --stats` reports `n=64` for 22 records, and `--corr` reports `n=41` for 19 distinct pairs. `decode BMS:21F2 --stats --changes-only` answers `--changes-only requires --compact`. `align` has no `--changes-only` at all. | Statistics and correlations weight a record by how often it was read. |
+| W8 | No command turns "while signal X was 1" into a scope. | Each cycle window (main relay closed to main relay open) was read from a table and typed into `--since` and `--until`, six times. | The slowest step of the second run. Not checked: whether `investigate --events` or `--dwell` prints these windows. |
+| W9 | `align` refuses one selector, and `signal` has no `--csv`. | `align BMS:2101:SOC_BMS --csv` answers `need at least two signals to align`. The run above added `BMS_MAIN_RELAY` as a second column only to get a table. | One signal over time cannot go to `awk` without a filler column or a JSON parser. |
+| W10 | `captures uds --sessions` takes no query. | `captures uds BMS 21F2 --sessions` answers `--summary/--sessions/… do not take a QUERY argument`. | "Which sessions hold this PID" has no direct answer. |
+| W11 | A signal name over the 31 bytes that WiCAN firmware v6 keeps passes `pids upsert-param` and `validate pids`. | `LAST_CYCLE_REMAINING_ENERGY_START` (33 bytes) passed both. Only `scripts/gen/gen_autopid.py` refused it (`interop/autopid/v6.py`), and only for the file that includes unverified signals. | The name is rejected at release time, or when someone verifies the signal. |
+
+## Why the pass used a script
+
+No skill was loaded, and `docs/concepts/analysis-commands.md` was not read. After the first
+`decode --json` export, a script was faster than reading the help of `align`, `signal` and
+`investigate`. Three things made that easy:
+
+- `AGENTS.md` said "not ad-hoc scripts" in one clause, in a section whose bullets are all about
+  saving captures.
+- The description of the `reverse-engineer-signal` skill spoke of discovering and decoding. A
+  task worded "analyze and validate the signals of a PID" did not match it.
+- No skill had a recipe for a check over a time window, so W1 to W4 looked like "no command
+  fits" before any command was tried.
+
+The documentation changes below address these three points. The findings above are the part
+that needs code.
+
+## Proposals
+
+### 1. Statistics over a window (W2, W3, W4, W7)
+
+1. **Add first, last and rise to `--stats`.** Print `first`, `last` and `last − first` next to
+   `min` and `max`, and add them to `--json`.
+2. **Add a time-weighted mode.** With `--time-weighted`, each sample counts for the time until
+   the next one, capped at `--max-hold`. The mean becomes time-weighted, and a signal with few
+   distinct values prints minutes per value where it prints `values: 17(n=159)` today.
+3. **Add band occupancy.** `--bands 40,50,60` prints the minutes a signal spent in each band,
+   with the same weighting. This is the direct check of a histogram signal.
+4. **Add an integral.** `--integrate` prints the time integral of each selected signal over the
+   scope, in unit·h. Together with a `--try` product (`P=V*I`) it gives Wh and Ah.
+5. **Accept `--changes-only` with `--stats` and `--corr`**, and on `align`. Collapse successive
+   equal payloads before the statistic, and print both counts (`n=22 of 64 reads`).
+
+### 2. Expressions (W1)
+
+6. **Show the parse error of a `--try` candidate under `--stats`**, as the table view does.
+7. **Decide on comparisons.** A WiCAN expression has none, and a candidate must stay promotable.
+   Item 3 covers the band case without them. If comparisons are added, restrict them to `--try`
+   and refuse them in `--promote` and `pids upsert-param`.
+
+### 3. Agreement of two signals (W5, W6)
+
+8. **Pass the units on the cross-reference path** of `print_correlations`, so `|y-x| mean … max
+   …` prints when both signals share a unit. Add the fit and the error to `--corr --json`.
+9. **Add `--outliers [N]` to `decode --corr`.** List the N pairs with the largest `|y-x|` (or
+   the largest residual from the fit when the units differ), with date, time and both values.
+
+### 4. Scope and export (W8, W9, W10)
+
+10. **Add `--while ECU:PID:SIGNAL=VALUE` to the scope flags** (`cli/args/scope.py`). It keeps
+    the samples inside the episodes where the signal holds the value. With `--episodes` the
+    command prints one row or one statistics block per episode. First check what
+    `investigate --dwell` already computes, and reuse its episode code.
+11. **Let `align` take one selector**, or give `signal` a `--csv` flag. Pick one.
+12. **Let `captures uds --sessions` take a query** and list only the sessions that hold it.
+
+### 5. Authoring (W11)
+
+13. **Warn in `validate pids` and at `pids upsert-param`/`rename-param`** when a signal name is
+    over the v6 limit, for every signal that can ship (verified or not). Reuse the limit in
+    `interop/autopid/v6.py`.
+
+## Documentation
+
+Done with this plan:
+
+- `AGENTS.md` → Prefer canair's built-in tooling: the rule now names offline analysis, the skill
+  to load and the ban on a script over `--json` output. The Tools map lists `signal` and points
+  at `docs/concepts/analysis-commands.md`.
+- `reverse-engineer-signal` skill: the description names validating and auditing signals
+  against captures. `verify-integrate.md` has the window recipe from "What worked", and
+  `tool-cheatsheet.md` has its rows.
+- `pid-cleanup` skill: points at that recipe.
+
+To do with the code: each item above changes `--help`, so regenerate `docs/reference/cli/`.
+Items 1 to 5 and 8 to 10 need a row in `docs/concepts/analysis-commands.md`, and the recipe in
+`verify-integrate.md` shrinks to the new flags.
+
+## Priorities
+
+| Order | Items | Why |
+|---|---|---|
+| 1 | 8, 9 | A two-line fix and one flag. The gap already produced a wrong note. |
+| 2 | 1, 5, 6 | Small, and they remove two of three runs per cycle and a misleading `n` |
+| 3 | 2, 3, 4 | They make histogram and integral signals checkable with no export |
+| 4 | 10 | The largest change, and the largest time saving per cycle |
+| 5 | 11, 12, 13 | Convenience and an earlier warning |
+
+## Non-goals
+
+- No numerical dependency (`plans/2026-08-04-join-and-correlation-performance.md`).
+- No change to the join defaults or to the forward-fill rule.
+- No general scripting or query language in `--try`.
+- Not the BMS `21F2` open bytes. They are in the research lead in `ecus/bms.yaml`.
+
+## Verification
+
+Each check uses the bundled profile and the corpus as of 2026-11-30.
+
+- Items 1 and 2: `canair decode BMS:2101 --stats --since "2026-08-08 10:02:00" --until
+  "2026-08-08 11:41:07.5" --param SOC_BMS CUMULATIVE_ENERGY_DISCHARGED` prints first 95, last
+  40.5 and a rise of 17.2 kWh in one run.
+- Item 3: the same scope with `--param SOC_BMS --bands 40,50,60,70,80,90` prints 17.4, 13.3,
+  12.9, 13.6, 14.9 and 26.8 min.
+- Item 4: `canair decode BMS:2101 --stats --integrate --since "2026-08-10 13:13:06" --until
+  "2026-08-10 14:15:47" --param BATTERY_POWER` prints about −1.4 kWh.
+- Item 5: `canair decode BMS:21F2 --stats --changes-only --param LAST_CYCLE_DURATION` reports 22
+  records of 64 reads.
+- Items 8 and 9: `canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param
+  LAST_CYCLE_SOC_END --outliers 4` prints a `|y-x|` figure and lists 2026-08-08 11:41:08 (40.5
+  against 95.2) and the three pairs of 2026-11-26 to 2026-11-28.
+- Item 13: `canair validate pids` warns about a 33-byte signal name.
