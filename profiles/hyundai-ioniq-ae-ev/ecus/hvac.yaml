@@ -993,6 +993,20 @@ HVAC:
             while LDC runs and 4 while it is off. Same state, alternate encoding; exact code
             semantics unverified and kept off-device.
           ship: false
+        HVAC_HEAT_DEMAND_MIRROR_A2:
+          expression: "[B19:B20]"
+          min: "0"
+          max: "1000"
+          source: canair decode --try vs HVAC:220100:HVAC_HEAT_DEMAND, 2026-11-30
+          verified: false
+          notes: >-
+            Candidate duplicate of HVAC:220100:HVAC_HEAT_DEMAND, not an independent command.
+            [B19:B20] matched over 6,162 no-fill joined rows (r=0.999, fit y=0.9982*x+0.44); it also
+            matched HVAC:2201A1:HVAC_HEAT_DEMAND_MIRROR_A1 (r=0.997, n=4,772). At
+            2026-04-17T15:46:13Z, A0/A1 read 669/666 while this word read 95; all three read 669
+            just before and 0 three seconds later. Keep off-device pending transition checks; the
+            exception may be page-update skew or a data anomaly.
+          ship: false
     2201A3:
       response_frames: 8
       status: draft
@@ -1613,10 +1627,32 @@ HVAC:
         zero. The same-page field may lag during transitions; it is not an independent voltage
         measurement.
       what_to_test:
-        - Capture the compressor off/on transition and HVAC sleep/wake in another session; check B61:B62 against B35:B36 at each edge and whether the 4.6 V maximum is poll skew or a real difference.
+        - Capture compressor off/on and HVAC sleep/wake in another session.
+        - Compare B61:B62 with B35:B36 at each edge; explain any 4.6 V gap.
       capture_protocol: >-
         uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:2201A1 --save --keep-all --interval
         1 --label 'HVAC DC-link mirror'
+    - type: verify
+      target: 2201A2 B19:B20 heat-demand mirror
+      status: captured
+      priority: P3
+      vehicle_states: [READY]
+      created: "2026-11-30"
+      updated: "2026-11-30"
+      result: >-
+        B19:B20 is a near-copy of HVAC_HEAT_DEMAND on A0/A1; one large transient mismatch remains.
+      notes: >-
+        6,162 no-fill joins vs HVAC:220100:HVAC_HEAT_DEMAND: r=0.999, fit y=0.9982*x+0.44; 4,772
+        joins vs the A1 mirror: r=0.997. On 2026-04-17T15:46:13Z A0/A1 were 669/666 while A2 read
+        95; the three matched at 669 immediately before and 0 three seconds later. Treat as a
+        duplicate candidate, not an independent heat request, until the transition is understood.
+      what_to_test:
+        - Capture heat-demand changes with A0/A1/A2 co-polled.
+        - Check whether B19:B20 diverges at heat-demand or compressor transitions.
+        - Try to reproduce the 2026-04-17 mismatch.
+      capture_protocol: >-
+        uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:220100,2201A0,2201A1,2201A2 --save
+        --keep-all --interval 1 --label 'HVAC A2 heat-demand mirror' --state READY
     - type: decode
       target: 2201A2 B14 heat-pump-associated field
       status: captured
@@ -1635,7 +1671,8 @@ HVAC:
         within READY, despite a stronger pooled relation. Do not name it as ambient temperature, a
         12 V rail, or an intake position.
       what_to_test:
-        - Change heat-pump request and compressor mode while holding HVAC door mode and blower steady; compare B14 with the heat-pump flag, compressor state, and all HVAC door feedbacks across a second session.
+        - Hold intake mode and blower steady; switch heat-pump request and compressor state.
+        - Compare B14 with heat-pump, compressor, and door feedback next session.
       capture_protocol: >-
         uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:2201A2,220102,220100 --save
         --keep-all --interval 1 --label 'HVAC A2 B14 mode candidate' --state READY
