@@ -13,8 +13,9 @@ sent to the car. The reason for the pass: the commands run slowly on less powerf
 3. **The series.** Each sample of each series is its own object, and each series converts the
    same capture timestamps again.
 
-Stage 1 below keeps every report byte-identical and cuts the processor time of the heaviest
-commands by 30 to 55%. The later stages cut the memory.
+Items 1 to 5 below keep every report byte-identical and cut the processor time of the heaviest
+commands by 30 to 55%. The later items cut the memory. The order to build them in is in
+"Recommended order and grouping".
 
 ## Measured (2026-11-30)
 
@@ -95,9 +96,12 @@ Where the profiled time goes:
 
 ## Proposals
 
-### Stage 1: identical output
+The items are sorted by the kind of change. "Recommended order and grouping" below sorts them
+into the changes to make.
 
-Each item keeps every report byte-identical. Land them as one change.
+### Identical output
+
+Each item keeps every report byte-identical.
 
 1. **Compute each group mean once in `discriminability`** (N1).
 2. **Bucket the targets once in `best_partners`** (N2).
@@ -114,7 +118,7 @@ Each item keeps every report byte-identical. Land them as one change.
    code that changes those values in place. Make them tuples, or add a test that fails on a
    change in place.
 
-### Stage 2: load less
+### Load less
 
 6. **Filter by ECU and PID while flattening** (L3). `load_all_captures` takes an optional set of
    `(ECU, PID)` pairs and builds no row for a capture outside it. `load_pid_captures` and
@@ -130,7 +134,7 @@ Each item keeps every report byte-identical. Land them as one change.
 8. **Keep a digest in the duplicate check, not the text** (L6). `session_key` stays as it is for
    its other callers. The loader stores `hashlib.blake2b` of the key.
 
-### Stage 3: one instant and one frame per capture
+### One instant and one frame per capture
 
 9. **Derive a capture's instant once** (S1, S2). `flatten_session` puts the instant on the row.
    `LoadedPid` keeps one list of epoch seconds per PID, and each series of that PID refers to it
@@ -140,7 +144,7 @@ Each item keeps every report byte-identical. Land them as one change.
     `payload_to_wican_frame` stays for the callers that need the payload index of each byte.
 11. **Count the filled rows inside `join_indices`** (N4), so that `_rank_bucket_pair` joins once.
 
-### Stage 4: columnar series
+### Columnar series
 
 12. **Hold a PID's series as columns** (S4): one clock, one hold vector, and one `bytes` or
     `array('d')` column per signal. That is 1 to 8 bytes per sample instead of 128 or more. This
@@ -148,7 +152,7 @@ Each item keeps every report byte-identical. Land them as one change.
     their callers exchange, so it needs its own design note before code.
     - First step, on its own: `@dataclass(slots=True)` on `TimePoint`, 128 to 88 bytes.
 
-### Stage 5: a faster sum (decision needed)
+### A faster sum (decision needed)
 
 13. **Use `math.sumprod` for the covariance, the sum of squares and the lag-1 sum** (N3). It is
     in the standard library from Python 3.12, which is the minimum version already.
@@ -169,16 +173,52 @@ Each item keeps every report byte-identical. Land them as one change.
     `canair --version` prints, and name libyaml in the install page. A cache of the parsed ECU
     definitions is a later option if the loader stays slow on the target hardware.
 
-## Priorities
+## Recommended order and grouping
 
-| Order | Items | Why |
-|---|---|---|
-| 1 | 1 to 5 | Small, no output change, 30 to 55% of the time of the heaviest commands |
-| 2 | 6, 8, 14 | The single-PID views drop from about 900 MB to about 300 MB |
-| 3 | 9 to 11 | The largest remaining costs after stage 1. Item 9 depends on the capture-clock plan |
-| 4 | 13 | Halves `correlate` again, but changes output. Needs a decision |
-| 5 | 12 | The only item that brings `--bits` far below 4 GB. Needs a design note |
-| 6 | 7, 15 | Item 7 waits for the capture-clock plan |
+Build the items as the groups below, in this order. A group is one commit, or one pull request
+with one commit per item.
+
+| Group | Items | Why these belong together | Needs first |
+|---|---|---|---|
+| 1 | 1, 2, 3 | The numeric loops in `analysis/`. One gate covers all three: byte-identical reports. | – |
+| 2 | 4, 5, 8, 14 | The loader and its helpers do the same work fewer times. The rows it returns stay equal. | – |
+| 3 | 6 | It changes what the loader builds for a caller, so it needs its own tests for `_capture_idx` and the session ends. | Group 2 (the same function) |
+| 4 | 10, 11, and the `slots=True` step of 12 | Small, identical output, and independent of the capture-clock plan. | Group 1 (the same module as item 11) |
+| 5 | 13 | The only item that changes report values. | Group 1, decision 1 |
+| 6 | 9, then 7 | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan |
+| 7 | 12 | It changes the type that the series functions exchange. | Group 6 (one clock per PID), decision 3, a design note |
+| Any time | 15 | It touches only the version output and the docs. | Decision 4 |
+
+The reasons for the grouping:
+
+- **A commit that must keep output identical holds nothing that changes output.** The comparison
+  of the reports is then the whole review. That is why item 13 is alone in group 5, after
+  group 1: the difference between two reports then shows the new sum and nothing else.
+- **The numeric items and the loader items are separate.** They touch different packages
+  (`analysis/` and `captures/`) and need different tests. Work on
+  `plans/2026-11-30-analysis-confounds-and-missed-signals.md` edits `analysis/` and
+  `cli/commands/investigate/` at the same time, and a small commit conflicts with it less.
+- **Items 8 and 14 move forward into group 2.** They are a few lines each, they keep output
+  identical, and they sit beside the code that items 4 and 5 change.
+- **Item 6 is not in group 2.** Items 4 and 5 return the same rows as today. Item 6 returns
+  fewer, and it moves where the session end times come from. A fault there shows as a wrong
+  join, not as a crash.
+- **Items 9 and 7 wait.** Built now, item 9 would cache an instant that the capture-clock plan
+  replaces, and item 7 would use a file rule that the plan changes.
+- **Item 12 is last.** Groups 1 to 6 remove work without a change to the series type. Measure
+  `investigate --bits` again after group 6, and write the design note from those numbers.
+
+Before group 1, record the reference output once: the four `--json` reports and the summary text
+of Verification, each with `--until 2026-11-29` so that a new recording does not change them.
+Profile again after each group, because the shares in Measured move when a large cost goes.
+
+Groups 1 to 3 are the recommended minimum. They need no decision and no other plan. Groups 1
+and 2 together give the "With items 1 to 5" column of the table in Measured, and group 3 brings
+a single-PID view from about 900 MB to about 300 MB.
+
+If the target machine has about 1 GB of memory, build groups 2 and 3 before group 1. Every
+command that reads captures needs about 900 MB today, so on such a machine memory decides
+whether a command runs at all, and time comes second.
 
 ## Relation to other plans
 
@@ -242,9 +282,9 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
   four `--json` reports above moves by more than 1e-12.
 - Memory: `/usr/bin/time -l` on `canair decode BMS 2101` reports under 400 MB after item 6. This
   is a target: the prototype measured the loader alone, at 310 MB.
-- Stages 1 to 4 change no flag and no output. Confirm that when each lands, so that `docs/` and
-  `docs/reference/cli/` need no change. Item 13 changes the last digits of `--json` values, and
-  item 15 changes what `canair --version` prints: both update the docs.
+- Groups 1 to 4, 6 and 7 change no flag and no output. Confirm that when each lands, so that
+  `docs/` and `docs/reference/cli/` need no change. Item 13 changes the last digits of `--json`
+  values, and item 15 changes what `canair --version` prints: both update the docs.
 
 ## Decisions to confirm before building
 
