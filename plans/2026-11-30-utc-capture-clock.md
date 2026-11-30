@@ -4,6 +4,10 @@ Status: **proposed** (2026-11-30). Design note for items 7 and 8 of
 `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It changes the
 capture format and what several commands print, so it is user-facing.
 
+Related: `plans/2026-11-30-analysis-speed-and-memory.md`. Its groups 1 to 3 are built
+(`ca982dfc`) and rewrote the loader this plan builds on. Its group 4 goes before stage 1 here, and
+its item 9 is built inside stage 1. See "Order against the analysis speed plan".
+
 **Proposal.** A session stores the instant it started, in Coordinated Universal Time (UTC). Each
 capture, state span, link event and actuation stores its distance from that instant in
 milliseconds. Local time exists only where a person reads or types a time. No time zone and no
@@ -104,7 +108,11 @@ returns a datetime that carries UTC, which has two effects:
 - `.timestamp()` no longer depends on the machine.
 - Any code that still mixes a zoned and an unzoned datetime raises, so a missed site fails loudly.
 
-`store.flatten_session` puts the instant on each entry. Code outside `captures/` and `states/`
+`store.flatten_session` puts the instant on each entry. It now builds a session's own values once
+and shares them across the rows (`tests/contracts/test_shared_row_values.py`), so the session
+`start` is shared and the instant is per row. The state ladder lives in
+`states/spans.py::state_resolver`, and resolving a capture through `state_spans` by offset goes
+through it. Code outside `captures/` and `states/`
 stops reading `time` and `at` strings. A contract test in `tests/contracts/` counts such reads,
 and the zone-less clock calls in the packages listed above, and ratchets both to zero in the
 style of the existing baselines.
@@ -260,13 +268,44 @@ Each stage leaves the tree working and is one reviewable change.
 
 1. **Seams, no format change.** The session clock of section 2 over legacy sessions, the instant
    on each entry, the display helper, the writer seam (still writing legacy fields), and the
-   contract ratchets. Every command prints what it printed before on the bundled corpus.
+   contract ratchets. Every command prints what it printed before on the bundled corpus. This
+   stage also holds item 9 of the speed plan: the instant is derived once per capture, and
+   `LoadedPid` keeps one list of epoch seconds per PID that every series of the PID refers to.
+   Do not add a second cache of the instant.
 2. **The new format for new recordings.** The schema, the writer seam switched over, journal
    version 2, no day split, the folding on offsets, scope flags, display conversion, `--json` and
    CSV, `display.timezone`, session identity, and docs.
 3. **Migration.** The mutating mode, the `validate` rules, and the legacy note in analysis. Then
    migrate the bundled profiles.
 4. **Edges.** External reference parsing and the frame-log time base.
+
+## Order against the analysis speed plan
+
+`plans/2026-11-30-analysis-speed-and-memory.md` edits the same functions as this plan:
+`captures/store.py::flatten_session`, `captures/dates.py::entry_datetime` and
+`analysis/align.py`. Its groups 1 to 3 are built. The sequence from here:
+
+1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). It is small, keeps output
+   identical, and ends its edits to `analysis/align.py` before stage 1 begins.
+2. **Stage 1 of this plan, with speed item 9 inside it.**
+3. **Stages 2 and 3.**
+4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
+   settles, because a session can then run past the date of its file.
+5. **Stage 4**, at any point after stage 3.
+
+Rules that keep the two plans from disturbing each other:
+
+- **Speed item 13 does not land between the reference output and the end of stage 3.** It changes
+  the last digits of `r`. The stage 1 gate needs identical output, and the stage 3 checks compare
+  reports under two `TZ` settings. Land it before the reference output is recorded, or after
+  stage 3.
+- **Record the reference output once, before stage 1.** The speed plan lists it: the four
+  `--json` reports of `investigate` and `correlate`, and the text of `captures uds --summary` and
+  `decode BMS 2101`, each with `--until 2026-11-29`. Stage 1 compares against it.
+- **Measure the cost of stage 1.** It adds an instant to every row. Run `decode BMS 2101` and
+  `captures uds --summary` with `/usr/bin/time -l` before and after. After speed groups 1 to 3
+  they take 3.0 s and 386 MB, and 3.6 s and 725 MB. A stage 1 that adds more than a few percent
+  is a regression.
 
 ## Non-goals
 
@@ -295,8 +334,9 @@ Each stage leaves the tree working and is one reviewable change.
   - `--json` from `hunt`, `correlate` and `align` is byte-identical under those two settings. Add
     this as a test that runs one analysis under two `TZ` values.
   - `canair validate captures` reports no legacy timed session and no new warning.
-  - `canair captures uds --summary` shows the same counts as before: 436 sessions and 498,822
-    entries.
+  - `canair captures uds --summary` shows the same counts as before the migration. On the
+    2026-11-29 corpus that is 436 sessions and 498,822 entries. A later recording changes the
+    entry count, so record it first.
   - Report the size of the store before and after, against the 5% estimate.
 - `docs/concepts/captures-and-states.md`, the `captures/` charter, `config.example.yaml` and the
   generated `docs/reference/cli/` describe the clock.

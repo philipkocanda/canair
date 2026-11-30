@@ -36,7 +36,8 @@ The suite has 3 failing AutoPID build checks (`tests/integration/test_variant_co
 `tests/cli/commands/wican/test_autopid_show.py`). They fail on the parent commit `0541d8f7` too, so
 this work does not cause them.
 
-Next: group 4 (items 10, 11 and the `slots=True` step of 12), which needs only group 1.
+Next: group 4 (items 10, 11 and the `slots=True` step of 12), then the capture-clock plan. The
+order of the two plans is in "Order against the capture-clock plan".
 
 Choices made while building:
 
@@ -216,50 +217,69 @@ Each item keeps every report byte-identical.
 
 ## Recommended order and grouping
 
-Build the items as the groups below, in this order. A group is one commit, or one pull request
-with one commit per item.
+Build the items as the groups below. A group is one commit, or one pull request with one commit
+per item. The groups run in the order of the table, except where "Order against the
+capture-clock plan" says otherwise.
 
-| Group | Items | Why these belong together | Needs first |
-|---|---|---|---|
-| 1 | 1, 2, 3 | The numeric loops in `analysis/`. One gate covers all three: byte-identical reports. | – |
-| 2 | 4, 5, 8, 14 | The loader and its helpers do the same work fewer times. The rows it returns stay equal. | – |
-| 3 | 6 | It changes what the loader builds for a caller, so it needs its own tests for `_capture_idx` and the session ends. | Group 2 (the same function) |
-| 4 | 10, 11, and the `slots=True` step of 12 | Small, identical output, and independent of the capture-clock plan. | Group 1 (the same module as item 11) |
-| 5 | 13 | The only item that changes report values. | Group 1, decision 1 |
-| 6 | 9, then 7 | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan |
-| 7 | 12 | It changes the type that the series functions exchange. | Group 6 (one clock per PID), decision 3, a design note |
-| Any time | 15 | It touches only the version output and the docs. | Decision 4 |
+| Group | Items | State | Why these belong together | Needs first |
+|---|---|---|---|---|
+| 1 | 1, 2, 3 | **done**, `ca982dfc` | The numeric loops in `analysis/`. One gate covers all three: byte-identical reports. | – |
+| 2 | 4, 5, 8, 14 | **done**, `ca982dfc` | The loader and its helpers do the same work fewer times. The rows it returns stay equal. | – |
+| 3 | 6 | **done**, `ca982dfc` | It changes what the loader builds for a caller, so it has its own tests for `_capture_idx` and the session ends. | Group 2 |
+| 4 | 10, 11, and the `slots=True` step of 12 | next | Small, identical output, and independent of the capture-clock plan. | Group 1 |
+| 5 | 13 | needs decision 1 | The only item that changes report values. | Group 1 |
+| 6 | 9, then 7 | waits | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
+| 7 | 12 | waits | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
+| Any time | 15 | needs decision 4 | It touches only the version output and the docs. | – |
 
 The reasons for the grouping:
 
 - **A commit that must keep output identical holds nothing that changes output.** The comparison
-  of the reports is then the whole review. That is why item 13 is alone in group 5, after
-  group 1: the difference between two reports then shows the new sum and nothing else.
+  of the reports is then the whole review. That is why item 13 is alone in group 5: the
+  difference between two reports then shows the new sum and nothing else.
 - **The numeric items and the loader items are separate.** They touch different packages
   (`analysis/` and `captures/`) and need different tests. Work on
   `plans/2026-11-30-analysis-confounds-and-missed-signals.md` edits `analysis/` and
   `cli/commands/investigate/` at the same time, and a small commit conflicts with it less.
-- **Items 8 and 14 move forward into group 2.** They are a few lines each, they keep output
-  identical, and they sit beside the code that items 4 and 5 change.
-- **Item 6 is not in group 2.** Items 4 and 5 return the same rows as today. Item 6 returns
-  fewer, and it moves where the session end times come from. A fault there shows as a wrong
-  join, not as a crash.
-- **Items 9 and 7 wait.** Built now, item 9 would cache an instant that the capture-clock plan
-  replaces, and item 7 would use a file rule that the plan changes.
+- **Item 6 is not in the same commit as items 4 and 5.** Items 4 and 5 return the same rows as
+  before. Item 6 returns fewer, and it moves where the session end times come from. A fault
+  there shows as a wrong join, not as a crash.
+- **Items 9 and 7 wait.** Built on their own, item 9 would cache an instant that the capture-clock
+  plan replaces, and item 7 would use a file rule that the plan changes.
 - **Item 12 is last.** Groups 1 to 6 remove work without a change to the series type. Measure
   `investigate --bits` again after group 6, and write the design note from those numbers.
 
-Before group 1, record the reference output once: the four `--json` reports and the summary text
-of Verification, each with `--until 2026-11-29` so that a new recording does not change them.
 Profile again after each group, because the shares in Measured move when a large cost goes.
 
-Groups 1 to 3 are the recommended minimum. They need no decision and no other plan. Groups 1
-and 2 together give the "With items 1 to 5" column of the table in Measured, and group 3 brings
-a single-PID view from about 900 MB to about 300 MB.
+## Order against the capture-clock plan
 
-If the target machine has about 1 GB of memory, build groups 2 and 3 before group 1. Every
-command that reads captures needs about 900 MB today, so on such a machine memory decides
-whether a command runs at all, and time comes second.
+`plans/2026-11-30-utc-capture-clock.md` and this plan edit the same functions:
+`captures/store.py::flatten_session`, `captures/dates.py::entry_datetime` and
+`analysis/align.py`. Groups 1 to 3 are built, so the clock plan starts from the rewritten loader.
+The sequence from here:
+
+| Step | Work | Why here |
+|---|---|---|
+| 1 | Group 4 of this plan | Small, identical output, and it ends the edits to `analysis/align.py` and `analysis/corrmatrix.py` that this plan needs before the clock work starts. |
+| 2 | Clock plan, stage 1, **with item 9 inside it** | Stage 1 puts the instant on each row and keeps legacy output identical. Item 9 is the same change seen from the cost side: build one instant per capture and one list of epoch seconds per PID, and add no second cache. |
+| 3 | Clock plan, stages 2 and 3 | The new format, then the migration of the bundled profiles. |
+| 4 | Item 7 | It skips files by date, so it needs the file rule that stage 3 settles. |
+| 5 | Clock plan, stage 4 | It is independent of this plan. Build it at any point after stage 3. |
+| 6 | Measure `investigate --bits` again, then decide on group 7 | By then the clock holds one instant per capture, which is the first half of item 12. |
+
+Rules that keep the two plans from disturbing each other:
+
+- **Group 5 (item 13) does not land between the reference output and the end of clock stage 3.**
+  Clock stage 1 requires the reports to stay identical before and after, and stage 3 compares
+  reports under two `TZ` settings. Item 13 changes the last digits of `r`. Land it before the
+  reference output of stage 1 is recorded, or after stage 3.
+- **Record one reference output for both plans.** The four `--json` reports and the text of
+  `captures uds --summary` and `decode BMS 2101` of Verification, each with `--until 2026-11-29`,
+  so that a new recording does not change them. Clock stage 1 compares against it.
+- **Do not add a cache of the instant outside the session clock.** If item 9 is built before the
+  clock plan, stop and build it as stage 1 of that plan.
+- **Row values that a session shares stay shared.** The instant is per row and is not one of
+  them. `tests/contracts/test_shared_row_values.py` keeps guarding the others.
 
 ## Relation to other plans
 
@@ -273,10 +293,11 @@ whether a command runs at all, and time comes second.
   --bits`) is not covered here.
 - `plans/2026-11-30-utc-capture-clock.md` (proposed) has `flatten_session` put a UTC instant on
   each row. Item 9 is the same change seen from the cost side. Build it once, in that plan's
-  session clock, and do not add a second cache of the instant. That plan also names a file after
+  stage 1, and do not add a second cache of the instant. That plan also names a file after
   the UTC date of the session start and stops cutting a session at midnight. After it, a session
   can run past the date of its file, so item 7 may skip a file only on a bound that the start of
-  a session decides.
+  a session decides. "Order against the capture-clock plan" above gives the sequence, and that
+  plan has the matching section.
 - `plans/2026-10-30-folded-captures-and-keep-all-default.md` (done) made keep-all the default.
   The store grows with every recording, so the loader cost in L1 to L4 grows with it.
 - `plans/2026-08-04-expression-evaluator-performance.md` (done) compiled and cached expressions.
@@ -330,6 +351,7 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
 ## Decisions to confirm before building
 
 1. Item 13: accept output that is not bit-identical, in exchange for the faster sum?
-2. Item 5: tuples for the shared session values, or shared lists with a test?
+2. ~~Item 5: tuples for the shared session values, or shared lists with a test?~~ Decided in
+   `ca982dfc`: shared lists, guarded by `tests/contracts/test_shared_row_values.py`.
 3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now?
 4. Item 15: a line in the build information, a note on stderr, or the docs only?
