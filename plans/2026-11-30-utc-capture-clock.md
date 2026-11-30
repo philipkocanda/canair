@@ -291,14 +291,15 @@ Each stage leaves the tree working and is one reviewable change.
 3. **Stages 2 and 3.**
 4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
    settles, because a session can then run past the date of its file.
-5. **Stage 4**, at any point after stage 3.
+5. **Speed item 13** (`math.sumprod`), as its own commit. It is decided, and it waits for this
+   step.
+6. **Stage 4**, at any point after stage 3.
 
 Rules that keep the two plans from disturbing each other:
 
-- **Speed item 13 does not land between the reference output and the end of stage 3.** It changes
-  the last digits of `r`. The stage 1 gate needs identical output, and the stage 3 checks compare
-  reports under two `TZ` settings. Land it before the reference output is recorded, or after
-  stage 3.
+- **Speed item 13 lands after stage 3.** It is decided, and it changes the last digits of `r`.
+  The stage 1 gate needs identical output, and the stage 3 checks compare reports under two `TZ`
+  settings. Do not build it earlier.
 - **Record the reference output once, before stage 1.** The speed plan lists it: the four
   `--json` reports of `investigate` and `correlate`, and the text of `captures uds --summary` and
   `decode BMS 2101`, each with `--until 2026-11-29`. Stage 1 compares against it.

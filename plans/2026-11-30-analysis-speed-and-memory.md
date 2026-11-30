@@ -194,7 +194,7 @@ Each item keeps every report byte-identical.
     their callers exchange, so it needs its own design note before code.
     - First step, on its own: `@dataclass(slots=True)` on `TimePoint`, 128 to 88 bytes.
 
-### A faster sum (decision needed)
+### A faster sum (decided: accept the output change)
 
 13. **Use `math.sumprod` for the covariance, the sum of squares and the lag-1 sum** (N3). It is
     in the standard library from Python 3.12, which is the minimum version already.
@@ -206,6 +206,12 @@ Each item keeps every report byte-identical.
       pair-at-a-time path disagree.
     - The tie-break needs a rule that survives the last bit, such as a sort on `r` rounded to 12
       digits before the pair position. The tests that pin tie order need new expected values.
+    - **Decided (2026-11-30): accept.** Reports lose bit-identity with older versions, and tied
+      hits may come out in another order. Both orders were arbitrary before. It lands after
+      stage 3 of the capture-clock plan, not before. The hybrid that screens with `sumprod` and
+      recomputes the printed `r` with `fsum` was not built. Revisit it only if someone compares
+      saved `--json` output across versions.
+    - Mention the change in the release notes: `r` in `--json` can move in its last digits.
 
 ### Environment
 
@@ -227,7 +233,7 @@ capture-clock plan" says otherwise.
 | 2 | 4, 5, 8, 14 | **done**, `ca982dfc` | The loader and its helpers do the same work fewer times. The rows it returns stay equal. | – |
 | 3 | 6 | **done**, `ca982dfc` | It changes what the loader builds for a caller, so it has its own tests for `_capture_idx` and the session ends. | Group 2 |
 | 4 | 10, 11, and the `slots=True` step of 12 | next | Small, identical output, and independent of the capture-clock plan. | Group 1 |
-| 5 | 13 | needs decision 1 | The only item that changes report values. | Group 1 |
+| 5 | 13 | decided, waits | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
 | 6 | 9, then 7 | waits | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
 | 7 | 12 | waits | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
 | Any time | 15 | needs decision 4 | It touches only the version output and the docs. | – |
@@ -263,16 +269,16 @@ The sequence from here:
 | 1 | Group 4 of this plan | Small, identical output, and it ends the edits to `analysis/align.py` and `analysis/corrmatrix.py` that this plan needs before the clock work starts. |
 | 2 | Clock plan, stage 1, **with item 9 inside it** | Stage 1 puts the instant on each row and keeps legacy output identical. Item 9 is the same change seen from the cost side: build one instant per capture and one list of epoch seconds per PID, and add no second cache. |
 | 3 | Clock plan, stages 2 and 3 | The new format, then the migration of the bundled profiles. |
-| 4 | Item 7 | It skips files by date, so it needs the file rule that stage 3 settles. |
+| 4 | Item 7, and group 5 (item 13) | Item 7 skips files by date, so it needs the file rule that stage 3 settles. Item 13 changes report values, so it goes after the clock work that needs identical reports. Build it as its own commit. |
 | 5 | Clock plan, stage 4 | It is independent of this plan. Build it at any point after stage 3. |
 | 6 | Measure `investigate --bits` again, then decide on group 7 | By then the clock holds one instant per capture, which is the first half of item 12. |
 
 Rules that keep the two plans from disturbing each other:
 
-- **Group 5 (item 13) does not land between the reference output and the end of clock stage 3.**
-  Clock stage 1 requires the reports to stay identical before and after, and stage 3 compares
-  reports under two `TZ` settings. Item 13 changes the last digits of `r`. Land it before the
-  reference output of stage 1 is recorded, or after stage 3.
+- **Group 5 (item 13) lands after clock stage 3.** Clock stage 1 requires the reports to stay
+  identical before and after, and stage 3 compares reports under two `TZ` settings. Item 13
+  changes the last digits of `r`, so it must not land while either check is open. Do not build it
+  earlier, even though it needs only group 1.
 - **Record one reference output for both plans.** The four `--json` reports and the text of
   `captures uds --summary` and `decode BMS 2101` of Verification, each with `--until 2026-11-29`,
   so that a new recording does not change them. Clock stage 1 compares against it.
@@ -341,7 +347,8 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
 - Item 6: `load_pid_captures` returns the same rows with the same `_capture_idx` as today, also
   for a session whose rows are out of time order.
 - Item 13: the tests that pin tie order pass with their new expected values, and no `r` in the
-  four `--json` reports above moves by more than 1e-12.
+  four `--json` reports above moves by more than 1e-12. Record the reports from the tree before
+  item 13 and compare after it, so that the difference shows this change and nothing else.
 - Memory: `/usr/bin/time -l` on `canair decode BMS 2101` reports under 400 MB after item 6. This
   is a target: the prototype measured the loader alone, at 310 MB.
 - Groups 1 to 4, 6 and 7 change no flag and no output. Confirm that when each lands, so that
@@ -350,7 +357,8 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
 
 ## Decisions to confirm before building
 
-1. Item 13: accept output that is not bit-identical, in exchange for the faster sum?
+1. ~~Item 13: accept output that is not bit-identical, in exchange for the faster sum?~~
+   Decided 2026-11-30: accept. It lands after stage 3 of the capture-clock plan.
 2. ~~Item 5: tuples for the shared session values, or shared lists with a test?~~ Decided in
    `ca982dfc`: shared lists, guarded by `tests/contracts/test_shared_row_values.py`.
 3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now?
