@@ -22,7 +22,7 @@ from canair.captures.clock import as_epoch_s, as_instant, parse_day, session_clo
 from canair.captures.store import load_all_captures
 from canair.profile.model import Profile
 from canair.render import messages
-from canair.render.clock import format_epoch
+from canair.render.clock import display_zone, format_epoch, wall_epoch
 from canair.states.selectors import state_matcher, unknown_state_tokens
 from canair.states.vocabulary import allowed_states
 
@@ -158,30 +158,43 @@ def entry_stamp_text(entry: Mapping[str, Any], *, missing: str = "") -> str:
 def bound_epoch(bound: date | datetime) -> tuple[float, float]:
     """The first and last epoch second a scope bound covers (a date covers its whole day).
 
-    A naive bound is read in this machine's zone, as a typed ``--since`` is.
+    A date and a naive datetime are read in the display zone (:mod:`canair.render.clock`), as
+    a typed ``--since`` is. An aware datetime (``--since ...Z``, a session start) is used as
+    it is.
     """
     if isinstance(bound, datetime):
-        at = as_epoch_s(bound)
+        at = _bound_epoch(bound)
         return at, at
-    return as_epoch_s(_as_lower_datetime(bound)), as_epoch_s(_as_upper_datetime(bound))
+    return _bound_epoch(_as_lower_datetime(bound)), _bound_epoch(_as_upper_datetime(bound))
+
+
+def _bound_epoch(moment: datetime) -> float:
+    """By the formula of :func:`~canair.captures.clock.as_epoch_s`, so a bound equal to a row's
+    instant compares equal to it."""
+    if moment.tzinfo is not None:
+        return as_epoch_s(moment)
+    return int(wall_epoch(moment.replace(microsecond=0))) + moment.microsecond / 1e6
 
 
 def _session_key(entry: Mapping[str, Any]) -> tuple[str, int]:
     """The recorded session an entry belongs to.
 
     Keyed by full path: a layered profile's base and overlay share date file names, and a
-    bare name would fold their sessions together.
+    bare name would fold their sessions together. A row built by hand with no file is keyed
+    by its date.
     """
-    return (entry.get("_path") or entry.get("file", ""), entry.get("_session_idx", 0))
+    where = entry.get("_path") or entry.get("file") or f"date:{entry.get('date', '')}"
+    return (where, entry.get("_session_idx", 0))
 
 
 def session_anchors(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int], datetime]:
     """Where each session sits on the timeline, to place the captures that have no time.
 
     A session with timed captures starts at its earliest one. A session with none (a scan,
-    an identity read, an import) is placed just after everything recorded before it in the
-    same file, because a day's sessions are appended in the order they were recorded; the
-    first session of a file with no earlier timed one starts at midnight. Sessions without a
+    an identity read, an import) starts at its ``start`` when it has one. Without one (a
+    legacy session) it is placed just after everything recorded before it in the same file,
+    because a day's sessions are appended in the order they were recorded; the first session
+    of a file with no earlier timed one starts at midnight of the display zone. Sessions without a
     usable date have no place and are left out. The anchors are UTC datetimes.
     """
     anchors = _session_anchor_epochs(entries)
@@ -196,11 +209,16 @@ def _session_anchor_epochs(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[s
     first: dict[tuple[str, int], float] = {}
     last: dict[tuple[str, int], float] = {}
     day: dict[tuple[str, int], date] = {}
+    opened: dict[tuple[str, int], float] = {}
     for e in entries:
         key = _session_key(e)
         d = entry_date(e)
         if d is None:
             continue
+        if key not in day and e.get("session_start"):
+            start = session_clock(e).epoch_s(0.0)
+            if start is not None:
+                opened[key] = start
         day.setdefault(key, d)
         at = entry_epoch(e)
         if at is not None:
@@ -214,6 +232,9 @@ def _session_anchor_epochs(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[s
         if key in first:
             anchors[key] = first[key]
             latest[path] = max(latest.get(path, last[key]), last[key])
+        elif key in opened:
+            anchors[key] = opened[key]
+            latest[path] = max(latest.get(path, opened[key]), opened[key])
         else:
             after = latest.get(path)
             anchors[key] = (
@@ -230,35 +251,20 @@ def filter_by_date_range[Row: Mapping[str, Any]](
     since: date | datetime | None = None,
     until: date | datetime | None = None,
 ) -> list[Row]:
-    """Keep entries whose session date/time falls within ``[since, until]`` (inclusive).
+    """Keep entries whose instant falls within ``[since, until]`` (inclusive).
 
-    Either bound may be ``None`` (open-ended). A bound may be a ``date`` (whole
-    day) or a ``datetime`` (a sub-day instant, down to microseconds).
+    Either bound may be ``None`` (open-ended). A bound may be a ``date`` (a whole day of the
+    display zone) or a ``datetime`` (a sub-day instant, down to microseconds); see
+    :func:`bound_epoch`.
 
-    When **neither** bound carries a time-of-day, comparison is date-only:
-    entries without a parseable date are dropped, but untimed captures within
-    the day range (one-shot scan/identity reads) are kept — the original
-    behavior. When **either** bound carries a time-of-day, comparison is
-    time-aware against each capture's ``date``+``time``. A capture with no usable
-    timestamp is placed where its session starts (:func:`session_anchors`), so a session of
-    scan or import rows is kept or dropped as a whole, like a timed one.
+    A capture is in scope by its own instant, so a session that runs past midnight
+    contributes its rows to both days. A capture with no usable timestamp is placed where
+    its session starts (:func:`session_anchors`), so a session of scan or import rows is
+    kept or dropped as a whole, like a timed one. An entry with no usable date has no place
+    and is dropped.
     """
     if since is None and until is None:
         return entries
-
-    time_aware = isinstance(since, datetime) or isinstance(until, datetime)
-    if not time_aware:
-        out = []
-        for e in entries:
-            d = entry_date(e)
-            if d is None:
-                continue
-            if since is not None and d < since:
-                continue
-            if until is not None and d > until:
-                continue
-            out.append(e)
-        return out
 
     lo = bound_epoch(since)[0] if since is not None else None
     hi = bound_epoch(until)[1] if until is not None else None
@@ -337,12 +343,12 @@ def resolve_date_bounds(
     if today:
         if date_ or since or until:
             return None, None, "--today cannot be combined with --since/--until/--date"
-        date_ = date.today()
+        date_ = datetime.now(UTC).astimezone(display_zone()).date()
     if date_ and (since or until):
         return None, None, "--date cannot be combined with --since/--until"
     since = date_ or since
     until = date_ or until
-    if since and until and _as_lower_datetime(since) > _as_upper_datetime(until):
+    if since and until and bound_epoch(since)[0] > bound_epoch(until)[1]:
         return None, None, f"--since ({since}) is after --until ({until})"
     return since, until, None
 

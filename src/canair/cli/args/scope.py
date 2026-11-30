@@ -7,7 +7,7 @@ parsed namespace into bounds through :func:`resolve_scope_bounds`.
 """
 
 import argparse
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from canair.captures import dates
@@ -48,24 +48,27 @@ def parse_iso_date(s: str) -> date:
 def parse_iso_datetime(s: str) -> date | datetime:
     """Parse ``YYYY-MM-DD`` **or** ``YYYY-MM-DD[ T]HH:MM[:SS[.ffffff]]``.
 
-    Returns a bare ``date`` when no time-of-day is given (so the value keeps its
-    whole-day, backward-compatible meaning) and a ``datetime`` when a time is
-    present (so ``--since``/``--until`` can narrow to a sub-day instant, down to
-    microseconds). For argparse ``type=``; raises ``ArgumentTypeError`` on a
-    malformed value.
+    Returns a bare ``date`` when no time-of-day is given (a whole day of the display zone)
+    and a ``datetime`` when a time is present (so ``--since``/``--until`` can narrow to a
+    sub-day instant, down to microseconds). A time is display-zone wall time, so the
+    datetime is naive, unless it ends in ``Z``: then it is UTC, and the datetime carries
+    UTC. For argparse ``type=``; raises ``ArgumentTypeError`` on a malformed value.
     """
     raw = s.strip()
+    utc = raw.endswith(("Z", "z"))
+    text = raw[:-1] if utc else raw
     for fmt in _DATETIME_FORMATS:
         for f in (fmt, fmt.replace(" ", "T")):
             try:
-                return datetime.strptime(raw, f)
+                moment = datetime.strptime(text, f)
             except ValueError:
                 continue
+            return moment.replace(tzinfo=UTC) if utc else moment
     try:
         return datetime.strptime(raw, "%Y-%m-%d").date()
     except ValueError:
         raise argparse.ArgumentTypeError(
-            f"invalid date/time {s!r} (expected YYYY-MM-DD[ HH:MM[:SS[.ffffff]]])"
+            f"invalid date/time {s!r} (expected YYYY-MM-DD[ HH:MM[:SS[.ffffff]]][Z])"
         ) from None
 
 
@@ -135,7 +138,10 @@ def add_scope_args(parser: argparse.ArgumentParser) -> None:
         "scoping",
         "Restrict to captures within a date/time range (inclusive) and/or by "
         "session state (token-matched) or label substring. --since/--until accept a date "
-        "(YYYY-MM-DD) or a timestamp (YYYY-MM-DD HH:MM[:SS[.ffffff]])",
+        "(YYYY-MM-DD) or a timestamp (YYYY-MM-DD HH:MM[:SS[.ffffff]]). Dates and times are "
+        "read in the display zone (display.timezone, the system zone by default); a "
+        "timestamp ending in Z is UTC. A capture is in scope by its own instant, so a "
+        "session that runs past midnight counts towards both days",
     )
     date_group.add_argument(
         "--since",
@@ -153,7 +159,8 @@ def add_scope_args(parser: argparse.ArgumentParser) -> None:
         "--date",
         type=parse_iso_date,
         metavar="YYYY-MM-DD",
-        help="Only captures on this exact date (shorthand for --since X --until X)",
+        help="Only captures on this exact date of the display zone (shorthand for "
+        "--since X --until X)",
     )
     date_group.add_argument(
         "--today",

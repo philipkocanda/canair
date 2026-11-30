@@ -26,7 +26,7 @@
   "parser_build_modules": 659,
   "ambient_profile_calls": 0,
   "capture_time_reads": 10,
-  "zoneless_clock_calls": 27,
+  "zoneless_clock_calls": 26,
   "import_linter_ignores": 0,
   "packages_without_charter": [],
   "test_to_test_imports": [],

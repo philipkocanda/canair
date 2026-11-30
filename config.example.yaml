@@ -47,7 +47,8 @@ default_profile: hyundai-ioniq-ae-ev
 #     torque — Torque/OBDb letter notation
 #     bix    — Torque bit index (a ruler falls back to wican: it needs >2 columns)
 #   Overridden per-command by --notation. See docs/concepts/byte-indexing.md.
-#   timezone — the zone every view prints a capture time in. One of:
+#   timezone — the zone every view prints a capture time in, and in which --since,
+#   --until, --date and --today read a typed date or time. One of:
 #     local  — the system zone (default)
 #     utc    — Coordinated Universal Time
 #     a zone name, e.g. Europe/Amsterdam or America/New_York

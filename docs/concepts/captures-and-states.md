@@ -166,6 +166,10 @@ canair config set display.timezone local   # back to the system zone
 - A timeline that covers more than one day (`investigate --events`, the `align` table, the
   `decode` table) prints the date at each change of day.
 
+The scope flags read a typed date or time in the display zone too. `--date 2026-10-25` is that
+day of the display zone, and `--since 2026-10-25T00:00:00Z` (a `Z` at the end) is UTC. A capture
+is in scope by its own instant, so a recording that runs past midnight counts towards both days.
+
 ## Removing captures
 
 Delete captures with the same query mini-language that you use to view them. Scope the delete

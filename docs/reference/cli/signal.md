@@ -29,14 +29,14 @@ options:
   --last N             Only the last N matching captures (chronological)
 
 scoping:
-  Restrict to captures within a date/time range (inclusive) and/or by session state (token-matched) or label substring. --since/--until accept a date (YYYY-MM-DD) or a timestamp (YYYY-MM-DD HH:MM[:SS[.ffffff]])
+  Restrict to captures within a date/time range (inclusive) and/or by session state (token-matched) or label substring. --since/--until accept a date (YYYY-MM-DD) or a timestamp (YYYY-MM-DD HH:MM[:SS[.ffffff]]). Dates and times are read in the display zone (display.timezone, the system zone by default); a timestamp ending in Z is UTC. A capture is in scope by its own instant, so a session that runs past midnight counts towards both days
 
   --since WHEN         Only captures on or after this date/time (YYYY-MM-DD[
                        HH:MM:SS])
   --until WHEN         Only captures on or before this date/time (YYYY-MM-DD[
                        HH:MM:SS])
-  --date YYYY-MM-DD    Only captures on this exact date (shorthand for --since
-                       X --until X)
+  --date YYYY-MM-DD    Only captures on this exact date of the display zone
+                       (shorthand for --since X --until X)
   --today              Only captures recorded today (shorthand for --date
                        <today>)
   --last-sessions [N]  Only the most recent N recorded sessions in scope (N
