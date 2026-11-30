@@ -36,6 +36,7 @@ from canair.cli.profile_context import set_active
 from canair.config.file import ALLOW_UNSAFE_KEY, ensure_config_dir, unsafe_allowed
 from canair.core.edit_errors import EditError
 from canair.core.prompt import PromptUnavailable
+from canair.core.yaml_io import loader_summary
 from canair.install import update_check
 from canair.install.build_info import build_summary, full_version
 from canair.migrations.devices import maybe_auto_migrate
@@ -250,6 +251,7 @@ class _VersionAction(argparse.Action):
 
     def __call__(self, parser, namespace, values, option_string=None):
         print(f"{parser.prog} {full_version()} ({build_summary()})")
+        print(f"yaml: {loader_summary()}")
         parser.exit()
 
 
@@ -264,7 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-V",
         "--version",
         action=_VersionAction,
-        help="Show the canair version and where this copy came from, and exit.",
+        help="Show the canair version, where this copy came from and which YAML loader it uses, and exit.",
     )
     parser.add_argument(
         "--profile",

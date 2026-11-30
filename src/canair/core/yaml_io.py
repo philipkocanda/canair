@@ -30,6 +30,13 @@ except ImportError as e:  # pragma: no cover - environment-specific
 SafeLoader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
+def loader_summary() -> str:
+    """Which YAML loader canair reads with, for ``canair --version``."""
+    if SafeLoader is yaml.SafeLoader:
+        return "pure Python, no libyaml (slower reads; see docs/getting-started/install.md)"
+    return "libyaml (C loader)"
+
+
 def safe_load(stream: str | bytes | IO[str] | IO[bytes]) -> Any:
     """Drop-in replacement for :func:`yaml.safe_load` using the C loader.
 

@@ -7,9 +7,12 @@ import subprocess
 import sys
 
 import pytest
+import yaml
 
 import canair
 from canair.cli import main
+from canair.core import yaml_io
+from canair.core.yaml_io import loader_summary
 from canair.install.build_info import build_summary, full_version
 
 
@@ -34,14 +37,15 @@ def test_version_flag_prints_version_and_exits(capsys):
     out = capsys.readouterr().out
     # The reported version is the provenance-bearing one: the package version,
     # plus the branch/commit unless the code is a release, then where it came from.
-    assert out.strip() == f"canair {full_version()} ({build_summary()})"
+    assert out.splitlines()[0] == f"canair {full_version()} ({build_summary()})"
 
 
 def test_short_version_flag_is_an_alias(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["-V"])
     assert exc.value.code == 0
-    assert capsys.readouterr().out.strip() == f"canair {full_version()} ({build_summary()})"
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first == f"canair {full_version()} ({build_summary()})"
 
 
 def test_version_output_is_semver_shaped(capsys):
@@ -65,7 +69,7 @@ def test_version_flag_reports_the_checkout_provenance(capsys, monkeypatch):
     monkeypatch.setattr(build_info, "build_summary", lambda: "from source")
     with pytest.raises(SystemExit):
         main(["--version"])
-    assert capsys.readouterr().out.strip() == "canair 1.2.3+main.343b244 (from source)"
+    assert capsys.readouterr().out.splitlines()[0] == "canair 1.2.3+main.343b244 (from source)"
 
 
 def test_version_flag_names_an_installed_build(capsys, monkeypatch):
@@ -80,8 +84,23 @@ def test_version_flag_names_an_installed_build(capsys, monkeypatch):
     monkeypatch.setattr(canair, "__version__", "1.2.3")
     with pytest.raises(SystemExit):
         main(["--version"])
-    out = capsys.readouterr().out.strip()
+    out = capsys.readouterr().out.splitlines()[0]
     assert out == "canair 1.2.3+343b244 (CI build 343b244, 2026-11-05 10:12 UTC)"
+
+
+def test_version_flag_names_the_yaml_loader(capsys):
+    with pytest.raises(SystemExit):
+        main(["--version"])
+    assert capsys.readouterr().out.splitlines()[1] == f"yaml: {loader_summary()}"
+
+
+@pytest.mark.parametrize(
+    ("loader", "words"),
+    [(yaml.SafeLoader, "no libyaml"), (object, "libyaml (C loader)")],
+)
+def test_the_yaml_line_says_whether_libyaml_is_there(monkeypatch, loader, words):
+    monkeypatch.setattr(yaml_io, "SafeLoader", loader)
+    assert words in loader_summary()
 
 
 # Runs in a fresh interpreter: the check replaces the version functions with ones that raise,

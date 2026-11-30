@@ -42,6 +42,22 @@ pre-release Python. The clone pins Python 3.15 (`.python-version`). An older uv 
 an old alpha, and the alpha fails to build PyYAML. If the check stops, it names the fix
 (`uv self update`).
 
+## Check which YAML loader you have
+
+canair reads the ECU definitions on every command. It reads them with the C loader of libyaml
+when PyYAML has one. Without it, canair uses the pure-Python loader. Every command works the same,
+but reads are slower. `canair --version` prints the loader on its second line:
+
+```text
+canair 6.0.1 (from source)
+yaml: libyaml (C loader)
+```
+
+A PyYAML wheel that was built for your Python version includes libyaml. A PyYAML that your
+installer built from source, for example for a pre-release Python, has it only if the build found
+the libyaml headers. If the line says `pure Python, no libyaml`, install a Python version that
+has a PyYAML wheel, or build PyYAML against libyaml as the PyYAML installation notes describe.
+
 ## Point your writes somewhere durable
 
 `uv tool install` copies canair into the tool environment of uv. The copy includes the profiles
