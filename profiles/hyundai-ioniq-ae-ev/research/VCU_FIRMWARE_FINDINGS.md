@@ -130,11 +130,13 @@ sections:
     target: profiles/hyundai-ioniq-ae-ev/signals/
   - section: "27"
     status: integrated
-    date: 2026-11-18
+    date: 2026-11-30
     note: >-
       Pass 5 results: the 2101 B10/B11/B23/B26 and 2102 B9/B10/B12/B13 renames (the table in
       27.9), BAT11 temperature unsigned plus its flag bits, the 0x10C/0x354/0x200/0x57B/0x592
-      definitions, the 21F2 byte map and the LDC-current result are in vcu.yaml and signals/.
+      definitions, the 21F2 byte map and the LDC-current result are in vcu.yaml and signals/. The
+      2026-11-30 follow-up corrected 21F2 climate scales and mapped 0x5F5 to compressor and 0x5F6
+      to PTC heater from the Kona DBC; an Ioniq compressor cross-check is in 27.8.
     target: profiles/hyundai-ioniq-ae-ev/ecus/vcu.yaml
   - section: "31"
     status: integrated
@@ -2204,7 +2206,7 @@ The RX timeout per frame is section 22.1. `0x587` (the telematics unit) and `0x5
 | `0x598` | BMS | flags (19 fault) and 32\|16, probably the remaining energy in Wh (21,325 at 79.5 % on a 28 kWh pack) |
 | `0x5B3` | cluster or head unit, user settings | seven 2-bit settings incl. **the regen default per drive mode**, and **16\|8 the Eco-mode maximum speed** (90-130 km/h, `FE`/`FD` off), echoed in `0x579` 56\|8 |
 | `0x5DF` | via the gateway | 0\|2 unread; 2\|2 forced to 1 by calibration and read only by the dead coasting guide (the OBC reads bits 6-13 instead) |
-| `0x5F5`-`0x5F9` | climate unit | its power (two fields, `0x5F5` 14\|10 and `0x5F6` 54\|10, in 10 W, both in the auxiliary load), fault flags, temperatures, and in `0x5F7` its pump (0\|8 × 30) and fan (56\|8 × 10) requests for the MCU; the VCU reads `0x5F8` bytes 5-7 as signed bytes, not uhi22's 0.5 × raw − 40 |
+| `0x5F5`-`0x5F9` | climate unit | compressor power (`0x5F5` 14\|10) and PTC-heater power (`0x5F6` 54\|10), 10 W/count, both in auxiliary load; fault flags, temperatures, and in `0x5F7` its pump (0\|8 × 30) and fan (56\|8 × 10) requests for the MCU; the VCU reads `0x5F8` bytes 5-7 as signed bytes, not uhi22's 0.5 × raw − 40 |
 
 The bit probe in `fields_rx.txt` sets one bit at a time with every other state zero, so it misses
 fields that a branch guards: `0x5B3` shows one field there and carries eight. **Read the unpack
@@ -2685,9 +2687,9 @@ exceeded the chart ends with reason 2. The index rule was not checked.
 - **Efficiency history.** `FUN_001ED170` keeps a 20-deep shift register of per-charge driving
   segments (standby RAM `0x40000948`, `0x400008CC`, so it survives power-off). An entry closes when
   17.5 km have been driven since the last charge (`DAT_00028C5C`) and the SoC energy has risen.
-  Each holds the distance (≈ 1 mm per unit, `0x40002978`+) and the efficiency in **metres per kWh**
-  (`0x400029CA`+, clamped to 6,042-12,186), which is battery energy less climate energy. The 20
-  entries are averaged with recency weights to a long-term efficiency, the likely source of the
+  Each holds the distance (≈ 1 mm per unit, `0x40002978`+) and the efficiency in **metres per
+  kWh** (`0x400029CA`+, clamped to 6,042-12,186), which is battery energy less climate energy. The
+  20 entries are averaged with recency weights to a long-term efficiency, the likely source of the
   range figure (probable).
 - **21F2 byte map** (record `0x4000005A`, `FUN_00204028`, built at shutdown; if READY lasted
   under 2 s, the previous cycle's values are kept):
@@ -2698,9 +2700,9 @@ exceeded the chart ends with reason 2. The index rule was not checked.
 | B10/B11, B12/B13, B14-B18 | 12 V supply, SoC × 256, odometer × 256 (as before) |
 | B19 / B20 | **low byte** of the range estimate at 2 s into READY / at READY end (wraps above 255 km) |
 | B21 | km the range fell beyond the distance driven (0-22 seen) |
-| B22/B23, B25-B28 | mean and integral of climate field A (`0x5F6` bits 54-63, × 10) over READY |
-| B29/B30, B31+B33-B35 | mean and integral of climate field B (`0x5F5` bits 14-23, × 10); mean 101-1,022 when on |
-| B36, B37 | a small estimate at the same two moments (0-23, 2-15 seen); meaning not established |
+| B22/B23, B25-B28 | PTC heater mean in W; integral in W-ticks/11 (`0x5F6` bits 54-63) |
+| B29/B30, B31+B33-B35 | compressor mean in W; integral in W-ticks/11 (`0x5F5` bits 14-23) |
+| B36, B37 | range-estimator adjustments in km by dimensional inference (0-23, 1-15 seen); meaning open |
 | B38/B39 | newest history efficiency, m/kWh (6,371-10,144 seen = 9.9-15.7 kWh/100 km) |
 | B41-B44 | newest history distance, units of ≈ 1 mm (20-119 km seen) |
 | B45-B71 | the drive-mode × regen time shares (section 13.4) |
@@ -2708,6 +2710,30 @@ exceeded the chart ends with reason 2. The index rule was not checked.
 | B75/B76 | lifetime count of entries into states `0x06`/`0x0B` (the profile's `EVENT_COUNT`) |
 | B77-B94 | constant 0 |
 | B95-B99 | calibration tag `6000` |
+
+**Climate scale correction (2026-11-30).** `FUN_001B88DC` and `FUN_001B8BF4` extract each 10-bit
+field and multiply by 10 before storing it as watts in `DAT_40005050` and `DAT_4000504A`.
+`FUN_001E64B8` integrates those already-scaled watt values at 10 ms intervals using
+`value*0x5D35>>18` (approximately `value/11`). Thus the 21F2 means are already W, and an integral
+converts to Wh as `stored_sum*11/360000`. The profile previously applied the factor of 10 twice.
+Corrected totals are 219.5 Wh vs 659 Wh pack discharge (2026-10-21), 64.9 vs 236 Wh (2026-10-30),
+and 122.0 vs 375 Wh (2026-11-26). The reverse-engineered Kona PCAN DBC labels `0x5F5` bits 14-23
+`CompressorPower` (copied from COMP CAN `0x120`) and `0x5F6` bits 54-63 `HeaterPower` (copied from
+PTC COMP CAN `0x140`). The Ioniq VCU unpacks the same fields. On 2026-11-28 its `0x5F5` mean was
+882 W; `HVAC_COMPRESSOR_POWER` averaged 910 W in the adjacent 12-minute window (124 samples), a
+close but approximate cross-check. The 2026-10-25 PTC-only capture did not include a matching Ioniq
+`21F2` record or raw CAN frame, so the `0x5F6` heater attribution remains cross-platform and
+unverified on this car.
+
+**B36/B37 follow-up.** `4EE4` is the word from BMS frame `0x598` bits 32-47, interpreted as
+remaining pack energy in Wh (section 22.2). The record outputs are
+`clamp_u8(FUN_001F7834(0x1EEE00, 5DA4, 5D8C) * ((4EE4*0x21)>>7) >> 18)`, sampled at READY start
+and end. The `0x1EEE00` table's 20 rows are identical and equal the second-axis values, so in this
+build its output depends only on `5D8C`; `5DA4` has no effect. `5D8C` is an efficiency adjustment
+in the range estimator. Multiplying it by remaining Wh yields a range adjustment in km by
+dimensional inference. The profile defines B36/B37 as unverified range adjustments; whether they
+represent climate-off gain or another modeled correction, and the direction of the adjustment,
+remain open.
 
 ### 27.9 What the stored captures confirm and refute
 
@@ -2760,8 +2786,9 @@ list. What pass 6 closed is marked here.
   cruise-control inputs and any limp mode other than power states 8-10 and `6199`. (Regen
   blending: narrowed to the `0x2A2` path, section 31.3. MCU-side derates: section 32.4.)
 - The senders of `0x462`, `0x4FE`, `0x570`, `0x5DF` and `0x418`-`0x41C`; the unnamed `0x592`
-  flags; which of the climate unit's two power fields is the compressor. (`0x570`: the coolant
-  pump, section 32.3. `0x462`, `0x5DF` and `0x418`-`0x41C` change no VCU output, section 31.)
+  flags; which climate power field is the compressor (closed in the 2026-11-30 follow-up, §27.8);
+  which `0x51B` setting belongs to the coasting guide. (`0x570`: the coolant pump, section 32.3.
+  `0x462`, `0x5DF` and `0x418`-`0x41C` change no VCU output, section 31.)
 - The DSPI B chip's content, the P16xx key/immobilizer module (not analysed), the LIN ids' parity,
   and the meaning of the sensor's flags A and B and of `0x12` byte 5.
 - The unnamed units: `FUN_00196B5C`, the 20 ms task, the 100 ms CCP task, and the unmapped code
@@ -2984,8 +3011,9 @@ figure of 31.3.
 - **HV battery power** (`FUN_001DEB08`) = `0x595` 32\|16 current × 48\|16 voltage >> 12, about
   41 W per count, positive on discharge. Its only reader feeds `0x592` 16\|7 and 48\|8 (section
   27.6).
-- The VCU adds both climate power fields with the same weight, so this code cannot tell which one
-  is the compressor.
+- The VCU adds both climate power fields with the same weight, so its auxiliary-load arithmetic
+  cannot identify them. The Kona DBC maps `0x5F5` to compressor and `0x5F6` to PTC heater; only the
+  `0x5F5` assignment has an Ioniq cycle-level compressor cross-check so far.
 
 ### 31.3 `0x462` has no effect
 
@@ -3101,7 +3129,7 @@ in `0x2C1` bytes 4-6, which the VCU takes the minimum with (section 27.3).
   plausibility arithmetic, the cruise-control inputs, and the MSR intent (31.5).
 - The senders of `0x462`, `0x4FE`, `0x5DF` and `0x418`-`0x41C` (none of them changes a VCU
   output except `0x4FE`'s loss toward U0146); the unnamed `0x592` flags and the scales of its
-  16\|7 and 48\|8; which of the climate unit's two power fields is the compressor; which `0x51B`
+  16\|7 and 48\|8; direct Ioniq validation of the `0x5F6` PTC-heater mapping; which `0x51B`
   setting belongs to the coasting guide.
 - The DSPI B chip's content, the P16xx key/immobilizer module (not analysed), the LIN ids' parity,
   and the meaning of the sensor's flags A and B and of `0x12` byte 5.

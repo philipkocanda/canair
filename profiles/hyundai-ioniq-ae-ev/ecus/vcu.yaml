@@ -791,81 +791,136 @@ VCU:
           unit: km
           min: "0"
           max: "4000"
-          source: VCU firmware EAEEO5L-NS7-D060 (21F2 producer FUN_00204028, efficiency history FUN_001ED170; research/VCU_FIRMWARE_FINDINGS.md section 27.8); canair decode VCU 21F2 --try 2026-11-08
+          source: VCU firmware FUN_00204028/FUN_001ED170; VCU_FIRMWARE_FINDINGS.md §27.8
           verified: false
           notes: >-
             Distance of the newest entry of the per-charge driving history, in units of about 1 mm
             (an entry closes after 17.5 km). 20-119 km in the stored replies. The unit is read from
             the firmware, not measured.
-        VCU_21F2_CLIMATE_A_MEAN_POWER:
-          expression: ((B23<<8)|B22)*10
+        VCU_21F2_PTC_HEATER_MEAN_POWER:
+          expression: ((B23<<8)|B22)
           unit: W
           min: "0"
           max: "10230"
-          source: VCU firmware FUN_00204028 (research/VCU_FIRMWARE_FINDINGS.md §27.8)
+          source: VCU FUN_001B88DC/001E64B8; Kona PCAN DBC HeaterPower (COMP CAN 0x140)
           verified: false
           notes: >-
-            Mean over the previous cycle of the climate field the firmware reads from 0x5F6 bits
-            54-63, at the firmware's 10 W per count. That scale does not fit this car: the A and B
-            energies exceed the whole pack discharge (BMS:21F2:LAST_CYCLE_ENERGY_DISCHARGED) in
-            three of six matched cycles, 2195 against 659 Wh on 2026-10-21, 649 against 236 Wh on
-            2026-10-30 and 1220 against 375 Wh on 2026-11-26, so the true scale is at most 0.3 times
-            this one. Raw means 49, 589 and 1101; 1101 (2026-11-26) is more than a 10-bit field
-            holds.
+            PTC heater power mean over READY. The Kona PCAN DBC labels 0x5F6 bits 54-63 HeaterPower,
+            copied from COMP CAN 0x140; VCU firmware extracts the same field and scales it to W. The
+            Ioniq 2026-10-25 PTC-only session did not capture a matching VCU 21F2 cycle or raw 0x5F6
+            frame, so this component attribution is cross-platform and remains unverified on this
+            car.
           ship: false
-        VCU_21F2_CLIMATE_A_ENERGY:
-          expression: (((B28<<24)|(B27<<16)|(B26<<8)|B25)*11/36000)
+        VCU_21F2_PTC_HEATER_ENERGY:
+          expression: (((B28<<24)|(B27<<16)|(B26<<8)|B25)*11/360000)
           unit: Wh
           min: "0"
-          source: VCU firmware FUN_00204028 (research/VCU_FIRMWARE_FINDINGS.md §27.8)
+          source: VCU FUN_001B88DC/001E64B8; Kona PCAN DBC; VCU_FIRMWARE_FINDINGS.md §27.8
           verified: false
           notes: >-
-            Integral of the same field over the previous cycle. Firmware accumulates every 10 ms as
-            value*0x5D35 >>18 (approximately value/11), so raw sum*11/36000 is Wh at the firmware's
-            10 W per count. Divided by VCU_21F2_CLIMATE_A_MEAN_POWER it gives the BMS cycle duration
-            within 2 %: 1424 against 1397 s, 289 against 287 s and 281 against 280 s. The absolute
-            scale is too large: see VCU_21F2_CLIMATE_A_MEAN_POWER.
+            Integral of the already-scaled PTC-heater field over READY. Firmware accumulates the
+            stored W each 10 ms as x*0x5D35>>18 (about x/11), so Wh = stored_sum*11/360000. Former
+            /36000 was 10× high. PTC attribution is from the Kona DBC; Ioniq cycle check remains
+            open.
           ship: false
-        VCU_21F2_CLIMATE_B_MEAN_POWER:
-          expression: ((B30<<8)|B29)*10
+        VCU_21F2_COMPRESSOR_MEAN_POWER:
+          expression: ((B30<<8)|B29)
           unit: W
           min: "0"
           max: "10230"
-          source: VCU firmware FUN_00204028 (research/VCU_FIRMWARE_FINDINGS.md §27.8)
+          source: VCU FUN_001B8BF4/001E64B8; Kona PCAN DBC; Ioniq HVAC cross-check 2026-11-28
           verified: false
           notes: >-
-            Mean over the previous cycle of the climate field 0x5F5 bits 14-23, at the firmware's 10
-            W per count. Raw means 1-1022 when active. The scale is too large: on 2026-10-21 the B
-            energy alone was 2001 Wh against a 659 Wh pack discharge; see
-            VCU_21F2_CLIMATE_A_MEAN_POWER.
+            Compressor power mean over READY. The Kona PCAN DBC labels 0x5F5 bits 14-23
+            CompressorPower, copied from COMP CAN 0x120; VCU firmware extracts the same field and
+            scales it to W. The 2026-11-28 record read 882 W; HVAC_COMPRESSOR_POWER averaged 910 W
+            over the adjacent 12-minute capture window (n=124). Window edges are approximate and no
+            raw P-CAN capture exists, so this stays unverified.
           ship: false
-        VCU_21F2_CLIMATE_B_ENERGY:
-          expression: (((B35<<24)|(B34<<16)|(B33<<8)|B31)*11/36000)
+        VCU_21F2_COMPRESSOR_ENERGY:
+          expression: (((B35<<24)|(B34<<16)|(B33<<8)|B31)*11/360000)
           unit: Wh
           min: "0"
-          source: VCU firmware FUN_00204028 (research/VCU_FIRMWARE_FINDINGS.md §27.8)
+          source: VCU FUN_001B8BF4/001E64B8; Kona PCAN DBC; VCU_FIRMWARE_FINDINGS.md §27.8
           verified: false
           notes: >-
-            Integral of the same field over the previous cycle; B32 is an ISO-TP PCI byte. Firmware
-            accumulates every 10 ms as value*0x5D35 >>18 (approximately value/11), so raw
-            sum*11/36000 is Wh at the firmware's 10 W per count. Divided by
-            VCU_21F2_CLIMATE_B_MEAN_POWER it gives the BMS cycle duration within 1 % in six matched
-            cycles (2026-08-02 to 2026-11-26). The absolute scale is too large: see
-            VCU_21F2_CLIMATE_A_MEAN_POWER.
+            Integral of the already-scaled compressor-power field over READY; B32 is an ISO-TP PCI
+            byte. Firmware accumulates the stored watt value each 10 ms as x*0x5D35>>18 (about
+            x/11), so Wh = stored_sum*11/360000. The former /36000 expression was 10× high.
+            Component identity comes from the Kona DBC and the Ioniq 2026-11-28 HVAC cross-check; no
+            raw P-CAN capture is available.
+          ship: false
+        VCU_21F2_CHART_STATE_0A_COUNT:
+          expression: ((B74<<8)|B73)
+          min: "0"
+          max: "65535"
+          source: VCU firmware FUN_0020A2D4; research/VCU_FIRMWARE_FINDINGS.md §27.8
+          verified: false
+          notes: >-
+            Lifetime count of entries into chart state 0x0A. The firmware increments this counter on
+            transitions into that state; all 202 stored replies read 91, the inherited persistent
+            baseline. The chart state meaning is not established.
+          ship: false
+        VCU_21F2_FLAGS:
+          expression: B9
+          type: bitmask
+          bits:
+            0: ev_ready
+            1: source_5fd0
+            2: hv_up_start_ready
+            3: ldc_off_request
+            5: source_4c84
+            6: source_4ef9
+          min: "0"
+          max: "255"
+          source: VCU firmware FUN_00204028; research/VCU_FIRMWARE_FINDINGS.md §27.8
+          verified: false
+          notes: >-
+            The firmware packs these source bits into the previous-cycle record: bit 0 EV_READY
+            (4B0D), bit 1 5FD0, bit 2 HV_UP_START_READY (4B12), bit 3 LDC_OFF_REQUEST (5357), bit 5
+            4C84, bit 6 4EF9. Bits 4 and 7 are not written. All 202 stored replies are 0x08, so only
+            bit 3 is observed set; the other source meanings remain unverified.
+          ship: false
+        VCU_21F2_RANGE_ADJUSTMENT_START:
+          expression: B36
+          unit: km
+          min: "0"
+          max: "255"
+          source: VCU firmware FUN_001E64B8/001EBE84/001F7834; VCU_FIRMWARE_FINDINGS.md §27.8
+          verified: false
+          notes: >-
+            Range-estimator adjustment sampled at READY start. Firmware combines remaining energy
+            with a 5D8C range-efficiency adjustment; the lookup table is identity for this
+            calibration. The dimensional read is km. Likely climate-related, but the precise modeled
+            quantity and direction remain unresolved. Values 0-23; unverified.
+          ship: false
+        VCU_21F2_RANGE_ADJUSTMENT_END:
+          expression: B37
+          unit: km
+          min: "0"
+          max: "255"
+          source: VCU firmware FUN_001E64B8/001EBE84/001F7834; VCU_FIRMWARE_FINDINGS.md §27.8
+          verified: false
+          notes: >-
+            Range-estimator adjustment sampled at READY end. Firmware combines remaining energy with
+            a 5D8C range-efficiency adjustment; the lookup table is identity for this calibration.
+            The dimensional read is km. Likely climate-related, but the precise modeled quantity and
+            direction remain unresolved. Values 1-15; unverified.
           ship: false
 
 
       vehicle_states: [IG3]
       notes: >-
-        About 86 bytes. A previous-cycle record like BMS 21F2: odometer, end SOC, range at start and
-        end, an event count and fields that change after a drive or charge (B38-B44 after charging),
-        plus the ASCII tag 6000 at B95-B99. Describes the same cycle as BMS 21F2: climate energy
-        divided by its mean gives the BMS cycle duration within 2% in six matched cycles. An
-        IG3-only cycle (IGPM BC44, 2026-11-22 13:20-13:24) changed only VCU_21F2_SUPPLY_VOLTAGE. See
-        the 21F2 research entries. On 2026-11-28 at 20:08:27, VCU_21F2_SHARE_MODE0_REGEN2 read 100%
-        and all other mode/regen shares read 0%; the user confirmed the preceding drive used ECO.
-        This supports mode index 0 = ECO, but the mapping remains provisional because the share
-        fields are unverified.
+        84 data bytes, built from the previous READY cycle at shutdown; a READY period under 2 s
+        reuses the previous valid record. B4-B7 are the fixed FF 00 00 00 header, and B77-B94 are
+        explicitly zero-filled. B9 packs six firmware flags. B22:B23/B25:B28 are PTC-heater mean and
+        energy from 0x5F6; B29:B30/B31/B33:B35 are compressor mean and energy from 0x5F5. The
+        component roles follow the reverse-engineered Kona DBC. The Ioniq 2026-11-28 0x5F5 mean (882
+        W) is close to HVAC_COMPRESSOR_POWER over the adjacent 12-minute window (~910 W); the 0x5F6
+        PTC role lacks a same-cycle Ioniq PTC-only 21F2/raw CAN check. Both remain unverified.
+        Stored sums convert to Wh as sum*11/360000. B36/B37 are range-estimator adjustments in km by
+        dimensional inference; their precise quantity and direction remain unresolved. B73:B74
+        counts entries into chart state 0x0A; the state meaning is unknown.
     1A90:
       status: static
       response_frames: 3
@@ -1503,22 +1558,35 @@ VCU:
       status: captured
       priority: P3
       created: "2026-10-21"
-      updated: "2026-11-08"
+      updated: "2026-11-30"
       result: >-
-        Firmware FUN_00204028 maps B10/B11 supply; B45-B71 twelve drive-mode/regen shares (sum
-        97-100); B19/B20 range samples; B21 range loss; and B38/B39 plus B41-B44 newest
-        charge-history efficiency and distance. Added unverified climate means and integral
-        candidates: B22:B23 and B25:B28 map 0x5F6 field A; B29:B30 and B31/B33:B35 map 0x5F5 field
-        B. Means use 10 W/count. Firmware accumulates each 10 ms as value*0x5D35 >>18 (about
-        value/11); the /11-scaled sums imply Wh candidates of sum*11/36000. On Oct 30, integral/mean
-        ratios 2623/2627 imply about 289 s of READY, consistent across both fields. B36/B37 remain
-        unknown; B73/B74 stay 91/0, B75/B76 are scheduling-chart counters, and B77-B94 are zero in
-        stored replies.
+        Corrected the climate scales. Kona DBC identifies 0x5F5 as compressor power and 0x5F6 as
+        PTC-heater power; an Ioniq 2026-11-28 cycle cross-check supports 0x5F5. 0x5F6 lacks a
+        matching Ioniq PTC-only 21F2/raw CAN capture and remains unverified.
       notes: >-
-        Unknown fields of the VCU 21F2 previous-cycle record: (B11<<8)|B10 /256 (97-106), B21
-        (0-22), B29-B34, B36/B37, B38-B44 (change after charging), B45/B47/B54 (sum to about 100:
-        0/100 after drives and charges, 79-99 in B45 after parked READY cycles), and the constant
-        B73:B74 (91).
+        Offline firmware/source and capture review, 2026-11-30. FUN_001B88DC and FUN_001B8BF4
+        extract the 10-bit 0x5F6/0x5F5 fields and multiply by 10 before storing them as W in
+        DAT_40005050/DAT_4000504A. FUN_001E64B8 integrates those W values each 10 ms using
+        x*0x5D35>>18 (about x/11), then stores their mean and sum. The correct 21F2 expressions are
+        the stored u16 means as W and stored sums*11/360000 as Wh; the prior profile multiplied each
+        by 10 twice. Corrected climate totals are 219.5 Wh vs 659 Wh pack discharge (2026-10-21),
+        64.9 vs 236 Wh (2026-10-30), and 122.0 vs 375 Wh (2026-11-26). Component attribution: the
+        reverse-engineered Kona PCAN DBC labels 0x5F5 bits 14-23 CompressorPower, copied from COMP
+        CAN 0x120, and 0x5F6 bits 54-63 HeaterPower, copied from COMP CAN 0x140. This VCU firmware
+        decodes those same IDs, offsets and scales. The Ioniq 2026-11-28 VCU 21F2 0x5F5 mean was 882
+        W; HVAC_COMPRESSOR_POWER averaged 910 W in the adjacent 12-minute capture window (124
+        samples), supporting 0x5F5 = compressor. The PTC-only 2026-10-25 capture has no matching VCU
+        21F2 cycle or raw 0x5F6 frame, so 0x5F6 = PTC heater remains cross-platform and unverified
+        on this car. B36/B37 are captured start/end outputs from FUN_001E64B8:
+        clamp_u8(FUN_001F7834(1EEE00,5DA4,5D8C)*((4EE4*0x21)>>7)>>18). 4EE4 is the 0x598 BMS word
+        interpreted as remaining energy in Wh. The 1EEE00 table has 20 identical rows equal to its
+        second-axis values, so 5DA4 has no effect in this build and the table returns the
+        clamped/interpolated 5D8C factor. 5D8C is a range-estimator efficiency adjustment; combining
+        it with Wh yields km by dimensional inference. The outputs are range adjustments, probably
+        climate-related, but the exact modeled quantity and direction remain unresolved. They range
+        0-23 km at start and 1-15 km at end. Firmware also identifies B9 source flags, B73:B74 as
+        the persistent count of entries into chart state 0x0A (91 in every stored reply), B4-B7 as
+        FF 00 00 00, and B77-B94 as explicit zeros. The chart-state meaning remains unknown.
       sources:
         - canair 21F2 cross-check vs live data 2026-10-21
     - type: verify

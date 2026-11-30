@@ -122,10 +122,13 @@ most of `2201A0` to `2201A2` holds its last value. Companion-page status, temper
 mirrors are retained as unverified, non-shipping entries to close byte gaps without duplicating
 live signals.
 
-The VCU's previous-cycle `21F2` record also includes unverified mean-power and integrated-energy
-candidates for two climate inputs. Their integral conversion follows the firmware's fixed-point
-accumulator (10 ms updates with a /11 scale) and remains unverified against an independent energy
-measurement.
+The VCU's previous-cycle `21F2` record includes mean-power and integrated-energy signals for the
+compressor (`0x5F5`) and PTC heater (`0x5F6`). The component mapping comes from the reverse-engineered
+Kona DBC; the Ioniq's `0x5F5` mean closely matches HVAC compressor power in a 2026-11-28 cycle.
+The `0x5F6` PTC attribution has no same-cycle Ioniq PTC-only `21F2` or raw CAN check, so both
+definitions remain unverified. Firmware multiplies each 10-bit input by 10 before averaging and
+integrating, so the stored means are already watts and sums convert to Wh as `sum * 11 / 360000`.
+Earlier profile expressions applied that factor twice.
 
 The BMS previous-cycle `21F2` record is written when the main relay opens. Its duration, start and
 end SOC, SOC bins from 40 %, cell and pack voltage extremes, peak powers and energy in and out are

@@ -2269,34 +2269,38 @@ messages:
   '0x5F5':
     name: CLIMATE_5F5
     signals:
-      CLIMATE_POWER_A_5F5:
-        start_bit: 14
-        length: 10
-        byte_order: little
-        scale: 10.0
-        unit: W
-        verified: false
-        source: VCU firmware EAEEO5L-NS7-D060 unpack and FUN_001DEAB8 (research/VCU_FIRMWARE_FINDINGS.md sections 22.2 and 31.2)
-        notes: One of the climate unit's two power draws (the VCU's reading of the sender). The VCU adds it and CLIMATE_POWER_B_5F6 to the LDC's HV input power as the auxiliary load of its torque limits. Which of the two is the compressor is not established.
       CLIMATE_FAULT_5F5:
         start_bit: 42
         length: 1
         byte_order: little
         verified: false
-        source: VCU firmware EAEEO5L-NS7-D060 unpack and FUN_001DEAB8 (research/VCU_FIRMWARE_FINDINGS.md sections 22.2 and 31.2); MCU firmware EAEEHEL-MS2-D000 FUN_001384BC (research/MCU_FIRMWARE_FINDINGS.md section 14.3)
-        notes: 'An external fault input: the VCU goes to power state 8, and the MCU, after a calibrated count, raises fault 0xF and shuts down.'
+        source: VCU/MCU firmware (VCU §22.2/31.2; MCU §14.3)
+        notes: 'External fault: VCU state 8; MCU raises fault 0xF after a calibrated count and shuts down.'
+      CLIMATE_COMPRESSOR_POWER_5F5:
+        start_bit: 14
+        length: 10
+        byte_order: little
+        scale: 10.0
+        min: 0.0
+        max: 10230.0
+        unit: W
+        verified: false
+        source: VCU firmware; Kona PCAN/COMP_CAN DBC (CompressorPower, COMP CAN 0x120)
+        notes: 'Kona DBC maps 5F5 to compressor; the Ioniq cycle mean matches HVAC power.'
   '0x5F6':
     name: CLIMATE_5F6
     signals:
-      CLIMATE_POWER_B_5F6:
+      CLIMATE_PTC_HEATER_POWER_5F6:
         start_bit: 54
         length: 10
         byte_order: little
         scale: 10.0
+        min: 0.0
+        max: 10230.0
         unit: W
         verified: false
-        source: VCU firmware EAEEO5L-NS7-D060 unpack and FUN_001DEAB8 (research/VCU_FIRMWARE_FINDINGS.md sections 22.2 and 31.2)
-        notes: The climate unit's second power draw (see CLIMATE_POWER_A_5F5); part of the VCU's auxiliary load.
+        source: VCU firmware; Kona PCAN/COMP_CAN DBC (HeaterPower, COMP CAN 0x140)
+        notes: Kona DBC maps 5F6 to PTC heater; direct Ioniq cycle cross-check pending.
   '0x5F7':
     name: CLIMATE_5F7
     signals:
