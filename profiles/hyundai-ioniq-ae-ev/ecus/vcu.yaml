@@ -82,10 +82,11 @@ VCU:
         VCU_VEHICLE_SPEED:
           expression: ((S20*256)+B19)*1.609344/100
           unit: km/h
-          min: "0"
+          min: "-20"
           max: "250"
           notes: >-
-            Speed in MPH (B20 signed high byte, B19 low byte) converted to km/h. r=0.999 vs
+            Speed in MPH (B20 signed high byte, B19 low byte) converted to km/h. The sign gives
+            negative values, down to -4.83 km/h over all captures. r=0.999 vs
             ESC:22C101:REAL_SPEED_KMH (n=124, 0-105.7 km/h). Reads about 3.6 % above true speed: the
             VCU computes it from motor rpm (rpm / 7.412 reduction ratio) assuming a 2.0 m tyre
             circumference, against 1928 mm real. Above 30 km/h MCU_MOTOR_RPM is 61.8 rpm per km/h of

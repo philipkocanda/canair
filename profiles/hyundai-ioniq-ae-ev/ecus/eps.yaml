@@ -37,12 +37,13 @@ EPS:
             when reversing.
         EPS_STEERING_TORQUE:
           expression: (B12+S13*256)
-          min: "-10000"
-          max: "10000"
+          min: "-32768"
+          max: "32767"
           source: RE 2026-07-23 analysis of 2026-07-22 MT->KW drive
           notes: >-
-            Name is unconfirmed. Signed 16-bit little-endian (low B12, high B13). Range -9258 to
-            +9752, about 0 at standstill. r=-0.64 vs EPS_STEERING_ANGLE, -0.43 vs its rate of
+            Name is unconfirmed. Signed 16-bit little-endian (low B12, high B13): the bounds are the
+            full 16-bit range. Range -14083 to +19219 over all captures (-9258 to +9752 in the first
+            drive), about 0 at standstill. r=-0.64 vs EPS_STEERING_ANGLE, -0.43 vs its rate of
             change.
         EPS_MDPS_ASSIST:
           expression: B17
@@ -52,19 +53,21 @@ EPS:
             EPS_VEHICLE_SPEED.
         EPS_STEERING_TORQUE_ALT:
           expression: S7
-          min: "-40"
-          max: "40"
+          min: "-128"
+          max: "127"
           notes: >-
-            Name is unconfirmed. Signed, -36 to +37, -10 to -1 at rest. r=+0.34 vs
+            Name is unconfirmed. Signed byte: the bounds are the full byte range. Range -50 to +40
+            over all captures (-36 to +37 in the first drive), -10 to -1 at rest. r=+0.34 vs
             EPS_STEERING_ANGLE.
 
         EPS_SPEED_BAND:
           expression: B15
-          max: "3"
+          max: "4"
           source: canair correlate/decode analysis of 2026-07-22 MT->KW drive
           notes: >-
-            Only 0-3, rising with speed: r=+0.953 vs EPS_VEHICLE_SPEED (n=360). Steps 0 to 1 at
-            about 26-27 km/h and back below about 25 km/h.
+            Only 0-4, rising with speed: r=+0.953 vs EPS_VEHICLE_SPEED (n=360). Steps 0 to 1 at
+            about 26-27 km/h and back below about 25 km/h. Over all captures (n=3764) the bands span
+            0-27, 23-53, 51-77, 77-103 and 102-118 km/h.
         EPS_STEERING_ANGLE:
           expression: 0-(S9*256+B10)/10
           unit: deg

@@ -102,11 +102,16 @@ AAF:
           max: "250"
           notes: r=0.997 vs ESC:22C101:REAL_SPEED_KMH (n=66, 2026-07-22). Range 0-121 km/h.
         AAF_VEHICLE_SPEED_MPH:
-          expression: B12
+          expression: S12
           unit: mph
-          min: "0"
+          min: "-10"
           max: "160"
-          notes: Slope 0.6244 vs ESC:22C101:REAL_SPEED_KMH (0.6214 expected for mph), r=0.997.
+          notes: >-
+            Signed byte. Read unsigned, -2 and -1 mph wrap to 254 (4 rows) and 255 (11 of 10,357
+            rows), and r vs VCU_VEHICLE_SPEED drops from 0.999 to 0.878. Signed range -2 to 77 mph.
+            VCU_VEHICLE_SPEED also goes slightly negative (-4.83 km/h). Slope 0.6244 vs
+            ESC:22C101:REAL_SPEED_KMH (0.6214 expected for mph), r=0.997 unsigned. Not confirmed on
+            the car in reverse.
         AAF_COOLANT_TEMP_B25:
           expression: B25-100
           unit: °C
