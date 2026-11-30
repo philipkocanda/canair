@@ -1,6 +1,6 @@
 # Capture clock: a UTC session start plus an offset per row
 
-Status: **stage 1 built** (2026-11-30), see "Built". Stages 2 to 4 are open. Design note for
+Status: **stages 1 and 2 built** (2026-11-30), see "Built". Stages 3 and 4 are open. Design note for
 items 7 and 8 of `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It
 changes the capture format and what several commands print, so it is user-facing.
 
@@ -87,6 +87,79 @@ Choices made while building:
 
   The last three are one run each. The loader parses the time of every row now, which costs
   about 200 ns per row. A memo of each `HH:MM` per session cut the parse by about a third.
+
+### Stage 2: the new format for new recordings
+
+Every new session is on the UTC clock. The commits, in order: `e18dc79b` (the key name of
+section 7), `39681585` (schema and reading), `44be9acf` (folding), `66c29650` (display and
+`display.timezone`), `9d27295d` (scope flags), `bf0af6d3` (`feat!`, machine-readable output),
+`e7f3bb50` (session identity), `aaf55455` (`feat!`, the writer and journal version 2).
+
+What is in the tree:
+
+- **Schema.** `start`, `t_ms`, `at_ms`, `until_ms` as in section 1. The schema forbids the
+  legacy fields of spans, link events and actuations in a session with a `start`, and the reverse.
+  `validate captures` checks that capture rows do not mix the two forms and that `date` is the UTC
+  date of `start`. The row check stays in Python, so the per-row schema cache still works: the
+  cache keys a `t_ms` by its sign, not its value.
+- **Reading.** `SessionClock` has a UTC form (`utc_clock`, `start_ms`); `row()` and `mark()` read
+  either form. A loaded row carries `t_ms` (its place on the session clock, ms since midnight on a
+  legacy session), `epoch_s` and `session_start`. Loaded spans, link events and actuations carry
+  `at_ms`/`until_ms` (`link_events.event_ms` reads a stored item of either form). Gaps, inferred
+  gaps, state inference, the sessions view, the stepper and the explorer export work on offsets.
+- **Writer seam.** `clock.open_clock`, `SessionClock.header` and `SessionClock.stamp`. The legacy
+  `clock.stamp` is removed. Only a version 1 journal's recovery (and a builder given legacy time
+  strings, which tests use) still writes a legacy session.
+- **Journal version 2** (section 4): `meta.start` and offsets; one session per recording. A
+  version 1 journal recovers as before, one legacy session per date.
+- **Display.** `render/clock.py` holds the display zone (`set_display_zone`, read from
+  `display.timezone` by `cli/args/notation.py`), marks a repeated hour with the UTC offset, and has
+  `DayMarker` for multi-day timelines (`investigate --events`, the `align` and `decode` tables).
+- **Scope flags** (section 6) read in the display zone, `Z` is UTC, and a row is in scope by its
+  instant. On the bundled Ioniq store, all 54 days select the same rows by `--date` as by the
+  session date, and `--until 2026-11-29` selects 498,822 entries either way.
+- **Output** (section 7): `timestamp`, `until_timestamp`, `first_timestamp`, `last_timestamp`,
+  `timestamps`.
+- **Identity** (section 9): the anchor's time slot is `start+t_ms`; the merge orders UTC sessions
+  by the ISO instant of their first capture.
+- **Ratchets.** `capture_time_reads` went from 45 to 2 (`decode/calc.py` reads a scope dict's
+  `until`, not a capture time; the explorer's legacy midnight rule reads `time`).
+  `zoneless_clock_calls` went from 27 to 19. No ceiling went up.
+- **Tests.** `tests/captures/test_utc_sessions.py` records with a fake clock across midnight, the
+  repeated hour and the skipped hour, and gets one session with strictly increasing offsets.
+  `tests/integration/test_utc_analysis_zone.py` runs `align` (JSON and CSV), `correlate`, `hunt`,
+  `decode` and `--sessions` over a UTC session under `TZ=UTC` and `TZ=America/New_York` and
+  compares the output byte for byte.
+- **Loopback emulator.** `read --save` of three Mode-01 PIDs into a throwaway copy of the
+  `elm327-emulator` fixture profile wrote a session with `start` and `t_ms` (10, 13, 13), `validate
+  captures` passed, and `captures uds --sessions` showed the local start time.
+
+Differences from the design:
+
+- **The golden tests pin the zone.** A legacy capture reads in this machine's zone and the
+  machine-readable output is UTC, so the golden harness (`tests/support/golden.py`) runs in
+  `Europe/Amsterdam`, the zone the fixtures were recorded in.
+- **An untimed new session has a `start` too** (a scan, a discover, a non-answer). Section 1 lets
+  a session have neither field; giving it a `start` places it on the timeline exactly, so
+  `session_anchors` uses it.
+- **The wall-clock readings of stage 1 stay** (`wall_seconds_between`, `wall_shifted_epoch`) and
+  apply to UTC sessions too. They differ from elapsed time only across a clock change. Stage 3
+  removes them with the legacy sessions.
+- **Two commits are `feat!`**: the output change (`bf0af6d3`) breaks `--json` and CSV consumers
+  on its own, so it carries its own `BREAKING CHANGE` footer beside the writer's.
+- **Text views print milliseconds** (`10:03:34.000`) where they printed the stored string, since
+  they read the instant now.
+- **`import uds --from-log`** no longer refuses a log that runs past midnight; it imports one
+  session. A wall-clock log supplies its UTC start itself.
+- The live monitor's own clocks (`live/monitor/link_events.py`, the actuation pane) still use
+  naive local datetimes, which `SessionClock.stamp` reads as local wall time. The live view's
+  history labels are display strings.
+
+Not verified: a `monitor --save` recording (the TUI) on the emulator, a recording that crosses
+a real clock change on a real machine, and an older canair reading a new session (Compatibility).
+
+What is next: stage 3 (the migration mode, the `validate` rules for legacy sessions, the legacy
+note in analysis, then the bundled profiles), and decisions 4 and 5, which stay open.
 
 ## Problem (measured 2026-11-30)
 
@@ -405,7 +478,7 @@ Each stage leaves the tree working and is one reviewable change.
 
 1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). **Done**, `db315787`.
 2. **Stage 1 of this plan, with speed item 9 inside it.** **Done**, see "Built".
-3. **Stages 2 and 3.**
+3. **Stages 2 and 3.** Stage 2 is **done**, see "Built". Stage 3 is next.
 4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
    settles, because a session can then run past the date of its file.
 5. **Speed item 13** (`math.sumprod`), as its own commit. It is decided, and it waits for this
