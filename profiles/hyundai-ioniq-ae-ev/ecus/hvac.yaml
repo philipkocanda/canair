@@ -83,10 +83,13 @@ HVAC:
       period: 30000
       vehicle_states: ["ON", IG3]
       notes: >-
-        38-byte response (35 data bytes after the DID) of sensor and actuator status; set
-        temperature, fan level, mode and recirculation are not here. Constant in all 1758 captures:
-        B5=0x7E, B6=0x50, B7=0x07, B9=0xC8, and 0xFF at B10, B18, B19, B21, B23, B25-B31, B33, B39,
-        B41, B43 and B44. 2201A3 B33-B36 and B41 carry copies of B15, B22, B17, B20 and B34.
+        38-byte response (35 data bytes after the DID): the sensor inputs and the door actuator
+        feedback voltages, in the order of the dealer tool's current-data list. Set temperature, fan
+        level and the heat demand are not here. The door feedbacks read 5 V over 255 counts.
+        HVAC_DUCT_TEMP_1 and _2 are the vent and floor duct sensors of the shop manual; which is
+        which is open. Constant in all 5057 captures: B5=0x7E, B6=0x50, B7=0x07, B9=0xC8 (the
+        support map), and 0xFF at B10, B18, B19, B21, B23, B25-B31, B33, B39, B41, B43 and B44.
+        2201A3 B33-B36, B39 and B41 carry copies of B15, B22, B17, B20, B35 and B34.
       source: Original WiCAN config
       verified: false
       parameters:
@@ -117,29 +120,43 @@ HVAC:
             0.5-32.5 °C across 3452 captures. Fell from 27.5 to 6 °C within a minute of the A/C
             starting (2026-07-21); 0.5-3 °C during heat-pump heating at 5 °C ambient (2026-11-07).
           source: Kia e-Niro 7B3 220100 sheet ('Evaporator temp', same byte); A/C start 2026-07-21
-        HVAC_UNKNOWN_B15:
-          expression: B15
+        HVAC_TEMP_DOOR_V:
+          expression: B15*0.0196
           min: "0"
-          max: "255"
-          source: canair investigate/correlate 2026-08-02; HVAC audit 2026-10-22
+          max: "5"
+          source: Shop manual temperature actuator table; set-point extremes 2026-04-17 to 2026-11-29
           notes: >-
-            16-239 across 1758 captures. 235-239 with the compressor off; during A/C cooling it
-            falls and saturates at 16, recovering when the A/C stops (2026-10-25). r=+0.42 vs
-            HVAC_HEAT_PUMP_ON, -0.74 vs HVAC_AAT (n=1420).
-        HVAC_UNKNOWN_B17:
-          expression: B17
+            Temperature (air-mix) door actuator feedback voltage: maximum cooling 0.3 V, maximum
+            heating 4.7 V (shop manual). Reads 0.31 V in A/C cooling (2026-10-25) and at a 15 °C set
+            point, and 4.6-4.7 V at 24-30 °C set points and with the compressor off in the cold. Not
+            verified: no capture narrates the door at both ends. 2201A3 B33 is a copy.
+          unit: V
+          verified: false
+        HVAC_MODE_DOOR_DRV_V:
+          expression: B17*0.0196
           min: "0"
-          max: "255"
-          source: "Monitor session 2026-04-17"
-          notes: 16-240 across 1758 captures, 21 distinct values. Not a mirror of B15.
-        HVAC_UNKNOWN_B22:
-          expression: "B22"
-          min: "0"
-          max: "255"
-          source: "Monitor session 2026-04-17; HVAC audit 2026-10-22"
+          max: "5"
+          source: Shop manual mode actuator feedback table; narrated mode cycle 2026-07-26
           notes: >-
-            13-240 across 1758 captures, mostly 16 (873) and 239 (492). Stayed at 16-17 through
-            A/C on and off on 2026-07-21.
+            Driver mode door actuator feedback voltage (5 V over 255 counts). Matches the shop
+            manual table: VENT 0.3 V, BI-LEVEL 1.4 V, FLOOR 2.5 V, MIX 3.6 V, DEF 4.7 V. In the
+            narrated 2026-07-26 mode cycle it read 1.43 V at face and legs, 2.49 V at legs, 3.59 V
+            at legs and windshield, 0.31 V at face. Other values appear only while the door moves.
+            2201A3 B35 is a copy.
+          unit: V
+          verified: true
+        HVAC_INTAKE_DOOR_V:
+          expression: B22*0.0196
+          min: "0"
+          max: "5"
+          source: Shop manual intake actuator table; narrated recirculation toggle 2026-07-26
+          notes: >-
+            Intake door actuator feedback voltage: fresh air 0.3 V, recirculation 4.7 V (shop
+            manual). Went 0.31 to 4.70 V at recirculation on in the narrated 2026-07-26 capture.
+            0.29-0.33 V in 3480 of 5057 captures and 4.68-4.70 V in 1241; 3.5-4.1 V in about 330, a
+            partial position. 2201A3 B34 is a copy.
+          unit: V
+          verified: true
 
         HVAC_DUCT_TEMP_1:
           expression: (B36/2)-40
@@ -165,25 +182,40 @@ HVAC:
           max: "100"
           source: HVAC heating/preconditioning comparisons, 2026-08-08 to 2026-11-29
           notes: >-
-            Observed 0-85. On 2026-10-25 it went 0 to 83 at PTC-request onset, peaked at 85, tracked
-            the request ramp-down, then returned to 0; Spearman rho=0.998 over 234 aligned rows. On
-            2026-08-08 it fell 53 to 41 before PTC request, rose to 57 during the request, then
-            decayed to 0 by 08:30. It stayed 0 during the 2026-11-29 cooldown. Strong
-            heating/control-phase candidate, but timing differs by session; meaning and scale are
-            unknown, not a power decode.
+            Observed 0-94; 0 in 2028 of 5057 captures, including all 539 of 2026-11-27 to 2026-11-30
+            (climate off). Humidity (auto defogging sensor, % RH) is a candidate: the byte sits just
+            before the defrost door feedback in the page, and the shop manual gives the sensor a 0 %
+            substitute value. Not tested against a humidity reference. On 2026-10-25 it went 0 to 83
+            at PTC-request onset, peaked at 85, followed the request ramp-down, then returned to 0
+            (Spearman 0.998, n=234). On 2026-08-08 it fell 53 to 41 before the PTC request, rose to
+            57 during it, then decayed to 0. Not a power decode. 2201A3 B41 is a copy.
           verified: false
-        HVAC_UNKNOWN_B14:
+        HVAC_PHOTO_SENSOR:
           expression: B14
           min: "0"
-          max: "59"
-          source: coverage analysis 2026-07-23
-          notes: 0-59 across 1758 captures. r=-0.70 vs 2201A0 B5 (n=1420).
-        HVAC_UNKNOWN_B35:
-          expression: B35
-          min: "0"
           max: "255"
-          source: coverage analysis 2026-07-23
-          notes: 70-246 across 1758 captures. r=-0.54 vs blower fan feedback (n=1420).
+          source: canair decode --corr vs BCM:22B003:BCM_AMBIENT_LIGHT, 2026-11-30; shop manual sensor list
+          notes: >-
+            Photo (sun load) sensor candidate, raw counts 0-59; scale unknown. Follows
+            BCM_AMBIENT_LIGHT (Spearman 0.87, n=4620): 0 in 1646 of 1650 time-joined rows with the
+            BCM value at 1-29, never 0 in 677 rows at 120-199, and 3-54 once the BCM value is at its
+            ceiling (n=703). Rows with the BCM value at 0 are left out: it reads 0 in full daylight
+            in some sessions. 2201A0 B33 carries it at about twice the resolution.
+          verified: false
+        HVAC_DEFOG_DOOR_V:
+          expression: B35*0.0196
+          min: "0"
+          max: "5"
+          source: Shop manual auto defogging actuator table; narrated mode cycle 2026-07-26
+          notes: >-
+            Defrost (auto defogging) door actuator feedback voltage. The shop manual gives closed
+            (vent, bi-level) about 4.7 V, floor 4.1 V, mix 3.7 V and open (defrost) 1.7 V. In the
+            narrated 2026-07-26 mode cycle it read 4.6 V at face and legs, 4.1 V at legs, 3.7 V at
+            legs and windshield and 4.4 V at face. 1.7 V after the 2026-11-29 preconditioning and on
+            2026-11-30. Not verified: no capture narrates the front defrost button. 2201A3 B39 is a
+            copy.
+          unit: V
+          verified: false
         HVAC_VEHICLE_SPEED:
           expression: B38
           unit: km/h
@@ -193,13 +225,19 @@ HVAC:
           notes: >-
             Whole km/h; non-zero only while driving (0-107). r=0.97 vs VCU:2101:VCU_VEHICLE_SPEED
             (1135 of 1213 rows equal), r=0.985 vs ESC wheel speeds.
-        HVAC_UNKNOWN_B20:
-          expression: B20
-          source: support-bitmap sweep 2026-10-29
+        HVAC_MODE_DOOR_PAS_V:
+          expression: B20*0.0196
+          source: Shop manual passenger mode actuator table; narrated driver-only toggle 2026-07-26
           notes: >-
-            Marked by the 220100 support map. 24 values, 16-241 (129, 16, 240 and 73 most common);
-            r=+0.49 vs blower.
-          ship: false
+            Passenger mode door actuator feedback voltage. Same five positions as
+            HVAC_MODE_DOOR_DRV_V; with DRIVER ONLY on it goes to 4.7 V in every mode, as the shop
+            manual states. In the narrated 2026-07-26 capture it went 1.43 to 4.70 V at driver-only
+            on and back at off, while the driver door stayed at 1.37 V. 2201A3 B36 is a copy.
+          ship: true
+          unit: V
+          min: "0"
+          max: "5"
+          verified: true
         HVAC_COMPRESSOR_ACTIVE_B42:
           expression: B42
           source: A/C, heat-pump and PTC-only cross-tabs, 2026-07-21 to 2026-11-07
@@ -226,8 +264,11 @@ HVAC:
       period: 10000
       vehicle_states: ["ON", IG3]
       notes: >-
-        16-byte response (13 data bytes after the DID) of secondary temperatures and the heat-pump
-        flag. Constant in all 950 captures: B5=0xFF, B6=0x80, and 0x00 at B7, B9, and B14.
+        16-byte response (13 data bytes after the DID): two refrigerant-line temperatures, the
+        heat-pump flag and its copies, and the refrigerant pressure. The shop manual lists two
+        refrigerant temperature sensors (RTS 1 and 2, heat pump only) in the engine-room lines; B10
+        and B11 are probably these, and which is which is open. 2201A3 carries both in 0.1 °C.
+        Constant in all captures: B5=0xFF, B6=0x80, and 0x00 at B7, B9, and B14.
       source: Monitor session 2026-04-17
       min: "0"
       verified: false
@@ -315,9 +356,11 @@ HVAC:
       vehicle_states: ["ON", IG3]
       notes: >-
         59-byte response (56 data bytes after the DID): set temperature, HVAC_HEAT_DEMAND, blower
-        feedback, air-door positions and temperature copies. Copies of other bytes: B10 = B9, B20 =
-        B19, B45 = B44 and [B51:B52] = [B06:B07] in every capture; B14 = 220100 B11 and B17 = 220100
-        B12 in over 98 % of time-joined rows. Constant in all 2256 captures: B28=0x28, B39=0x0A,
+        feedback, door targets and temperature copies. With the climate off (IG3 only) only B13-B15,
+        B33 and B66-B68 change; every other byte holds its last value, also across a sleep
+        (2026-11-29). Copies of other bytes: B10 = B9, B20 = B19, B45 = B44 and [B51:B52] =
+        [B06:B07] in every capture; B14 = 220100 B11 and B17 = 220100 B12 in over 98 % of
+        time-joined rows. Constant in all 2256 captures before 2026-11-27: B28=0x28, B39=0x0A,
         B42-B43=0xFF, and 0x00 at B22, B54, B57, B58, B61-B63, and B65. B21 reads 0, 90 or 96, and
         B23 is 0 exactly when B21 is non-zero (one exception).
       source: Monitor session 2026-04-17
@@ -463,7 +506,10 @@ HVAC:
           verified: true
           notes: >-
             Blower speed feedback; plateaus 40-121 for fan levels 1-8 (2026-07-26 sweep). Values
-            between plateaus appear when vent or recirculation changes alter the airflow load.
+            between plateaus appear when vent or recirculation changes alter the airflow load. Holds
+            its last value with the climate off: it read 100 through the whole 2026-11-29 charge
+            (IG3 only, compressor and PTC at 0, cabin cooling 19.5 to 13 °C) and again after the
+            unit slept and woke at 12:09.
           type: enum
           values:
             40: Fan 1
@@ -513,15 +559,32 @@ HVAC:
             cabin-temperature signal with r=1.000 over 4915 no-fill time-aligned rows. Kept off the
             device profile as a duplicate.
           ship: false
+        HVAC_PHOTO_SENSOR_FINE_A0:
+          expression: B33
+          min: "0"
+          max: "255"
+          source: canair decode --corr vs HVAC:220100:HVAC_PHOTO_SENSOR, 2026-11-30
+          verified: false
+          notes: >-
+            220100 HVAC_PHOTO_SENSOR at about twice the resolution: B33 = 1.94 x 220100 B14 + 0.35
+            (r=0.989, n=4915 no-fill rows); 0-107. Live in IG3-only captures, unlike most of this
+            page.
+          ship: false
     2201A1:
       response_frames: 9
       status: draft
       vehicle_states: ["ON", IG3]
       notes: >-
-        59-byte response (56 data bytes after the DID). B6, B9 and B11 change fast. [B21:B22]
-        follows 2201A0 HVAC_HEAT_DEMAND ([B06:B07]). B12 and B13 read 1 except in 26 (all
-        2026-04-17) and 71 of 1657 captures. B14 is 0 in every capture; B15 reads 120 in 1500 of
-        1657. B68 reads 5 at fan 1-2 and mostly 10 at fan 3-8.
+        59-byte response (56 data bytes after the DID): the electric compressor's speed, power,
+        current, voltage, state and temperature, plus held copies of temperatures. [B10:B11] repeats
+        HVAC_COMPRESSOR_RPM_TARGET. [B28:B29] is 0 with the compressor off; in READY it is linear in
+        the ambient temperature (4720 + 59.7 per °C, r=0.999, n=2269: 4780 at 1 °C, 6572 at 31 °C)
+        and it reads 1340-1641 with the HV bus up while AC charging; meaning unknown. [B45:B46]
+        reads 300 in heating and 200-280 under A/C, and B49 0-16 in heating and up to 50 under A/C;
+        both undecoded. [B59:B60] copies HVAC_COMPRESSOR_CURRENT. [B21:B22] follows 2201A0
+        HVAC_HEAT_DEMAND ([B06:B07]). B12 and B13 read 1 except in 26 (all 2026-04-17) and 71 of
+        1657 captures. B14 is 0 in every capture; B15 reads 120 in 1500 of 1657. B68 reads 5 at fan
+        1-2 and mostly 10 at fan 3-8.
       parameters:
         HVAC_COMPRESSOR_POWER:
           expression: "[B57:B58]/1000"
@@ -603,9 +666,11 @@ HVAC:
             Candidate HVAC compressor-side HV/DC-link voltage. In 3,602 no-fill, time-aligned pairs
             it tracks MCU_HV_VOLTAGE (r=1.000). At 16:46:55 on 2026-11-28 it read 343 V versus
             348.16 V at the MCU and 348.7 V pack-side; after the main relay opened it fell to 0
-            while BMS pack voltage stayed near 350 V. On 2026-11-27 IG3-only samples it was 0 with
-            MCU_HV_VOLTAGE=0. Likely a local compressor HV input rather than pack voltage; scale and
-            name remain unverified.
+            while BMS pack voltage stayed near 350 V. Through the 2026-11-29 AC charge it read 0.989
+            x MCU_HV_VOLTAGE (r=1.000, n=1259), 390.5 V against 396.2 V at the BMS, and fell when
+            the main relay opened. On 2026-11-27 IG3-only samples it was 0 with MCU_HV_VOLTAGE=0.
+            [B61:B62] carries the same value only while the compressor runs. Likely a local
+            compressor HV input rather than pack voltage; scale and name remain unverified.
         HVAC_LDC_RUNNING_MIRROR_B13:
           expression: B13
           type: enum
@@ -642,31 +707,6 @@ HVAC:
             Whole km/h mirror candidate: no-fill fit y=0.9990*x, residual 0.13, r=0.999 over 2,926
             pairs. Duplicate of HVAC:220100:HVAC_VEHICLE_SPEED; not shipped.
           ship: false
-        HVAC_COMPRESSOR_POWER_COARSE_B5:
-          expression: B5/10
-          unit: kW
-          min: "0"
-          max: "6"
-          source: canair hunt vs HVAC:2201A3:HVAC_COMPRESSOR_POWER_COARSE
-          verified: false
-          notes: >-
-            Coarse 0.1 kW signal candidate: B5/10 tracks HVAC:2201A3:HVAC_COMPRESSOR_POWER_COARSE
-            (r=0.998, n=1,839); B7 matches B5 in 4,248 of 4,291 rows. In the 2026-11-28 parked READY
-            sample it stayed at 0.9 kW while the measured HVAC_COMPRESSOR_POWER rose from 1.06 to
-            1.20 kW. Could be a request, limit or filtered estimate rather than measured draw;
-            meaning unconfirmed. Kept off the device profile.
-          ship: false
-        HVAC_COMPRESSOR_POWER_COARSE_B7:
-          expression: B7/10
-          unit: kW
-          min: "0"
-          max: "6"
-          source: canair investigate HVAC 2201A1 --fill none
-          verified: false
-          notes: >-
-            B7/10 tracks HVAC:2201A3:HVAC_COMPRESSOR_POWER_COARSE (r=0.996, n=3098), as does the
-            existing 2201A1 B5/10 signal. Duplicate coarse estimate; kept off-device.
-          ship: false
         HVAC_HEAT_PUMP_STATE_INVERSE_B39:
           expression: B39
           min: "0"
@@ -690,6 +730,60 @@ HVAC:
             READY heating run (r=1.000, n=176). The page-wide comparison agreed in 82% of captures,
             so this is a duplicate candidate with operating-state exceptions; kept off-device.
           ship: false
+        HVAC_COMPRESSOR_RPM_TARGET:
+          expression: "[B05:B06]"
+          unit: RPM
+          min: "0"
+          max: "9000"
+          source: 2201A1 at 5 s, drive 2026-11-28; cross-page comparison 2026-11-30
+          verified: false
+          notes: >-
+            Compressor speed command candidate, 16-bit big-endian; 0-3200. Moves in ramps and
+            plateaus, and HVAC_COMPRESSOR_RPM follows it within a few counts (r=0.999, slope 1.000,
+            n=5546). 2201A3 [B28:B29] is a copy (r=0.999, n=3081). The unit is assumed: no
+            tachometer reference. B5 alone was read earlier as a coarse power in 0.1 kW.
+        HVAC_COMPRESSOR_RPM:
+          expression: B7*256+B9
+          unit: RPM
+          min: "0"
+          max: "9000"
+          source: 2201A1 at 5 s, drive 2026-11-28
+          verified: false
+          notes: >-
+            Measured compressor speed candidate, 16-bit big-endian across the PCI byte B8; 0-3199.
+            Jitters a few counts around HVAC_COMPRESSOR_RPM_TARGET on a plateau and trails it on a
+            ramp (2026-11-28). r=0.945 vs HVAC_COMPRESSOR_POWER. The unit is assumed.
+        HVAC_COMPRESSOR_STATE:
+          expression: B37
+          type: enum
+          values:
+            0: no HV
+            2: standby
+            4: running
+            8: unknown
+          min: "0"
+          max: "8"
+          source: Cross-tab vs HVAC_COMPRESSOR_POWER and the DC-link voltage, 2026-04-17 to 2026-11-29
+          verified: false
+          notes: >-
+            Compressor state candidate. 0 in 389 of 414 time-joined rows with the DC link under 100
+            V; 2 with the HV bus up and the compressor idle (2972 of 2974 rows have no power),
+            including the whole 2026-11-29 AC charge; 4 while it runs (2135 of 2153 rows have power
+            above 0.05 kW). 8 in 30 rows (2026-08-02, 2026-08-08), 25 of them with the DC link under
+            100 V; meaning unknown.
+        HVAC_COMPRESSOR_TEMP:
+          expression: B38-40
+          unit: °C
+          min: "-40"
+          max: "150"
+          source: Standby values vs HVAC_AAT across sessions, 2026-04-19 to 2026-11-29
+          verified: false
+          notes: >-
+            Compressor (inverter) temperature candidate, whole °C with a 40 offset; raw 0 with the
+            HV bus down. With the compressor idle it reads 2-11 °C above HVAC_AAT in sessions from 0
+            to 31 °C ambient (4-5 °C at 0-1.5 °C, 27 °C at 24.5 °C, 42-43 °C at 31 °C). Rises while
+            the compressor runs: 11 to 20 °C on the 2026-11-28 drive, 55-57 °C under A/C at 28-31
+            °C. Offset and sensor identity are not confirmed.
 
     2201A2:
       response_frames: 8
@@ -796,26 +890,28 @@ HVAC:
       status: draft
       vehicle_states: ["ON", IG3]
       notes: >-
-        53-byte response (50 data bytes after the DID). B33, B34, B35, B36 and B41 carry 220100 B15,
-        B22, B17, B20 and B34 (equal in 91-98 % of time-joined rows). B15 is non-zero (48-58) in
-        heat-pump mode and 0 otherwise (two exceptions in 2011 time-joined rows). B50:B51 and
-        B52:B53 are big-endian words 30 apart, constant within a session (700/730 in most, 640/670
-        on 2026-10-22). Constant in all 2015 captures: 0xFF at B10-B13, 0x00 at B14, B26, B37, B38,
-        B47, B54, B60 and B61.
+        53-byte response (50 data bytes after the DID). [B05:B06], B7/B9, [B17:B18] and [B19:B20]
+        are the two duct and two refrigerant-line temperatures in 0.1 °C; they stay live with the
+        climate off, unlike the fine words of 2201A0 and 2201A1. B33-B36, B39 and B41 carry 220100
+        B15, B22, B17, B20, B35 and B34. [B28:B29] copies the compressor speed command of 2201A1.
+        B15 is non-zero (48-58) in heat-pump mode and 0 otherwise (two exceptions in 2011
+        time-joined rows). B50:B51 and B52:B53 are big-endian words 30 apart, constant within a
+        session (700/730 in most, 640/670 on 2026-10-22). Constant in all 2015 captures before
+        2026-11-27: 0xFF at B10-B13, 0x00 at B14, B26, B37, B38, B47, B54, B60 and B61.
       parameters:
-        HVAC_COMPRESSOR_POWER_COARSE:
-          expression: B28/10
-          unit: kW
+        HVAC_COMPRESSOR_RPM_TARGET_A3:
+          expression: "[B28:B29]"
+          unit: RPM
           min: "0"
-          max: "6"
-          source: "RE 2026-10-27: hunt vs parked pack residual"
+          max: "9000"
+          source: canair decode --corr vs HVAC:2201A1:[B05:B06], 2026-11-30
           verified: false
           notes: >-
-            0-1.2 kW at 0.1 kW/bit across 2050 captures. Parked pack residual = 1.15 x this
-            (r=0.947, n=71); r=0.71 vs 2201A1 HVAC_COMPRESSOR_POWER. Reads 0.4 kW in heat-pump mode
-            against 0.53-0.63 kW on HVAC_COMPRESSOR_POWER. B27 is not its high byte: B25 and B27 are
-            1 only in heat-pump mode.
-        HVAC_COMPRESSOR_SPEED:
+            Copy of 2201A1 HVAC_COMPRESSOR_RPM_TARGET: r=0.999, slope 0.999, n=3081 no-fill rows;
+            0-3200. B28 alone was read earlier as a compressor power in 0.1 kW (B28/10); it is the
+            high byte of this word, which is why it followed the parked pack residual.
+          ship: false
+        HVAC_COMPRESSOR_SPEED_PRESET:
           expression: "[B42:B43]"
           unit: RPM
           min: "0"
@@ -823,10 +919,11 @@ HVAC:
           source: "RE 2026-10-27: 2201A3 vs HVAC_COMPRESSOR_POWER"
           verified: false
           notes: >-
-            16-bit big-endian. Takes only 0, 1350, 1500, 2490, 2500 and 3300 across 2050 captures; 0
-            exactly when HVAC_COMPRESSOR_POWER is 0. 3300 at about 0.9 kW, 1500 at 0.59 kW, 1350 at
-            0.43 kW. The OBDb Ioniq Electric (2020) signalset has compressor speed on BMS 220106
-            instead.
+            16-bit big-endian. Takes only 0, 1350, 1500, 2490, 2500 and 3300 across 3529 captures; 0
+            when the compressor is off. Not the running speed: it held 2500 through the 2026-11-07
+            heat-pump run while HVAC_COMPRESSOR_RPM moved 1000-2970, and 3300 under A/C on
+            2026-08-09 while the speed moved 1560-3120. A per-mode constant; meaning unknown. The
+            measured speed is 2201A1 HVAC_COMPRESSOR_RPM.
         HVAC_AAF_MODE_MIRROR_B21:
           expression: B21
           min: "0"
@@ -867,22 +964,28 @@ HVAC:
             Exact 0/1 mirror of HVAC:220102:HVAC_HEAT_PUMP_ON (r=1.000, n=2444). Duplicate status
             byte; kept off the device profile.
           ship: false
-        HVAC_UNKNOWN_B15_MIRROR_B33:
-          expression: B33
+        HVAC_TEMP_DOOR_MIRROR_B33:
+          expression: B33*0.0196
           source: canair investigate HVAC 2201A3 --fill none
           verified: false
           notes: >-
-            Near-copy of HVAC:220100:HVAC_UNKNOWN_B15: r=1.000, fit y=x-0.02 over 2358 aligned rows.
-            Duplicate byte; retained off-device to close the mapping gap.
+            Copy of 220100 HVAC_TEMP_DOOR_V: r=1.000, raw fit y=x-0.02 over 2358 no-fill rows.
+            Duplicate; kept off the device.
           ship: false
-        HVAC_UNKNOWN_B22_MIRROR_B34:
-          expression: B34
+          unit: V
+          min: "0"
+          max: "5"
+        HVAC_INTAKE_DOOR_MIRROR_B34:
+          expression: B34*0.0196
           source: canair investigate HVAC 2201A3 --fill none
           verified: false
           notes: >-
-            Near-copy of HVAC:220100:HVAC_UNKNOWN_B22: r=0.999, fit y=0.9986*x+0.14 over 2358
-            aligned rows. Duplicate byte; retained off-device to close the mapping gap.
+            Copy of 220100 HVAC_INTAKE_DOOR_V: r=0.999, raw fit y=0.9986*x+0.14 over 2358 no-fill
+            rows. Duplicate; kept off the device.
           ship: false
+          unit: V
+          min: "0"
+          max: "5"
         HVAC_UNKNOWN_B34_MIRROR_B41:
           expression: B41
           source: canair investigate HVAC 2201A3 --fill none
@@ -891,23 +994,81 @@ HVAC:
             Near-copy of HVAC:220100:HVAC_UNKNOWN_B34: r=0.999, fit y=0.9991*x+0.03 over 2358
             aligned rows. Duplicate byte; retained off-device to close the mapping gap.
           ship: false
-        HVAC_UNKNOWN_B17_MIRROR_B35:
-          expression: B35
+        HVAC_MODE_DOOR_DRV_MIRROR_B35:
+          expression: B35*0.0196
           source: canair HVAC cross-page comparison, 2026-11-07
           verified: false
           notes: >-
-            B35 tracks HVAC:220100:HVAC_UNKNOWN_B17 in 91-98% of time-aligned rows. Possible
-            same-byte mirror, but not exact in every row; no distinct meaning established. Kept
-            off-device.
+            Copy of 220100 HVAC_MODE_DOOR_DRV_V: equal in 91-98 % of time-aligned rows. Duplicate;
+            kept off the device.
           ship: false
-        HVAC_UNKNOWN_B20_MIRROR_B36:
-          expression: B36
+          unit: V
+          min: "0"
+          max: "5"
+        HVAC_MODE_DOOR_PAS_MIRROR_B36:
+          expression: B36*0.0196
           source: canair HVAC cross-page comparison, 2026-11-07
           verified: false
           notes: >-
-            B36 tracks HVAC:220100:HVAC_UNKNOWN_B20 in 91-98% of time-aligned rows. Possible
-            same-byte mirror, but not exact in every row; no distinct meaning established. Kept
-            off-device.
+            Copy of 220100 HVAC_MODE_DOOR_PAS_V: equal in 91-98 % of time-aligned rows. Duplicate;
+            kept off the device.
+          ship: false
+          unit: V
+          min: "0"
+          max: "5"
+        HVAC_DUCT_TEMP_1_FINE_A3:
+          expression: "[S05:S06]/10"
+          unit: °C
+          min: "-40"
+          max: "90"
+          source: canair decode --corr vs 220100, 2026-11-30; cooldown 2026-11-29
+          verified: false
+          notes: >-
+            220100 HVAC_DUCT_TEMP_1 in 0.1 °C: r=1.000, slope 0.999, offset +0.2 °C over 2358
+            no-fill rows. Live with the climate off: it fell 22.9 to 11.0 °C through the 2026-11-29
+            cooldown with the coarse byte, where the 2201A0 and 2201A1 fine words held 40.5 °C. Read
+            as signed like the other fine words; not captured below 0 °C.
+        HVAC_DUCT_TEMP_2_FINE_A3:
+          expression: (S7*256+B9)/10
+          unit: °C
+          min: "-40"
+          max: "90"
+          source: canair decode --corr vs 220100, 2026-11-30; cooldown 2026-11-29
+          verified: false
+          notes: >-
+            220100 HVAC_DUCT_TEMP_2 in 0.1 °C, across the PCI byte B8: r=1.000, slope 1.000, offset
+            +0.2 °C over 2358 no-fill rows. Live with the climate off (11.0 to 7.1 °C on
+            2026-11-29). Not captured below 0 °C.
+        HVAC_HEAT_EXCH_TEMP_FINE_A3:
+          expression: "[S17:S18]/10"
+          unit: °C
+          min: "-40"
+          max: "120"
+          source: canair decode --corr vs 220102, 2026-11-30
+          verified: false
+          notes: >-
+            220102 HVAC_HEAT_EXCHANGER_TEMP in 0.1 °C: r=1.000, slope 0.998, offset +0.3 °C over
+            2444 no-fill rows; 5.9-79.3 °C. Live with the climate off. Not captured below 0 °C.
+        HVAC_HEAT_EXCH_TEMP_2_FINE_A3:
+          expression: "[S19:S20]/10"
+          unit: °C
+          min: "-40"
+          max: "120"
+          source: canair decode --corr vs 220102, 2026-11-30
+          verified: false
+          notes: >-
+            220102 HVAC_HEAT_EXCHANGER_TEMP_2 in 0.1 °C: r=1.000, slope 1.000, offset +0.2 °C over
+            2444 no-fill rows; 0.9-45.7 °C. Live with the climate off. Not captured below 0 °C.
+        HVAC_DEFOG_DOOR_MIRROR_B39:
+          expression: B39*0.0196
+          unit: V
+          min: "0"
+          max: "5"
+          source: canair decode --corr vs 220100 B35, 2026-11-30
+          verified: false
+          notes: >-
+            Copy of 220100 HVAC_DEFOG_DOOR_V: r=0.997, slope 0.997 over 2358 no-fill rows.
+            Duplicate; kept off the device.
           ship: false
 
     2201A4:
@@ -1060,23 +1221,27 @@ HVAC:
       updated: "2026-10-22"
       notes: >-
         The Ioniq 5 220100 signals mostly do not port: (B15/2)-40 gives no sensible temperature (B15
-        is HVAC_UNKNOWN_B15) and B34 (HVAC_UNKNOWN_B34) is not a temperature. Vehicle speed at bix
-        232 does port (B38, HVAC_VEHICLE_SPEED).
+        is the temperature door feedback, HVAC_TEMP_DOOR_V) and B34 (HVAC_UNKNOWN_B34) is not a
+        temperature. Vehicle speed at bix 232 does port (B38, HVAC_VEHICLE_SPEED).
       sources:
         - "OBDb Ioniq 5 — 220100 signals (did not port to the 2017)"
     - type: decode
       target: 2201A0 actuator doors
-      status: captured
+      status: done
       priority: P3
       vehicle_states: [READY]
       created: "2026-07-23"
-      updated: "2026-10-22"
+      updated: "2026-11-30"
+      result: >-
+        The door feedbacks are on 220100, not 2201A0: B15 temperature door, B17 driver mode door,
+        B20 passenger mode door, B22 intake door, B35 defrost door, each 5 V over 255 counts. The
+        narrated 2026-07-26 mode cycle matches the shop manual voltages at every step; driver-only
+        moves only B20 and recirculation only B22.
       notes: >-
         B07 is not a door: it is the low byte of HVAC_HEAT_DEMAND ([B06:B07]), which shifts with the
         vent mode (2026-11-07). B5, B9 and B11 move together at session-dependent offsets and follow
-        HVAC_HEAT_DEMAND. Recirculation and driver-only set no flag on 2201A0 or 220100. Open: which
-        byte is the mode-door feedback; hold each vent direction about 30 s at a fixed set point,
-        noting each.
+        HVAC_HEAT_DEMAND. Open: what B5, B9 and B11 are (door targets?), and a narrated capture of
+        the temperature door at both ends and of the front defrost button.
     - type: decode
       target: 220100 B14/B34/B35 signals
       status: captured
@@ -1084,9 +1249,14 @@ HVAC:
       vehicle_states: [READY]
       created: "2026-07-23"
       updated: "2026-10-22"
+      result: >-
+        B14 follows BCM_AMBIENT_LIGHT (Spearman 0.87, n=4620): photo sensor candidate
+        (HVAC_PHOTO_SENSOR). B35 is the defrost door feedback (HVAC_DEFOG_DOOR_V). B34 is still
+        open; humidity is the candidate.
       notes: >-
-        HVAC_UNKNOWN_B14, B34 and B35 vary but are undecoded; B34 does not follow the blower
-        (r=-0.07, 2026-07-26). Open: change heat and fan one at a time and see which moves.
+        B34 does not follow the blower (r=-0.07, 2026-07-26) and reads 0 with the climate off. Open:
+        breathe on the windscreen sensor with the climate on and see whether B34 rises; cover the
+        dash sensor and see whether HVAC_PHOTO_SENSOR falls.
     - type: decode
       target: 2201A1/A2/A3 sensor pages
       status: captured

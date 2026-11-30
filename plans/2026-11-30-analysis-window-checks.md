@@ -59,6 +59,7 @@ signal note.
 | W9 | `align` refuses one selector, and `signal` has no `--csv`. | `align BMS:2101:SOC_BMS --csv` answers `need at least two signals to align`. The run above added `BMS_MAIN_RELAY` as a second column only to get a table. | One signal over time cannot go to `awk` without a filler column or a JSON parser. |
 | W10 | `captures uds --sessions` takes no query. | `captures uds BMS 21F2 --sessions` answers `--summary/--sessions/… do not take a QUERY argument`. | "Which sessions hold this PID" has no direct answer. |
 | W11 | A signal name over the 31 bytes that WiCAN firmware v6 keeps passes `pids upsert-param` and `validate pids`. | `LAST_CYCLE_REMAINING_ENERGY_START` (33 bytes) passed both. Only `scripts/gen/gen_autopid.py` refused it (`interop/autopid/v6.py`), and only for the file that includes unverified signals. | The name is rejected at release time, or when someone verifies the signal. |
+| W12 | No command tabulates one signal against the bands or values of another. `decode --discriminate` ranks which signal separates the groups; it does not print the counts. | HVAC pass of 2026-11-30: `HVAC:220100` B14 by bands of `BCM_AMBIENT_LIGHT` (0 in 1646 of 1650 dark rows), and `HVAC:2201A1` B37 by "DC link above 100 V" and "power above 0.05 kW". Both needed `align --csv` and `awk`. | A state code or a saturating sensor is judged by its table, not by `r`. |
 
 ## Why the pass used a script
 
@@ -122,6 +123,12 @@ that needs code.
 13. **Warn in `validate pids` and at `pids upsert-param`/`rename-param`** when a signal name is
     over the v6 limit, for every signal that can ship (verified or not). Reuse the limit in
     `interop/autopid/v6.py`.
+
+### 6. Cross-tabulation (W12)
+
+14. **Add a count table of one signal against another.** `decode ECU PID --param A --crosstab
+    ECU:PID:B` prints the joined row count per pair of values. `--bands 60,120,200` (item 3)
+    cuts a continuous signal into bands first.
 
 ## Documentation
 

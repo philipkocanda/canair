@@ -92,15 +92,21 @@ you are building toward for your own car.
   and body controls (locks, trunk, lights, indicators).
 
 The HVAC UDS pages expose cabin, ambient and duct temperatures, setpoint and heat demand, blower
-feedback, and separate PTC and heat-pump/compressor signals. Recent analysis surfaced unverified
-PTC/air-path candidates (`2201A0` B21/B23 and `220100` B34) plus an HVAC thermal-node candidate
-(`2201A2` B43); none is a verified preconditioning-on signal. The VCU departure schedule is
+feedback, and separate PTC and heat-pump/compressor signals. `220100` also carries the feedback
+voltages of the door actuators (5 V over 255 counts). The driver and passenger mode doors and the
+intake door are verified against a narrated mode cycle and the shop manual's voltage table. The
+temperature door, the defrost door and a photo-sensor candidate (`220100` B14) are unverified.
+`220100` B34 is a humidity candidate, and `2201A0` B21/B23 and the thermal node at `2201A2` B43
+stay undecoded; none is a verified preconditioning-on signal. The VCU departure schedule is
 broadcast on P-CAN `0x57A`, not copied into an HVAC UDS PID.
 
-An additional unverified candidate, `220100` B42, tracks compressor-power presence during both A/C
-cooling and heat-pump heating, but stays off during a PTC-only interval. Companion-page status,
-temperature and power mirrors are retained as unverified, non-shipping entries to close byte gaps
-without duplicating live signals.
+`2201A1` carries unverified compressor candidates: commanded and measured speed, a state code (no
+HV, standby, running) and a temperature. `220100` B42 tracks compressor-power presence during both
+A/C cooling and heat-pump heating, but stays off during a PTC-only interval. `2201A3` carries the
+duct and refrigerant-line temperatures in 0.1 °C, and these stay live with the climate off, where
+most of `2201A0` to `2201A2` holds its last value. Companion-page status, temperature and power
+mirrors are retained as unverified, non-shipping entries to close byte gaps without duplicating
+live signals.
 
 The VCU's previous-cycle `21F2` record also includes unverified mean-power and integrated-energy
 candidates for two climate inputs. Their integral conversion follows the firmware's fixed-point
