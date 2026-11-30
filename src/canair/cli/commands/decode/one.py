@@ -22,9 +22,7 @@ from __future__ import annotations
 import json
 import sys
 
-from canair.analysis.align import join_nearest
 from canair.analysis.stats import compute_stats
-from canair.analysis.stats import correlation as _correlation
 from canair.captures.dates import entry_epoch
 from canair.captures.keepmode import CHANGES_BANNER, scope_is_keep_changes, scope_is_keep_unique
 from canair.captures.store import load_pid_captures
@@ -39,7 +37,7 @@ from canair.uds.layout import subfunction_bytes_for_pid
 from canair.variants.tags import require_one_revision
 
 from .analysis import print_correlations, print_discriminate, print_mirrors
-from .calc import _local_series, _paired, _series, axis_group_keys, load_cross_ref_series
+from .calc import _series, axis_group_keys, corr_json, corr_ref_unit, load_cross_ref_series
 from .dump import _dump_bytes
 from .format import scope_banner
 from .plot import build_plot_model, cmd_plot, plot_pid_options
@@ -182,7 +180,9 @@ def _decode_captures(captures: list[dict], parameters: dict) -> list[dict]:
     return all_results
 
 
-def _emit_aggregate_json(args, all_results: list[dict], param_names, corr_ref, cross_ref_series):
+def _emit_aggregate_json(
+    args, all_results: list[dict], param_names, parameters, corr_ref, cross_ref_series
+):
     """``--json`` with ``--stats``/``--corr``: per-signal statistics and/or correlations."""
     out: dict = {}
     if args.stats:
@@ -194,24 +194,9 @@ def _emit_aggregate_json(args, all_results: list[dict], param_names, corr_ref, c
             if _series(all_results, name)
         }
     if corr_ref:
-        out["reference"] = corr_ref
-        out["method"] = args.method
-        out["correlations"] = {}
-        if cross_ref_series is not None:
-            out["join_tol_s"] = args.join_tol
-            for name in param_names:
-                local = _local_series(all_results, name)
-                xs, ys, n = join_nearest(cross_ref_series, local, tol_s=args.join_tol)
-                out["correlations"][name] = {"r": _correlation(xs, ys, args.method), "n": n}
-        else:
-            for name in param_names:
-                if name == corr_ref:
-                    continue
-                xs, ys = _paired(all_results, corr_ref, name)
-                out["correlations"][name] = {
-                    "r": _correlation(xs, ys, args.method),
-                    "n": len(xs),
-                }
+        out.update(
+            corr_json(args, all_results, param_names, parameters, corr_ref, cross_ref_series)
+        )
     json.dump(out, sys.stdout, indent=2, default=str)
     print()
     return 0
@@ -423,7 +408,9 @@ def decode_one(
     if args.json:
         param_names = ordered_signal_names(parameters)
         if args.stats or corr_ref:
-            return _emit_aggregate_json(args, all_results, param_names, corr_ref, cross_ref_series)
+            return _emit_aggregate_json(
+                args, all_results, param_names, parameters, corr_ref, cross_ref_series
+            )
         return _emit_capture_json(all_results, ecu_key, pid_key, json_collect)
 
     # --- human views --------------------------------------------------------
@@ -480,9 +467,11 @@ def decode_one(
             corr_ref,
             cross_ref_series=cross_ref_series,
             cross_ref_label=cross_ref_label,
+            ref_unit=corr_ref_unit(args, parameters, corr_ref, cross_ref_series),
             tol_s=args.join_tol,
             transform=args.corr_transform,
             method=args.method,
+            outliers=args.outliers,
         )
         printed = True
     if not printed:

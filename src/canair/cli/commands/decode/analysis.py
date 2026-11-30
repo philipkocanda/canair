@@ -11,20 +11,20 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from canair.analysis.align import DEFAULT_JOIN_TOL_S, join_nearest, longest_payload_len
+from canair.analysis.align import DEFAULT_JOIN_TOL_S, longest_payload_len
 from canair.analysis.cross_signal import byte_state_buckets as _byte_state_buckets
 from canair.analysis.cross_signal import discriminability as _discriminability
+from canair.analysis.fill import largest_outliers
 from canair.analysis.mirrors import DEFAULT_MIRROR_MATCH
-from canair.analysis.stats import correlation as _correlation
-from canair.analysis.stats import cramers_v, linear_fit, mean
+from canair.analysis.stats import cramers_v
 from canair.cli.profile_context import active
-from canair.expression.inspect_bytes import apply_transform
 from canair.expression.notation import ByteNotation, relabel_signal
 from canair.render import ansi
+from canair.render.clock import format_epoch
 from canair.states.selectors import state_bucket_key
 from canair.states.vocabulary import load_states
 
-from .calc import _local_series, _paired, _paired_timed, _transform_series, find_mirrors
+from .calc import CorrRow, corr_rows, find_mirrors, fit_and_error
 from .format import _mark_for
 
 if TYPE_CHECKING:
@@ -201,25 +201,29 @@ def print_mirrors(
     print()
 
 
+def _fit_note(fit: tuple[float, float] | None, abs_error: tuple[float, float] | None) -> str:
+    """`` fit y=1.0156·x+0.30`` and, for two signals in one unit, `` |y-x| mean 0.8 max 4.2``."""
+    if fit is None:
+        return ""
+    note = f" fit y={fit[0]:.4f}·x{fit[1]:+.2f}"
+    if abs_error is not None:
+        note += f" |y-x| mean {abs_error[0]:.2g} max {abs_error[1]:.2g}"
+    return note
+
+
 def scale_check(
     xs: list[float], ys: list[float], ref_unit: str | None, unit: str | None, method: str
 ) -> str:
-    """`` fit y=1.0156·x+0.30`` and, for two signals in one unit, `` |y-x| mean 0.8 max 4.2``.
+    """The fit and error note of two value lists, as a ``--corr`` row prints it.
 
     ``r`` does not change with scale or offset, so it cannot tell ``/64`` from ``/60``. The fit
     and the absolute error can: against a reference in the same unit, a right expression has
     slope 1, intercept 0 and a small error.
     """
-    if method not in ("pearson", "spearman") or len(xs) < 3:
-        return ""
-    fit = linear_fit(xs, ys)
-    if fit is None:
-        return ""
-    note = f" fit y={fit[0]:.4f}·x{fit[1]:+.2f}"
-    if ref_unit and ref_unit == unit:
-        errors = [abs(y - x) for x, y in zip(xs, ys, strict=True)]
-        note += f" |y-x| mean {mean(errors):.2g} max {max(errors):.2g}"
-    return note
+    fit, abs_error = fit_and_error(
+        xs, ys, same_unit=bool(ref_unit) and ref_unit == unit, method=method
+    )
+    return _fit_note(fit, abs_error)
 
 
 def print_correlations(
@@ -231,9 +235,11 @@ def print_correlations(
     *,
     cross_ref_series: list[TimePoint] | None = None,
     cross_ref_label: str | None = None,
+    ref_unit: str | None = None,
     tol_s: float | None = None,
     transform: str | None = None,
     method: str = "pearson",
+    outliers: int | None = None,
 ) -> None:
     """Correlation of every parameter against ``ref`` across captures.
 
@@ -244,50 +250,32 @@ def print_correlations(
     every local param is time-aligned against it by nearest timestamp instead of
     the fast same-payload positional pairing. ``transform`` optionally reshapes
     the reference series first (e.g. ``delta`` to test level vs rate); ``method``
-    selects pearson (linear) or spearman (monotone/rank).
+    selects pearson (linear) or spearman (monotone/rank). ``ref_unit`` is the unit of a
+    cross-signal reference (a local reference's unit comes from ``parameters``): a signal in
+    that unit also gets the absolute error. ``outliers`` lists that many of the largest
+    disagreements per signal.
     """
 
     cross = cross_ref_series is not None
     ref_label = cross_ref_label if cross else ref
     tol = tol_s if tol_s is not None else DEFAULT_JOIN_TOL_S
+    if not cross:
+        ref_unit = (parameters.get(ref) or {}).get("unit")
 
-    if cross and transform and transform != "raw":
-        cross_ref_series = _transform_series(cross_ref_series, transform)
-
-    rows = []
-    for name in param_names:
-        if not cross and name == ref:
-            continue
-        if cross:
-            local = _local_series(all_results, name)
-            # cross implies cross_ref_series is not None (set together above)
-            assert cross_ref_series is not None
-            # join_nearest(ref, cand): keep ref as the external signal
-            xs, ys, n = join_nearest(cross_ref_series, local, tol_s=tol)
-            r = _correlation(xs, ys, method)
-            rows.append((name, r, n, scale_check(xs, ys, None, None, method)))
-        else:
-            if transform and transform != "raw":
-                # delta/cumsum are order-sensitive: pair in time order, not
-                # capture-list order, so the reference transform is meaningful.
-                xs, ys = _paired_timed(all_results, ref, name)
-                xs = apply_transform(xs, transform)
-            else:
-                xs, ys = _paired(all_results, ref, name)
-            r = _correlation(xs, ys, method)
-            same_unit = (parameters.get(ref) or {}).get("unit")
-            rows.append(
-                (
-                    name,
-                    r,
-                    len(xs),
-                    scale_check(
-                        xs, ys, same_unit, (parameters.get(name) or {}).get("unit"), method
-                    ),
-                )
-            )
+    rows = corr_rows(
+        all_results,
+        param_names,
+        parameters,
+        ref,
+        ref_unit=ref_unit,
+        cross_ref_series=cross_ref_series,
+        tol_s=tol,
+        transform=transform,
+        method=method,
+        with_outliers=bool(outliers),
+    )
     # Strongest absolute correlations first; undefined (None) last.
-    rows.sort(key=lambda t: (t[1] is None, -abs(t[1]) if t[1] is not None else 0))
+    rows.sort(key=lambda row: (row.r is None, -abs(row.r) if row.r is not None else 0))
 
     coeff = {
         "spearman": "Spearman ρ",
@@ -301,15 +289,43 @@ def print_correlations(
         header += f", nearest-join ≤{tol:g}s"
     header += f"){ansi.RESET}"
     print(header)
-    for name, r, n, check in rows:
+    for row in rows:
+        name, r, n = row.name, row.r, row.n
         mark = _mark_for(name, parameters, candidate_names)
         try_tag = f" {ansi.DIM}(try){ansi.RESET}" if name in candidate_names else ""
         if r is None:
             print(f"    {mark} {name}{try_tag}  {ansi.DIM}r=n/a  n={n}{ansi.RESET}")
             continue
         color = ansi.GREEN if abs(r) >= 0.7 else ansi.YELLOW if abs(r) >= 0.3 else ansi.DIM
+        check = _fit_note(row.fit, row.abs_error)
         print(
             f"    {mark} {name}{try_tag}  {color}r={r:+.3f}{ansi.RESET}  "
             f"{ansi.DIM}n={n}{check}{ansi.RESET}"
+        )
+    print()
+    if outliers:
+        for row in rows:
+            print_outliers(row, ref_label or ref, outliers)
+
+
+def print_outliers(row: CorrRow, ref_label: str, limit: int) -> None:
+    """The ``limit`` runs of pairs where ``row``'s signal disagrees most with the reference."""
+    runs = row.outliers()
+    if not runs:
+        return
+    basis = "|y-x|" if row.same_unit else "distance from the fit"
+    shown = largest_outliers(runs, limit)
+    print(
+        f"  {ansi.BOLD}Largest disagreements of {row.name}{ansi.RESET} "
+        f"{ansi.DIM}({basis}; {len(shown)} of {len(runs)} runs of equal reads; "
+        f"x = {ref_label}, y = {row.name}){ansi.RESET}"
+    )
+    for o in shown:
+        when = format_epoch(o.pair.ts, "%Y-%m-%d %H:%M:%S", "untimed")
+        reads = f"  ×{o.reads} reads" if o.reads > 1 else ""
+        offset = f"  Δt {o.pair.dt_s:.1f}s" if o.pair.dt_s else ""
+        print(
+            f"    {when}  x={o.pair.x:g}  y={o.pair.y:g}  "
+            f"{ansi.YELLOW}err {o.error:.3g}{ansi.RESET}{ansi.DIM}{reads}{offset}{ansi.RESET}"
         )
     print()

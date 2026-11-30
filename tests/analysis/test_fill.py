@@ -16,11 +16,14 @@ from canair.analysis.fill import (
     FILL_NONE,
     FORCED_HOLD_WARNING,
     FillPolicy,
+    JoinedPair,
     JoinTiming,
     forced_hold_warning,
     format_hold_duration,
     hold_until_vector,
     join_timing,
+    largest_outliers,
+    outlier_runs,
     parse_fill_mode,
     session_end_times,
     session_key,
@@ -297,3 +300,50 @@ class TestJoinTiming:
             "median_dt_s": 0.123,
             "max_dt_s": 9.877,
         }
+
+
+# ---------------------------------------------------------------------------
+# The runs of joined pairs that disagree
+# ---------------------------------------------------------------------------
+def _pairs(*xy: tuple[float, float]) -> list[JoinedPair]:
+    return [JoinedPair(float(i), x, y) for i, (x, y) in enumerate(xy)]
+
+
+class TestOutlierRuns:
+    def test_a_run_of_equal_reads_is_one_run(self):
+        runs = outlier_runs(_pairs((1, 1), (1, 1), (1, 1), (5, 2)))
+        assert [(r.pair.x, r.pair.y, r.reads) for r in runs] == [(1, 1, 3), (5, 2, 1)]
+
+    def test_equal_pairs_that_are_not_adjacent_stay_apart(self):
+        runs = outlier_runs(_pairs((1, 1), (2, 3), (1, 1)))
+        assert [r.reads for r in runs] == [1, 1, 1]
+
+    def test_the_input_order_does_not_matter(self):
+        later = JoinedPair(9.0, 1.0, 1.0)
+        earlier = JoinedPair(1.0, 1.0, 1.0)
+        runs = outlier_runs([later, earlier])
+        assert runs[0].pair.ts == 1.0 and runs[0].reads == 2
+
+    def test_an_untimed_pair_sorts_last(self):
+        runs = outlier_runs([JoinedPair(None, 1.0, 9.0), JoinedPair(5.0, 2.0, 2.0)])
+        assert [r.pair.ts for r in runs] == [5.0, None]
+
+    def test_the_error_is_the_difference_in_one_unit(self):
+        assert outlier_runs(_pairs((95.2, 40.5)))[0].error == pytest.approx(54.7)
+
+    def test_the_error_is_the_distance_from_the_fit_across_units(self):
+        runs = outlier_runs(_pairs((100.0, 1.0), (200.0, 2.5)), fit=(0.01, 0.0))
+        assert [round(r.error, 6) for r in runs] == [0.0, 0.5]
+
+
+class TestLargestOutliers:
+    def test_largest_first_and_limited(self):
+        runs = outlier_runs(_pairs((0, 1), (0, 5), (0, 3)))
+        assert [o.error for o in largest_outliers(runs, 2)] == [5, 3]
+
+    def test_a_tie_keeps_the_earlier_run(self):
+        runs = outlier_runs(_pairs((0, 2), (0, -2)))
+        assert [o.pair.ts for o in largest_outliers(runs, 2)] == [0.0, 1.0]
+
+    def test_a_zero_limit_lists_nothing(self):
+        assert largest_outliers(outlier_runs(_pairs((0, 1))), 0) == []

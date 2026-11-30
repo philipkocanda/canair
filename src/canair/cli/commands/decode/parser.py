@@ -21,12 +21,15 @@ from .entry import run
 NAME = "decode"
 ALIASES = ["dec"]
 
+# How many disagreements ``--outliers`` lists when it is given no count.
+DEFAULT_OUTLIERS = 5
+
 # The ``--help`` epilog: the worked examples, lifted verbatim from the package
 # docstring this was extracted from (where it was reached as
 # ``__doc__.split("Examples:")[1]``), so ``--help`` stays byte-identical. Held as
 # a literal rather than re-derived from a docstring, so editing the package prose
 # cannot silently reshape the help text.
-EXAMPLES = '\n  canair decode BMS 2101              # Value range of every param across captures\n  canair decode BMS 2101 --param SOC_BMS SOC_DISP  # Only specific params\n  canair decode IGPM 22BC03           # Decode IGPM DID BC03\n  canair decode BMS 2101 --verified   # Only verified parameters\n  canair decode BMS 2101 --unverified # Only unverified parameters (validation focus)\n  canair decode BMS 2101 --compact    # One line per capture (value evolution)\n  canair decode ESC 22C101 --state \'MT->KW\' --compact --changes-only  # One drive, stationary runs collapsed\n  canair decode MCU 2102 --stats --group-by state  # Per-drive-segment statistics\n  canair decode VCU 2101 --date 2026-07-22 --last 20  # Last 20 captures of one day\n  canair decode BMS 2101 --json       # JSON (per-capture decoded values)\n  canair decode MCU 2102 --stats      # Descriptive stats per param (mean/median/stdev/distinct)\n  canair decode MCU 2102 --corr MCU_MOTOR_RPM   # Correlate every param vs a known signal\n  canair decode MCU 2102 --plot                      # sweep interpretations, find the signal\n  canair decode MCU 2102 --plot --corr MCU_MOTOR_RPM # overlay a known signal + live r\n  canair decode MCU 2102 --try "TORQUE:Nm=[S12:S13]/100"   # Test a candidate expression\n  canair decode MCU 2102 --try "T=[S17:S18]" --corr MCU_MOTOR_RPM  # Validate a candidate by correlation\n  canair decode MCU 21F2 --try "X=B9" --try "Y=[S10:S11]"  # Multiple candidates, undefined PID OK\n  canair decode BMS 2101 --dump-bytes         # timestamp x byte-offset matrix (CSV, PCI skipped)\n  canair decode BMS 2101 --dump-bytes --json  # same matrix as JSON (ad-hoc analysis escape hatch)\n'
+EXAMPLES = '\n  canair decode BMS 2101              # Value range of every param across captures\n  canair decode BMS 2101 --param SOC_BMS SOC_DISP  # Only specific params\n  canair decode IGPM 22BC03           # Decode IGPM DID BC03\n  canair decode BMS 2101 --verified   # Only verified parameters\n  canair decode BMS 2101 --unverified # Only unverified parameters (validation focus)\n  canair decode BMS 2101 --compact    # One line per capture (value evolution)\n  canair decode ESC 22C101 --state \'MT->KW\' --compact --changes-only  # One drive, stationary runs collapsed\n  canair decode MCU 2102 --stats --group-by state  # Per-drive-segment statistics\n  canair decode VCU 2101 --date 2026-07-22 --last 20  # Last 20 captures of one day\n  canair decode BMS 2101 --json       # JSON (per-capture decoded values)\n  canair decode MCU 2102 --stats      # Descriptive stats per param (mean/median/stdev/distinct)\n  canair decode MCU 2102 --corr MCU_MOTOR_RPM   # Correlate every param vs a known signal\n  canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --outliers 4  # Which pairs disagree most\n  canair decode MCU 2102 --plot                      # sweep interpretations, find the signal\n  canair decode MCU 2102 --plot --corr MCU_MOTOR_RPM # overlay a known signal + live r\n  canair decode MCU 2102 --try "TORQUE:Nm=[S12:S13]/100"   # Test a candidate expression\n  canair decode MCU 2102 --try "T=[S17:S18]" --corr MCU_MOTOR_RPM  # Validate a candidate by correlation\n  canair decode MCU 21F2 --try "X=B9" --try "Y=[S10:S11]"  # Multiple candidates, undefined PID OK\n  canair decode BMS 2101 --dump-bytes         # timestamp x byte-offset matrix (CSV, PCI skipped)\n  canair decode BMS 2101 --dump-bytes --json  # same matrix as JSON (ad-hoc analysis escape hatch)\n'
 
 
 def add_parser(subparsers) -> argparse.ArgumentParser:
@@ -134,6 +137,19 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "PARAM may be a local param name, or a cross-signal reference "
         "ECU:PID:PARAM or ECU:PID:EXPR (e.g. ESC:22C101:REAL_SPEED_KMH) which is "
         "time-aligned by nearest timestamp.",
+    )
+    parser.add_argument(
+        "--outliers",
+        type=int,
+        nargs="?",
+        const=DEFAULT_OUTLIERS,
+        metavar="N",
+        help="With --corr: for each signal, list the N pairs (default "
+        f"{DEFAULT_OUTLIERS}) where it disagrees most with the reference, with the time of the "
+        "read and both values. Each read of this PID is paired with the reference as it stood "
+        "then, a carried-forward value included (Δt is the age of that value). The error is "
+        "|y-x| for two signals in one unit, else the distance from the fitted line. Reads that "
+        "repeat one pair count as one",
     )
     add_join_args(parser)
     add_mirror_args(parser)

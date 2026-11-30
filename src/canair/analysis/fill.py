@@ -29,6 +29,7 @@ beyond the capture row helpers, so any layer may depend on it.
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -306,6 +307,58 @@ def join_timing(
     mid = len(gaps) // 2
     median = gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2
     return JoinTiming(len(gaps), sum(1 for g in gaps if g > tol_s), median, gaps[-1])
+
+
+@dataclass(frozen=True)
+class JoinedPair:
+    """One joined row: the reference value ``x`` and the signal's value ``y``.
+
+    ``ts`` is the row's instant in epoch seconds (None for an untimed capture). ``dt_s`` is the
+    distance in time between the two samples, 0 when both come from one payload.
+    """
+
+    ts: float | None
+    x: float
+    y: float
+    dt_s: float = 0.0
+
+
+@dataclass(frozen=True)
+class Outlier:
+    """A run of reads that hold one pair, ranked by how far ``y`` is from where ``x`` puts it.
+
+    A frozen record is read many times, so one pair repeats in a run of reads. The run counts
+    as one disagreement, with the number of reads it spans.
+    """
+
+    pair: JoinedPair
+    error: float
+    reads: int
+
+
+def outlier_runs(
+    pairs: Sequence[JoinedPair], *, fit: tuple[float, float] | None = None
+) -> list[Outlier]:
+    """The runs of equal pairs, in time order, each with its error.
+
+    The error is ``|y-x|``, or with ``fit=(slope, intercept)`` the distance of ``y`` from
+    ``slope*x + intercept``. A run is consecutive pairs, in time order, with equal ``x`` and ``y``.
+    """
+    ordered = sorted(pairs, key=lambda p: math.inf if p.ts is None else p.ts)
+    runs: list[Outlier] = []
+    for pair in ordered:
+        if runs and (runs[-1].pair.x, runs[-1].pair.y) == (pair.x, pair.y):
+            last = runs[-1]
+            runs[-1] = Outlier(last.pair, last.error, last.reads + 1)
+            continue
+        expected = pair.x if fit is None else fit[0] * pair.x + fit[1]
+        runs.append(Outlier(pair, abs(pair.y - expected), 1))
+    return runs
+
+
+def largest_outliers(runs: Sequence[Outlier], limit: int) -> list[Outlier]:
+    """The ``limit`` runs with the largest error, largest first (the earlier run on a tie)."""
+    return sorted(runs, key=lambda o: -o.error)[: max(limit, 0)]
 
 
 def format_hold_duration(seconds: float) -> str:

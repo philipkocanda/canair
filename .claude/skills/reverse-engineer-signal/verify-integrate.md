@@ -40,9 +40,8 @@ canair decode BMS:2101 --stats --since "2026-08-08 10:02:00" --until "2026-08-08
 # 4. The value at the start and at the end: the same scope with --first 1, then --last 1
 canair decode BMS:2101 --first 1 --since … --until … --param SOC_BMS OPERATING_TIME
 
-# 5. Agreement with the same quantity on another ECU, then the pairs that disagree
-canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param LAST_CYCLE_SOC_END
-canair align BMS:21F2:LAST_CYCLE_SOC_END VCU:21F2:VCU_21F2_SOC --csv
+# 5. Agreement with the same quantity on another ECU: r, the fit, |y-x|, then the worst pairs
+canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param LAST_CYCLE_SOC_END --outliers 4
 
 # 6. Time spent in a band: no command does it; export and sum the gaps between rows
 canair align BMS:2101:SOC_BMS BMS:2101:BMS_MAIN_RELAY --since … --until … --csv | awk …
@@ -50,9 +49,9 @@ canair align BMS:2101:SOC_BMS BMS:2101:BMS_MAIN_RELAY --since … --until … --
 
 Limits to keep in mind (`plans/2026-11-30-analysis-window-checks.md`):
 
-- `r` near 1 does not prove agreement. Against a reference on another PID, `--corr` prints no
-  `|y-x|` figure, so read the pairs from the `align --csv` table before you write a count into a
-  note.
+- `r` near 1 does not prove agreement. Read the `|y-x|` figure and `--outliers` before you write
+  a count into a note. `--outliers` pairs each read of the PID with the reference as it stood
+  then, so a reference that has not caught up shows as a pair with a large `Δt`.
 - A frozen record is read many times: `n` counts reads, not records. Count the records from
   step 1.
 - `--stats` means are sample means, not time-weighted, and a `keep:changes` row count measures

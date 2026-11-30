@@ -1,10 +1,11 @@
 # Analysis commands: checking a record signal against a time window
 
-Status: **proposed** (2026-11-30). Written from the validation of BMS `21F2` in
-`profiles/hyundai-ioniq-ae-ev/` (commits `0541d8f7` and `97b27224`). `21F2` is a record of the
-previous drive or charge cycle. To validate it, each record is compared with live `BMS:2101`
-samples from inside that cycle: the extremes, the first and last value, the counter rises, the
-time spent in each state-of-charge (SOC) band and the integrated energy.
+Status: **proposed** (2026-11-30). Items 8 and 9 are built, see "Built". Written from the
+validation of BMS `21F2` in `profiles/hyundai-ioniq-ae-ev/` (commits `0541d8f7` and `97b27224`).
+`21F2` is a record of the previous drive or charge cycle. To validate it, each record is
+compared with live `BMS:2101` samples from inside that cycle: the extremes, the first and last
+value, the counter rises, the time spent in each state-of-charge (SOC) band and the integrated
+energy.
 
 **Result.** The pass did this work in a Python script over `decode --json` output, against the
 repository rule to prefer the built-in commands. A second run with the built-in commands
@@ -65,9 +66,39 @@ Changes to findings:
   measurements above say 64 and 41. The verification figures at the end may differ by that
   growth.
 
-Items not started: all 14. Conflict risk with the open stage 3 of the clock plan: item 10 only
-(`cli/args/scope.py`, the `investigate` episode code). Build it after stage 3, or on top of
-the instants.
+Items 8 and 9 are built. The other 12 are not started. Conflict risk with the open stage 3 of
+the clock plan: item 10 only (`cli/args/scope.py`, the `investigate` episode code). Build it
+after stage 3, or on top of the instants.
+
+## Built
+
+### Items 8 and 9: the error and the outliers of `decode --corr`
+
+- **Item 8.** `print_correlations` takes the unit of a cross-signal reference (`ref_unit`, from
+  `ref_unit_for`), so a signal in the same unit gets `|y-x| mean … max …`. `--corr --json`
+  carries `fit` (`slope`, `intercept`) and `abs_error` (`mean`, `max`) beside `r` and `n`. The
+  text view and `--json` read the same rows (`corr_rows` in `cli/commands/decode/calc.py`), so
+  they cannot differ. `--json` now also applies `--corr-transform`, which it ignored before.
+- **Item 9.** `--outliers [N]` (default 5) lists, for each signal, the N runs of pairs with the
+  largest error: `|y-x|` in one unit, else the distance from the fitted line. A run is consecutive
+  reads of one pair, so a frozen record counts once, with `×k reads`. A row has the time of the
+  read in the display zone, both values, the error and `Δt`. `--json` has `outliers` per signal
+  (`basis`, `runs`, `worst`) with `timestamp` in UTC.
+- **The join of `--outliers` runs the other way.** `r` and `n` come from the reference's rows. A
+  stale reference never forms a row there: VCU `21F2` shows 95.2 until it catches up, and its next
+  row (40.5, 26 s after the BMS wrote it) pairs with the BMS record. `--outliers` therefore pairs
+  each read of the PID with the reference as it stood then, a carried-forward value included, as
+  `align` does with the first selector. `Δt` is the age of that value (1957 s in the case that
+  motivated W6). The pairs behind `r` are unchanged, so no existing output moves.
+- **Where the code is.** The pure pieces (`JoinedPair`, `Outlier`, `outlier_runs`,
+  `largest_outliers`) sit in `analysis/fill.py`, beside `JoinTiming`, which is the other
+  per-row diagnostic of a join. The joins and the rows are in `decode/calc.py`. A new module
+  would have raised the parser-build module count (`parser_build_modules`).
+- **Checked on the corpus of 2026-11-30.** `decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param
+  LAST_CYCLE_SOC_END --outliers 4` prints `|y-x| mean 0.062 max 0.5`, 19 runs of equal reads, and
+  lists 2026-08-08 11:41:08 (95.2 against 40.5, error 54.7, Δt 1957 s), then 2026-11-28, 11-27 and
+  11-26. The `|y-x|` figure of the row is from the reference's rows, so it does not include the
+  54.7. That is the case for reading `--outliers` as well.
 
 ## What worked
 
@@ -139,10 +170,11 @@ that needs code.
 
 8. **Pass the units on the cross-reference path** of `print_correlations`, so `|y-x| mean … max
    …` prints when both signals share a unit. Add the fit and the error to `--corr --json`.
-9. **Add `--outliers [N]` to `decode --corr`.** List the N pairs with the largest `|y-x|` (or
-   the largest residual from the fit when the units differ). Each line has the `timestamp` of the
-   pair (through `render/clock.py` in the table, as `--json` key `timestamp`), both values and
-   the time offset of the join, as `3f1fced8` does for `correlate --against`.
+   *Built.*
+9. **Add `--outliers [N]` to `decode --corr`.** *Built.* List the N pairs with the largest
+   `|y-x|` (or the largest residual from the fit when the units differ). Each line has the
+   `timestamp` of the pair (through `render/clock.py` in the table, as `--json` key `timestamp`),
+   both values and the time offset of the join, as `3f1fced8` does for `correlate --against`.
 
 ### 4. Scope and export (W8, W9, W10)
 
@@ -189,7 +221,7 @@ Items 1 to 5 and 8 to 10 need a row in `docs/concepts/analysis-commands.md`, and
 
 | Order | Items | Why |
 |---|---|---|
-| 1 | 8, 9 | A two-line fix and one flag. The gap already produced a wrong note. |
+| 1 | 8, 9 | Built (2026-11-30). A two-line fix and one flag. The gap already produced a wrong note. |
 | 2 | 1, 5, 6 | Small, and they remove two of three runs per cycle and a misleading `n` |
 | 3 | 2, 3, 4 | They make histogram and integral signals checkable with no export |
 | 4 | 10 | The largest change, and the largest time saving per cycle. Its per-episode list is the small first step. It waits for stage 3 of the capture-clock plan |
@@ -218,7 +250,7 @@ grown since.
   "2026-08-10 14:15:47" --param BATTERY_POWER` prints about −1.4 kWh.
 - Item 5: `canair decode BMS:21F2 --stats --changes-only --param LAST_CYCLE_DURATION` reports 22
   records of 66 reads, the row count of `--compact --changes-only`.
-- Items 8 and 9: `canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param
+- Items 8 and 9 (done 2026-11-30): `canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --param
   LAST_CYCLE_SOC_END --outliers 4` prints a `|y-x|` figure and lists 2026-08-08 11:41:08 (40.5
   against 95.2) and the three pairs of 2026-11-26 to 2026-11-28.
 - Item 13: `canair validate pids` warns about a signal name of 32 bytes or more. Test it on a

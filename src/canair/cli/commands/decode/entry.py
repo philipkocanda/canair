@@ -29,6 +29,7 @@ _MODIFIER_REQUIRES: tuple[tuple[str, str], ...] = (
     ("changes_only", "compact"),
     ("group_by", "stats"),
     ("corr_transform", "corr"),
+    ("outliers", "corr"),
 )
 
 

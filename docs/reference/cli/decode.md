@@ -9,10 +9,10 @@ usage: canair decode [-h] [--param NAME [NAME ...]] [--verified]
                      [--unverified] [--json] [--compact] [--changes-only]
                      [--stats] [--group-by FIELD] [--discriminate AXIS]
                      [--find-mirrors] [--bits] [--bytes] [--first N]
-                     [--last N] [--corr PARAM] [--join-tol SECONDS]
-                     [--fill {auto,hold,none}] [--max-hold SECONDS]
-                     [--mirror-match FRACTION] [--allow-offset]
-                     [--corr-transform MODE]
+                     [--last N] [--corr PARAM] [--outliers [N]]
+                     [--join-tol SECONDS] [--fill {auto,hold,none}]
+                     [--max-hold SECONDS] [--mirror-match FRACTION]
+                     [--allow-offset] [--corr-transform MODE]
                      [--method {pearson,spearman,cramers_v,mutual_info}]
                      [--plot] [--try NAME[:unit]=EXPR] [--dump-bytes]
                      [--include-pci] [--signed] [--notation NAME]
@@ -76,6 +76,14 @@ options:
                         cross-signal reference ECU:PID:PARAM or ECU:PID:EXPR
                         (e.g. ESC:22C101:REAL_SPEED_KMH) which is time-aligned
                         by nearest timestamp.
+  --outliers [N]        With --corr: for each signal, list the N pairs
+                        (default 5) where it disagrees most with the
+                        reference, with the time of the read and both values.
+                        Each read of this PID is paired with the reference as
+                        it stood then, a carried-forward value included (Δt is
+                        the age of that value). The error is |y-x| for two
+                        signals in one unit, else the distance from the fitted
+                        line. Reads that repeat one pair count as one
   --corr-transform MODE
                         Transform the --corr reference before pairing
                         (raw/delta/abs/cumsum/normalize/smooth) — e.g. --corr-
@@ -174,6 +182,7 @@ scoping:
   canair decode BMS 2101 --json       # JSON (per-capture decoded values)
   canair decode MCU 2102 --stats      # Descriptive stats per param (mean/median/stdev/distinct)
   canair decode MCU 2102 --corr MCU_MOTOR_RPM   # Correlate every param vs a known signal
+  canair decode BMS:21F2 --corr VCU:21F2:VCU_21F2_SOC --outliers 4  # Which pairs disagree most
   canair decode MCU 2102 --plot                      # sweep interpretations, find the signal
   canair decode MCU 2102 --plot --corr MCU_MOTOR_RPM # overlay a known signal + live r
   canair decode MCU 2102 --try "TORQUE:Nm=[S12:S13]/100"   # Test a candidate expression

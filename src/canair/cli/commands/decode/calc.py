@@ -13,7 +13,8 @@ presentation.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 
 from canair.analysis.align import (
     SignalRef,
@@ -23,20 +24,27 @@ from canair.analysis.align import (
     load_signal_captures,
     prepare_series,
 )
+from canair.analysis.cross_signal import ref_unit_for
+from canair.analysis.fill import (
+    FillPolicy,
+    JoinedPair,
+    Outlier,
+    largest_outliers,
+    outlier_runs,
+)
 from canair.analysis.mirrors import (
     DEFAULT_MIRROR_MATCH,
     byte_owns_bit,
     find_column_mirrors,
     frame_columns,
 )
+from canair.analysis.stats import correlation, linear_fit, mean
 from canair.captures.dates import entry_epoch
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.expression.inspect_bytes import apply_transform
+from canair.render.clock import iso_utc
 from canair.uds.byteindex import payload_to_wican_bytes
-
-if TYPE_CHECKING:
-    from canair.analysis.fill import FillPolicy
 
 
 def _series(all_results: list[dict], name: str) -> list[float]:
@@ -225,3 +233,220 @@ def _transform_series(series: list[TimePoint], mode: str) -> list[TimePoint]:
     """Apply a POST_TRANSFORMS mode to a TimePoint series (preserving times)."""
     vals = apply_transform([tp.value for tp in series], mode)
     return [TimePoint(tp.ts, v) for tp, v in zip(series, vals, strict=True)]
+
+
+# ---------------------------------------------------------------------------
+# ``--corr``: each signal's joined pairs, with the fit and the error
+# ---------------------------------------------------------------------------
+def join_pairs(
+    ref: Sequence[TimePoint], cand: Sequence[TimePoint], tol_s: float
+) -> list[JoinedPair]:
+    """The rows of the nearest-timestamp join of ``cand`` onto ``ref``, in time order.
+
+    The same join as :func:`canair.analysis.align.join_nearest`, keeping the instants.
+    """
+    if not ref or not cand:
+        return []
+    ref_s, cand_s = prepare_series(list(ref)), prepare_series(list(cand))
+    ref_idx, cand_idx = join_indices(ref_s.ts, cand_s.ts, tol_s, cand_s.hold_ts)
+    return [
+        JoinedPair(ref_s.ts[k], ref_s.values[k], cand_s.values[j], abs(ref_s.ts[k] - cand_s.ts[j]))
+        for k, j in zip(ref_idx, cand_idx, strict=True)
+    ]
+
+
+def join_held_pairs(
+    signal: Sequence[TimePoint], reference: Sequence[TimePoint], tol_s: float
+) -> list[JoinedPair]:
+    """Each row of ``signal`` paired with the reference as it stood then, in time order.
+
+    :func:`join_pairs` takes its rows from the reference. Here the signal's own rows drive the
+    join, so a reference that has not caught up (a held value, an older record) shows as a pair
+    that disagrees. ``x`` is still the reference value and ``y`` the signal's, and ``ts`` the
+    signal's instant.
+    """
+    return [JoinedPair(p.ts, p.y, p.x, p.dt_s) for p in join_pairs(signal, reference, tol_s)]
+
+
+# Coefficients with a linear reading: a fit and an error mean something for these only.
+_LINEAR_METHODS = ("pearson", "spearman")
+
+
+@dataclass(frozen=True)
+class CorrRow:
+    """One signal against the reference: its joined pairs and what they say."""
+
+    name: str
+    pairs: list[JoinedPair] = field(repr=False)
+    r: float | None
+    fit: tuple[float, float] | None
+    abs_error: tuple[float, float] | None
+    same_unit: bool
+    outlier_pairs: list[JoinedPair] | None = field(default=None, repr=False)
+
+    @property
+    def n(self) -> int:
+        return len(self.pairs)
+
+    def outliers(self) -> list[Outlier]:
+        """The runs of equal pairs: error ``|y-x|`` in one unit, else the distance from the fit.
+
+        Against another PID the pairs are the signal's own reads, each with the reference as it
+        stood then, where ``pairs`` has the reference's rows (the join that ``r`` is on).
+        """
+        pairs = self.pairs if self.outlier_pairs is None else self.outlier_pairs
+        return outlier_runs(pairs, fit=None if self.same_unit else self.fit)
+
+
+def fit_and_error(
+    xs: Sequence[float], ys: Sequence[float], *, same_unit: bool, method: str
+) -> tuple[tuple[float, float] | None, tuple[float, float] | None]:
+    """``((slope, intercept), (mean |y-x|, max |y-x|))``; either is None when it has no meaning.
+
+    ``r`` does not change with scale or offset, so it cannot tell ``/64`` from ``/60``. Against a
+    reference in the same unit a right expression has slope 1, intercept 0 and a small error.
+    """
+    if method not in _LINEAR_METHODS or len(xs) < 3:
+        return None, None
+    fit = linear_fit(list(xs), list(ys))
+    if fit is None:
+        return None, None
+    if not same_unit:
+        return (fit[0], fit[1]), None
+    errors = [abs(y - x) for x, y in zip(xs, ys, strict=True)]
+    return (fit[0], fit[1]), (mean(errors), max(errors))
+
+
+def _local_pairs(
+    all_results: list[dict], ref: str, name: str, transform: str | None
+) -> list[JoinedPair]:
+    """The captures that decode both signals, as pairs.
+
+    A reference transform such as ``delta`` depends on the order, so it pairs in time order and
+    leaves an undated capture last. Without one, the pairs keep the capture order.
+    """
+    rows: list[tuple[float | None, float, float]] = []
+    for r in all_results:
+        decoded = r["decoded"]
+        rv = decoded.get(ref, {}).get("value")
+        pv = decoded.get(name, {}).get("value")
+        if rv is not None and pv is not None:
+            rows.append((entry_epoch(r.get("capture") or {}), rv, pv))
+    if transform:
+        rows.sort(key=lambda t: math.inf if t[0] is None else t[0])
+        xs = apply_transform([t[1] for t in rows], transform)
+        rows = [(t[0], x, t[2]) for t, x in zip(rows, xs, strict=True)]
+    return [JoinedPair(at, x, y) for at, x, y in rows]
+
+
+def corr_rows(
+    all_results: list[dict],
+    param_names: list[str],
+    parameters: dict,
+    ref: str,
+    *,
+    ref_unit: str | None,
+    cross_ref_series: list[TimePoint] | None = None,
+    tol_s: float,
+    transform: str | None = None,
+    method: str = "pearson",
+    with_outliers: bool = False,
+) -> list[CorrRow]:
+    """Every signal against ``ref``, in ``param_names`` order.
+
+    A ``cross_ref_series`` (from another ECU/PID) is joined by nearest timestamp within
+    ``tol_s``. Without one, ``ref`` names a signal of this PID and the pairs share a payload.
+    ``ref_unit`` is the unit of the reference: the error is computed for a signal that has it too.
+    ``with_outliers`` joins a cross-signal reference a second time, for :meth:`CorrRow.outliers`.
+    """
+    cross = cross_ref_series is not None
+    transform = None if transform == "raw" else transform
+    if cross and transform:
+        cross_ref_series = _transform_series(cross_ref_series, transform)
+    rows = []
+    for name in param_names:
+        if cross:
+            assert cross_ref_series is not None
+            local = _local_series(all_results, name)
+            pairs = join_pairs(cross_ref_series, local, tol_s)
+            held = join_held_pairs(local, cross_ref_series, tol_s) if with_outliers else None
+        elif name == ref:
+            continue
+        else:
+            pairs = _local_pairs(all_results, ref, name, transform)
+            held = None
+        xs, ys = [p.x for p in pairs], [p.y for p in pairs]
+        unit = (parameters.get(name) or {}).get("unit")
+        same_unit = bool(ref_unit) and ref_unit == unit
+        fit, abs_error = fit_and_error(xs, ys, same_unit=same_unit, method=method)
+        rows.append(
+            CorrRow(name, pairs, correlation(xs, ys, method), fit, abs_error, same_unit, held)
+        )
+    return rows
+
+
+def corr_ref_unit(
+    args, parameters: dict, corr_ref: str | None, cross_ref_series: list[TimePoint] | None
+) -> str | None:
+    """The declared unit of the ``--corr`` reference, or None when it has none.
+
+    A cross-signal reference (``ECU:PID:SIGNAL``) takes it from its own PID's definitions.
+    """
+    if cross_ref_series is None:
+        return (parameters.get(corr_ref) or {}).get("unit")
+    return ref_unit_for(args.corr, profile=active())
+
+
+def outlier_json(row: CorrRow, limit: int) -> dict:
+    """``--json`` for ``--outliers``: the basis, the number of runs and the worst ones."""
+    runs = row.outliers()
+    return {
+        "basis": "abs_diff" if row.same_unit else "fit_residual",
+        "runs": len(runs),
+        "worst": [
+            {
+                "timestamp": iso_utc(o.pair.ts),
+                "reference_value": o.pair.x,
+                "value": o.pair.y,
+                "error": o.error,
+                "reads": o.reads,
+                "dt_s": round(o.pair.dt_s, 3),
+            }
+            for o in largest_outliers(runs, limit)
+        ],
+    }
+
+
+def corr_json(
+    args, all_results: list[dict], param_names, parameters: dict, corr_ref: str, cross_ref_series
+) -> dict:
+    """``--json`` for ``--corr``: the reference, and per signal ``r``, ``n``, the fit and the error.
+
+    A signal also has its worst disagreements under ``--outliers``.
+    """
+    rows = corr_rows(
+        all_results,
+        param_names,
+        parameters,
+        corr_ref,
+        ref_unit=corr_ref_unit(args, parameters, corr_ref, cross_ref_series),
+        cross_ref_series=cross_ref_series,
+        tol_s=args.join_tol,
+        transform=args.corr_transform,
+        method=args.method,
+        with_outliers=bool(args.outliers),
+    )
+    out: dict = {"reference": corr_ref, "method": args.method}
+    if cross_ref_series is not None:
+        out["join_tol_s"] = args.join_tol
+    out["correlations"] = {}
+    for row in rows:
+        entry: dict = {"r": row.r, "n": row.n}
+        if row.fit is not None:
+            entry["fit"] = {"slope": row.fit[0], "intercept": row.fit[1]}
+        if row.abs_error is not None:
+            entry["abs_error"] = {"mean": row.abs_error[0], "max": row.abs_error[1]}
+        if args.outliers:
+            entry["outliers"] = outlier_json(row, args.outliers)
+        out["correlations"][row.name] = entry
+    return out

@@ -46,7 +46,12 @@ flowchart LR
 `decode --corr` prints `r` and the fit `y=1.0667·x+0.00`. `r` does not change with scale or offset,
 so `/64` and `/60` read the same `r`. Only the slope and intercept tell them apart: a right
 expression against a reference in the same unit has slope 1 and intercept 0. When both signals
-declare the same unit, the row also shows the mean and largest `|y-x|`.
+declare the same unit, the row also shows the mean and largest `|y-x|`. This holds for a
+reference on another ECU or PID too. `--json` carries the fit and the error.
+`decode --corr … --outliers N` lists the N pairs with the largest error, each with the time of the
+read and both values. It pairs every read of the PID with the reference as it stood then, so a
+reference that has not caught up (the other ECU still shows the old record) appears as a pair with a
+large `Δt`. Reads that repeat one pair count as one.
 
 **`search`** answers a different question: *where is this text?* It needs no target at all. It
 scans every payload for a part number, version string, vehicle identification number (VIN) or byte
