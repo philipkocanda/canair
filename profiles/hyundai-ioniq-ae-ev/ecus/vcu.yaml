@@ -1528,12 +1528,19 @@ VCU:
       status: captured
       priority: P3
       created: "2026-10-20"
-      updated: "2026-10-21"
+      updated: "2026-11-30"
+      result: >-
+        Event count remains unidentified; the counter sweep’s B73:B75 window combines adjacent
+        fields and is not a new 24-bit counter.
       notes: >-
-        Find what VCU_21F2_EVENT_COUNT counts. Candidates: AC charge sessions, scheduled
-        preconditioning, scheduled-charge starts. The 2026-10-21 12 V top-up and two parked days
-        before it left it unchanged. Test: read it before and after one AC charge, one DC charge and
-        one scheduled preconditioning. B73:B74 next to it is a constant 91.
+        Find what VCU_21F2_EVENT_COUNT counts: candidates include AC charge sessions, scheduled
+        preconditioning, and scheduled-charge starts. The 2026-10-21 12 V top-up and the two parked
+        days before it left the count unchanged. investigate VCU 21F2 --counters flags [B73:B75] at
+        5,963,792->5,963,901 (+109), but this is not a 24-bit counter: B73:B74 is the profile
+        constant 91 (B73=0x5B, B74=0), and B75 is the low byte of VCU_21F2_EVENT_COUNT. The
+        composite 0x5B0010->0x5B007D is monotonic only because B75 advanced 0x10->0x7D without
+        wrapping. The event count itself is B75:B76 (784-893). Keep the meaning open; test
+        before/after one AC charge, one DC charge, and one scheduled preconditioning.
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending
