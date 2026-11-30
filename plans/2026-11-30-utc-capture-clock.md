@@ -158,9 +158,14 @@ to both days. `canair import uds --time` and `--date` follow the same rule and p
 
 ### 7. Machine-readable output
 
-`--json` and CSV output carry UTC and say so. `align --csv` and `decode --dump-bytes` emit
-ISO 8601 with a `Z`, which a meter or GPS log can be joined to directly. This changes the output
-of several commands and belongs in the release notes. The key names are a decision (see the end).
+`--json` and CSV output carry UTC and say so. Each row has one ISO 8601 timestamp with a `Z`, in
+place of the separate `date` and `time` keys. `align --csv` and `decode --dump-bytes` emit the
+same form, which a meter or GPS log can be joined to directly. A consumer that still reads the
+old keys gets an error, not UTC read as local time. This changes the output of several commands
+and belongs in the release notes.
+
+- Before stage 2 changes any output, list the commands whose `--json` or CSV carries `date` or
+  `time` keys. Use one key name for all of them, and record the name and the list here.
 
 ### 8. External references and frame logs
 
@@ -257,9 +262,9 @@ Rules for running it:
 
 - A new canair reads legacy and new sessions.
 - An old canair fails `validate` on a new session (section 1). Outside `validate` it would find
-  no `time` on the rows and treat them as untimed. This was not tried. Decide whether that makes
-  the commit a breaking change (`feat!`). `RELEASING.md` counts an incompatible capture-schema
-  change as a major version.
+  no `time` on the rows and treat them as untimed. This was not tried. **Decided (2026-11-30):**
+  stage 2 is a breaking change. Its commit is `feat!`, and `RELEASING.md` counts an incompatible
+  capture-schema change as a major version.
 - `canair contribute` needs no new scrubbing: a new session holds no zone.
 
 ## Stages
@@ -344,12 +349,18 @@ Rules that keep the two plans from disturbing each other:
 
 ## Decisions to confirm before building
 
-1. **Field names.** `t_ms`, `at_ms` and `until_ms` say what they hold. A one-letter row key (`t`)
-   saves about 3 more bytes per row, or about 2% of the store.
-2. **Breaking-change marker** for stage 2 (Compatibility).
-3. **`--json` keys** (section 7): one ISO timestamp per row, or `date` and `time` keys with UTC
-   values plus a `clock` key that says so.
+1. ~~**Field names.**~~ Decided 2026-11-30: `t_ms`, `at_ms` and `until_ms`. The unit is in the
+   name, and the folding already uses `repeat_ms`. A one-letter row key would save about 2% of
+   the store.
+2. ~~**Breaking-change marker** for stage 2.~~ Decided 2026-11-30: `feat!`, a major version
+   (Compatibility).
+3. ~~**`--json` keys** (section 7).~~ Decided 2026-11-30: one ISO 8601 timestamp with a `Z` per
+   row, in place of `date` and `time`. The alternative, UTC values under the old keys, would
+   fail silently in a consumer.
+
 4. **Legacy reading** (section 10): keep it, or make an unmigrated profile fail fast after the
    bundled profiles are converted, as `ensure_migrated` does for YAML. Failing fast removes the
    second code path.
 5. **The other stores** (Non-goals): follow-up, or stage 4 of this plan.
+
+Decisions 4 and 5 do not block stages 1 and 2. Decide 4 after stage 3 and 5 when stage 4 starts.
