@@ -2,3 +2,4 @@
   Investigate IGPM 22BC02 (272 timed captures, ≤5s join)
     no varying bytes to report
 
+note: 4 counter-like signal(s) skipped as anchors (they only rise or fall)

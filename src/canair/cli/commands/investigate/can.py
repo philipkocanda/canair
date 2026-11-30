@@ -63,9 +63,9 @@ def _run_can(args) -> int:
         args.join_tol,
         args.min_n,
     )
-    rows = list(best_by_name.items())
+    rows = [(name, hits[0] if hits else None) for name, hits in best_by_name.items()]
     # Rank strongest anchor first; unanchored bytes last.
-    rows.sort(key=lambda t: -(abs(t[1][1]) if t[1] else 0.0))
+    rows.sort(key=lambda t: -(t[1].score if t[1] else 0.0))
 
     if args.json:
         _json.dump(
@@ -101,7 +101,7 @@ def _run_can(args) -> int:
     shown = False
     for name, best in rows:
         if best and best.r is not None and abs(best.r) >= args.min_r:
-            _label, r, n, m, c, unit = best
+            r, n, m, c, unit = best.r, best.n, best.slope, best.intercept, best.unit_guess
             rc = ansi.GREEN if abs(r) >= 0.7 else ansi.YELLOW
             fit = f" fit y={m:.4f}·x{c:+.2f}" if m is not None else ""
             unit_s = f" {ansi.DIM}{unit}{ansi.RESET}" if unit else ""

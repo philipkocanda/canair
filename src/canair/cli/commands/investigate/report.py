@@ -9,19 +9,22 @@ isolation from the sweep that produces it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from canair.analysis.align import (
     PreparedSeries,
     TimePoint,
+    join_indices,
     join_prepared,
     prepare_series,
 )
 from canair.analysis.corrmatrix import best_partners
 from canair.analysis.cross_signal import correlation, discriminability, linear_fit, sniff_unit
+from canair.analysis.stats import session_agreement
 from canair.analysis.triage import WordCandidate
-from canair.expression.notation import ByteRef
+from canair.expression.notation import ByteNotation, ByteRef, relabel_signal
+from canair.render import ansi
 from canair.uds.byteindex import wican_to_isotp
 
 NAME = "investigate"
@@ -46,6 +49,10 @@ class _ByteReport:
     kind: str | None = None  # triage class: constant/counter/checksum/enum/continuous
     entropy: float | None = None  # Shannon entropy (bits) of the byte's values
     lag1: float | None = None  # lag-1 (sample) autocorrelation
+    anchor_score: float | None = None  # lower confidence bound on |anchor_r|
+    anchor_sessions: tuple[int, int] | None = None  # (sessions that agree, sessions that can tell)
+    alternates: list[AnchorHit] = field(default_factory=list)  # next-best anchors
+    signed: bool = False  # the anchors are for the byte read as signed (S), not unsigned (B)
 
     @property
     def label(self) -> str:
@@ -83,6 +90,9 @@ class AnchorHit(NamedTuple):
     slope: float | None  # least-squares fit y = slope·x + intercept
     intercept: float | None
     unit_guess: str | None  # sniffed physical-unit guess for the fit
+    n_eff: float = 0.0  # independent-sample equivalent of n
+    score: float = 0.0  # lower confidence bound on |r| from n_eff; what ranks the anchor
+    sessions: tuple[int, int] = (0, 0)  # (sessions where r holds, sessions that can tell)
 
 
 def best_anchors(
@@ -91,28 +101,91 @@ def best_anchors(
     tol: float,
     min_n: int,
     *,
+    top: int = 1,
     anchor_units: dict[str, str | None] | None = None,
     unit_candidates: list | None = None,
-) -> dict[str, AnchorHit | None]:
-    """The strongest anchor of every target series, with its linear fit and unit guess.
+) -> dict[str, list[AnchorHit]]:
+    """The ``top`` best-evidenced anchors of every target series, best first.
 
-    ``anchor_units`` maps an anchor label to its declared unit, and ``unit_candidates`` is the
-    profile's scaling list (see :func:`canair.analysis.physical.unit_guess.resolve_unit_candidates`).
-    Both only sharpen the unit guess.
+    Each hit carries its linear fit, its unit guess and how many recording sessions repeat
+    the pooled ``r``. ``anchor_units`` maps an anchor label to its declared unit, and
+    ``unit_candidates`` is the profile's scaling list (see
+    :func:`canair.analysis.physical.unit_guess.resolve_unit_candidates`); both only sharpen
+    the unit guess.
     """
-    hits: dict[str, AnchorHit | None] = {}
-    for name, partner in best_partners(targets, anchors, tol, min_n).items():
-        if partner is None:
-            hits[name] = None
-            continue
-        r, label = partner
-        xs, ys, n = join_prepared(anchors[label], targets[name], tol_s=tol)
-        fit = linear_fit(xs, ys)
-        m, c = (fit[0], fit[1]) if fit else (None, None)
-        hits[name] = AnchorHit(
-            label, r, n, m, c, sniff_unit(xs, ys, (anchor_units or {}).get(label), unit_candidates)
-        )
+    hits: dict[str, list[AnchorHit]] = {}
+    for name, partners in best_partners(targets, anchors, tol, min_n, top).items():
+        target = targets[name]
+        hits[name] = []
+        for p in partners:
+            anchor = anchors[p.label]
+            ref_idx, cand_idx = join_indices(anchor.ts, target.ts, tol, target.hold_ts)
+            xs = [anchor.values[k] for k in ref_idx]
+            ys = [target.values[j] for j in cand_idx]
+            fit = linear_fit(xs, ys)
+            m, c = (fit[0], fit[1]) if fit else (None, None)
+            unit = sniff_unit(xs, ys, (anchor_units or {}).get(p.label), unit_candidates)
+            sessions = session_agreement([anchor.ts[k] for k in ref_idx], xs, ys, p.r)
+            hits[name].append(AnchorHit(p.label, p.r, p.n, m, c, unit, p.n_eff, p.score, sessions))
     return hits
+
+
+def signed_reading(series: list[TimePoint]) -> list[TimePoint] | None:
+    """The series read as a signed byte, or ``None`` when no sample reaches 128.
+
+    A signed byte (a temperature below zero, a reverse speed) wraps to 255 as an unsigned
+    one, which hides its link to anything that moves smoothly through zero.
+    """
+    if not any(tp.value >= 128 for tp in series):
+        return None
+    return [
+        TimePoint(tp.dt, tp.value - 256 if tp.value >= 128 else tp.value, tp.hold_until)
+        for tp in series
+    ]
+
+
+def signed_wins(unsigned: list[AnchorHit], signed: list[AnchorHit]) -> bool:
+    """True when the signed reading of a byte has the better-evidenced anchor."""
+    return bool(signed) and (not unsigned or signed[0].score > unsigned[0].score)
+
+
+def session_note(sessions: tuple[int, int] | None) -> str:
+    """``sessions 3/9`` after a hit: how many recordings repeat the pooled r on their own.
+
+    Yellow when under half do, because a pooled r that no single recording shows may only be
+    two signals drifting between recordings.
+    """
+    if not sessions or not sessions[1]:
+        return ""
+    agree, total = sessions
+    color = ansi.YELLOW if 2 * agree < total else ansi.DIM
+    return f" {color}sessions {agree}/{total}{ansi.RESET}"
+
+
+def alternate_lines(hits: list[AnchorHit], min_r: float, notation: ByteNotation) -> list[str]:
+    """One dim ``also r=… vs …`` line per runner-up anchor that clears ``min_r``."""
+    return [
+        f"        {ansi.DIM}also r={h.r:+.3f} vs {relabel_signal(h.label, notation)} "
+        f"n={h.n}{ansi.RESET}{session_note(h.sessions)}"
+        for h in hits
+        if abs(h.r) >= min_r
+    ]
+
+
+def anchor_fields(hits: list[AnchorHit]) -> dict:
+    """The :class:`_ByteReport` fields that describe a target's anchors (best hit first)."""
+    best = hits[0] if hits else None
+    return {
+        "anchor": best.label if best else None,
+        "anchor_r": best.r if best else None,
+        "anchor_n": best.n if best else 0,
+        "slope": best.slope if best else None,
+        "intercept": best.intercept if best else None,
+        "unit_guess": best.unit_guess if best else None,
+        "anchor_score": best.score if best else None,
+        "anchor_sessions": best.sessions if best else None,
+        "alternates": hits[1:],
+    }
 
 
 def _driver_r(

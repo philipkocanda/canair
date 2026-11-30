@@ -330,6 +330,16 @@ Each byte also carries a one-word **triage class**: `constant`, `counter`, `chec
 canair leaves a live analog byte unlabelled. The class is a cheap first read of what kind of field
 the byte is.
 
+The anchor is the signal with the best-evidenced link, not the one with the highest `r`. canair
+ranks anchors by a lower confidence bound on `|r|`. The bound uses the number of independent
+samples. Slow signals count about one sample per plateau, so a perfect `r` over two plateaus
+scores nothing. A signal that only rises or falls (a counter, an odometer) is not an anchor,
+because it matches any drifting byte. Below the best anchor, two dim `also` lines show the
+runners-up. A byte with values of 128 or more is also tried as a signed byte, and a row marked
+`signed` reads better that way. After each anchor, `sessions 3/9` says how many separate
+recordings show the same `r` on their own. The count turns yellow when fewer than half do. Then
+the pooled `r` may only be two signals that drift between recordings.
+
 A **probable multi-byte words** section flags adjacent `[Bn:Bn+1]` pairs that look like a scaled
 16-bit value. The shape is a near-constant high byte next to a full-range low byte. A scaled
 voltage takes this shape when it hides across a byte boundary.

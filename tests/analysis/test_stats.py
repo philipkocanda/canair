@@ -4,6 +4,7 @@ import math
 
 import pytest
 
+from canair.analysis import stats
 from canair.analysis.stats import correlation, pearson, rank, spearman
 
 
@@ -165,3 +166,29 @@ class TestCategoricalMethodNudge:
 
         assert categorical_method_nudge("cramers_v") == ""
         assert categorical_method_nudge("mutual_info") == ""
+
+
+class TestEvidence:
+    def test_autocorrelation_shrinks_the_sample(self):
+        assert stats.effective_n(1000, 0.0, 0.0) == 1000
+        assert stats.effective_n(1000, 0.99, 0.99) < 30
+
+    def test_bound_needs_independent_samples(self):
+        assert stats.r_lower_bound(1.0, 3) == 0.0
+        assert stats.r_lower_bound(0.9, 4000) > 0.88
+        assert stats.r_lower_bound(0.9, 10) < stats.r_lower_bound(0.9, 100)
+
+    def test_trend_only_means_one_way(self):
+        assert stats.is_trend_only([float(i) for i in range(100)])
+        assert stats.is_trend_only([float(-i) for i in range(100)])
+        assert not stats.is_trend_only([float(i % 7) for i in range(100)])
+        assert not stats.is_trend_only([1.0, 2.0, 3.0])  # too few steps to call
+
+    def test_session_agreement_counts_recordings_that_repeat_r(self):
+        ts = [float(i) for i in range(20)] + [10000.0 + i for i in range(20)]
+        up = [float(i) for i in range(20)]
+        down = [float(-i) for i in range(20)]
+        assert stats.session_agreement(ts, up + up, up + up, 1.0) == (2, 2)
+        assert stats.session_agreement(ts, up + up, up + down, 0.0 + 1.0) == (1, 2)
+        flat = [1.0] * 20
+        assert stats.session_agreement(ts, up + flat, up + up, 1.0) == (1, 1)

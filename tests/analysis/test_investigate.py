@@ -190,11 +190,11 @@ class TestInvestigateBitsEvents:
 
 
 def _write_can_log(tmp_path):
-    """0x386:r0 and 0x331:r2 ramp together (a mirror); 0x386 other bytes are noise/const."""
+    """0x386:r0 and 0x331:r2 move together (a mirror); 0x386 other bytes are noise/const."""
     lines = []
-    for i in range(30):
+    for i in range(120):
         t = i * 0.1
-        v = i % 256
+        v = (i * 37) % 256
         lines.append(f"({t:.6f}) can0 386#{v:02X}FF{v:02X}00000000")
         lines.append(f"({t:.6f}) can0 331#0000{v:02X}00000000")
     p = tmp_path / "drive.log"

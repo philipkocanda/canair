@@ -55,12 +55,14 @@ For every varying data byte of ECU PID it reports, in one pass:
   - stateF    how cleanly the byte separates across power states
               (sleep/acc/ready/charging) — high F = a mode/relay/thermal
               signal a driving correlation would miss
-  - anchor    the strongest-correlating known signal on another
-              co-polled ECU/PID (Pearson r + linear fit y=m·x+c)
+  - anchor    the best-evidenced known signal on another co-polled
+              ECU/PID (Pearson r + linear fit y=m·x+c), with two
+              runners-up and how many recording sessions repeat r
   - unit      a physical-unit guess for that fit (e.g. raw-40 degC,
               x1.609 mph->km/h)
 
-Bytes are ranked strongest-anchor-first, then by state separation, so
+Bytes are ranked best-anchor-first (a lower confidence bound on |r|, so
+a few plateaus do not win), then by state separation, so
 the most decodable bytes float to the top. This bundles the manual
 coverage -> discriminate -> correlate -> hunt loop into a single call.
 

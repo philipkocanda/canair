@@ -10,6 +10,7 @@ copies and the duplicated ``mean``/``median``/``stdev``/``fmt_num`` helpers.
 
 from __future__ import annotations
 
+import itertools
 import math
 
 CORRELATION_METHODS = ("pearson", "spearman")
@@ -288,6 +289,80 @@ def categorical_association(xs: list, ys: list, method: str = "cramers_v") -> fl
     if method == "mutual_info":
         return mutual_information(xs, ys)
     return cramers_v(xs, ys)
+
+
+# ── Evidence behind a coefficient ────────────────────────────────────────────
+
+
+def effective_n(n: int, rho_x: float, rho_y: float) -> float:
+    """Independent-sample equivalent of ``n`` rows of two autocorrelated series.
+
+    ``rho_x`` and ``rho_y`` are the lag-1 autocorrelations of the joined series (Bretherton:
+    ``n (1 - ρxρy) / (1 + ρxρy)``). Slow signals sampled every few seconds hold about one
+    independent value per plateau, so a thousand rows can carry a few dozen samples.
+    """
+    p = min(max(rho_x * rho_y, 0.0), 0.999)
+    return n * (1.0 - p) / (1.0 + p)
+
+
+def r_lower_bound(r: float, n_eff: float, z: float = 1.96) -> float:
+    """Lower confidence bound on ``|r|`` from ``n_eff`` independent samples (Fisher z).
+
+    0 when ``n_eff`` is too small to bound anything. Ranks a hit by the evidence behind it: an
+    ``r = 1`` over two plateaus scores 0, while ``r = 0.9`` over thousands of rows scores high.
+    """
+    if n_eff <= 4:
+        return 0.0
+    fisher = math.atanh(min(abs(r), 0.999999))
+    return math.tanh(max(0.0, fisher - z / math.sqrt(n_eff - 3)))
+
+
+def is_trend_only(values: list[float], *, min_steps: int = 20, share: float = 0.95) -> bool:
+    """True when a series only ever moves one way: a counter, an odometer, a clock.
+
+    Any series that drifts correlates with another one that drifts, so such a signal anchors
+    every drifting byte and says nothing about it.
+    """
+    up = down = 0
+    for a, b in itertools.pairwise(values):
+        if b > a:
+            up += 1
+        elif b < a:
+            down += 1
+    steps = up + down
+    return steps >= min_steps and max(up, down) >= share * steps
+
+
+def session_agreement(
+    ts: list[float],
+    xs: list[float],
+    ys: list[float],
+    pooled_r: float,
+    *,
+    gap_s: float = 300.0,
+    min_rows: int = 10,
+) -> tuple[int, int]:
+    """``(agreeing, informative)`` recording sessions for a pooled coefficient.
+
+    ``ts`` are the joined rows' epoch seconds, in order. A gap above ``gap_s`` starts a new
+    session. A session is informative when it has ``min_rows`` rows and both series move in it.
+    It agrees when its own ``r`` has the pooled sign and at least half the pooled size. Pooled
+    ``r`` mixes the level difference between sessions with the variation inside one session,
+    so a hit that fails here may only be a shared drift.
+    """
+    agreeing = informative = 0
+    start = 0
+    for end in range(1, len(ts) + 1):
+        if end < len(ts) and ts[end] - ts[end - 1] <= gap_s:
+            continue
+        if end - start >= min_rows:
+            r = pearson(xs[start:end], ys[start:end])
+            if r is not None:
+                informative += 1
+                if r * pooled_r > 0 and abs(r) >= 0.5 * abs(pooled_r):
+                    agreeing += 1
+        start = end
+    return agreeing, informative
 
 
 # ── Descriptive statistics ───────────────────────────────────────────────────

@@ -27,10 +27,9 @@ from canair.uds.byteindex import payload_to_wican_bytes, wican_to_isotp
 from canair.uds.layout import subfunction_bytes_for_pid
 
 from .actuations import actuation_marks, mark_line, marks_json
+from .report import alternate_lines, session_note
 
 
-# ANSI colors — kept local (not imported from investigate) so this module has no
-# import-time dependency on the command, which imports the renderers back.
 def cap_note(cap) -> str:
     """The best free-text note for a capture: its own note, else the session's."""
     return str(cap.get("notes") or cap.get("session_notes") or "").strip()
@@ -96,7 +95,11 @@ def print_report(
             # layout does not apply to it. Passing it would be actively wrong; the
             # anchor is normally a named param, which relabel_signal passes through.
             anchor_label = relabel_signal(r.anchor, notation)
-            anchor = f"  {rc}r={r.anchor_r:+.3f}{ansi.RESET} vs {anchor_label} {ansi.DIM}n={r.anchor_n}{fit}{ansi.RESET}{unit}"
+            anchor = (
+                f"  {rc}r={r.anchor_r:+.3f}{ansi.RESET} vs {anchor_label} "
+                f"{ansi.DIM}n={r.anchor_n}{fit}{ansi.RESET}{session_note(r.anchor_sessions)}{unit}"
+            )
+        signed = f" {ansi.DIM}signed{ansi.RESET}" if r.signed else ""
         drv = ""
         if driver_label is not None:
             # Low |driver r| = independent of the driver (the signal we want).
@@ -111,8 +114,10 @@ def print_report(
             kind = f"  {ansi.DIM}{r.kind}{ansi.RESET}"
         print(
             f"    {ansi.BOLD}{relabel_signal(r.label, notation, sub_bytes=sub_bytes, payload_len=plen)}{ansi.RESET} "
-            f"{tag}{f_str}{drv}{anchor}{phys}{kind}"
+            f"{tag}{signed}{f_str}{drv}{anchor}{phys}{kind}"
         )
+        for line in alternate_lines(r.alternates, args.min_r, notation):
+            print(line)
     if words:
         print(
             f"\n    {ansi.BOLD}probable multi-byte words{ansi.RESET} "

@@ -27,6 +27,7 @@ from canair.analysis.cross_signal import byte_state_buckets as _byte_state_bucke
 from canair.analysis.fill import forced_hold_warning
 from canair.analysis.physical.bands import resolve_physical_bands
 from canair.analysis.physical.unit_guess import resolve_unit_candidates
+from canair.analysis.stats import is_trend_only
 from canair.analysis.triage import detect_words, triage_byte
 from canair.captures.keepmode import scope_is_keep_changes, scope_is_keep_unique
 from canair.captures.store import load_all_captures
@@ -50,12 +51,17 @@ from .report import (
     _parse_bit_key,
     _state_f,
     _word_expr,
+    anchor_fields,
     best_anchors,
+    signed_reading,
+    signed_wins,
 )
 from .support_map import run_support_map
 from .sweep import run_sweep
 
 NAME = "investigate"
+
+ANCHORS_SHOWN = 3  # the best anchor of a byte and the two runners-up
 
 
 def run(args) -> int:
@@ -260,15 +266,34 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
     # _driver_r is called per target byte/bit, so re-preparing the driver inside it
     # would re-sort it for every byte.
     anchors_prepared = {label: prepare_series(s) for label, s in anchors.items()}
+    # A signal that only ever moves one way (a counter, an odometer) matches any drifting byte.
+    trends = [label for label, ps in anchors_prepared.items() if is_trend_only(ps.values)]
+    for label in trends:
+        del anchors_prepared[label]
+    if trends and not args.json:
+        messages.note(
+            f"{len(trends)} counter-like signal(s) skipped as anchors (they only rise or fall)"
+        )
     driver_prepared = prepare_series(driver_series) if driver_series is not None else None
 
     bit_target = build_bit_series(lp, fill=fill) if args.bits else {}
-    # One call for every byte and bit: they share clocks, so the joins are shared too.
+    triage = {key: triage_byte([int(tp.value) for tp in series]) for key, series in target.items()}
+    # A flag byte or a counter has no sign to find.
+    signed_target = {
+        key: sig
+        for key, series in target.items()
+        if triage[key].kind == "continuous" and (sig := signed_reading(series)) is not None
+    }
+    # One call for every byte, signed byte and bit: they share clocks, so the joins are shared.
     best_by_key = best_anchors(
-        {k: prepare_series(s) for k, s in {**target, **bit_target}.items()},
+        {
+            **{k: prepare_series(s) for k, s in {**target, **bit_target}.items()},
+            **{f"{k}:signed": prepare_series(s) for k, s in signed_target.items()},
+        },
         anchors_prepared,
         args.join_tol,
         args.min_n,
+        top=ANCHORS_SHOWN,
         anchor_units=anchor_units,
         unit_candidates=resolve_unit_candidates(effective_meta(active())),
     )
@@ -277,23 +302,22 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
     for key, series in target.items():
         off = int(key.rsplit(":B", 1)[1])
         best = best_by_key[key]
+        as_signed = key in signed_target and signed_wins(best, best_by_key[f"{key}:signed"])
+        if as_signed:
+            best = best_by_key[f"{key}:signed"]
         sb = state_buckets.get(f"B{off}")
         m = mapped.get(off)
         sf = _state_f(sb) if sb else None
         dr = _driver_r(series, driver_prepared, args.join_tol, args.min_n)
-        tri = triage_byte([int(tp.value) for tp in series])
+        tri = triage[key]
         reports.append(
             _ByteReport(
                 offset=off,
                 mapped_by=m[0] if m else None,
                 mapped_verified=m[1] if m else False,
                 state_f=sf,
-                anchor=best.label if best else None,
-                anchor_r=best.r if best else None,
-                anchor_n=best.n if best else 0,
-                slope=best.slope if best else None,
-                intercept=best.intercept if best else None,
-                unit_guess=best.unit_guess if best else None,
+                **anchor_fields(best),
+                signed=as_signed,
                 driver_r=dr,
                 independence=_independence_score(sf, dr),
                 physical=physical_by_off.get(off),
@@ -332,12 +356,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
                     mapped_by=m[0] if m else None,
                     mapped_verified=m[1] if m else False,
                     state_f=sf,
-                    anchor=best.label if best else None,
-                    anchor_r=best.r if best else None,
-                    anchor_n=best.n if best else 0,
-                    slope=best.slope if best else None,
-                    intercept=best.intercept if best else None,
-                    unit_guess=best.unit_guess if best else None,
+                    **anchor_fields(best),
                     bit=bit,
                     driver_r=dr,
                     independence=_independence_score(sf, dr),
@@ -353,8 +372,8 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
         # tracks the named driver (the active-but-independent finder).
         reports.sort(key=lambda r: -(r.independence or 0))
     else:
-        # Rank: strongest anchor first, then state separation.
-        reports.sort(key=lambda r: (-(abs(r.anchor_r or 0)), -(r.state_f or 0)))
+        # Rank: best-evidenced anchor first, then state separation.
+        reports.sort(key=lambda r: (-(r.anchor_score or 0), -(r.state_f or 0)))
 
     if args.json:
         _json.dump(
@@ -369,7 +388,9 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
                 "independent_of": driver_label,
                 "keep_unique": scope_is_keep_unique(lp.captures),
                 "keep_changes": scope_is_keep_changes(lp.captures),
-                "bytes": [vars(r) for r in reports],
+                "bytes": [
+                    {**vars(r), "alternates": [h._asdict() for h in r.alternates]} for r in reports
+                ],
                 "word_candidates": [
                     {"expr": expr, "score": w.score} for w, expr in word_candidates
                 ],

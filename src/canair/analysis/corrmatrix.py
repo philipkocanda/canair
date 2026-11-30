@@ -31,6 +31,7 @@ whole series — see :func:`_sub_stats`.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 from typing import NamedTuple
@@ -43,11 +44,18 @@ from canair.analysis.align import (
     prepare_series,
     timestamps_disjoint,
 )
-from canair.analysis.stats import CATEGORICAL_METHODS, correlation, rank
+from canair.analysis.stats import (
+    CATEGORICAL_METHODS,
+    correlation,
+    effective_n,
+    r_lower_bound,
+    rank,
+)
 
 __all__ = [
     "CLUSTER_THRESHOLD",
     "CorrHit",
+    "Partner",
     "best_partners",
     "colinear_clusters",
     "correlate_matrix",
@@ -123,9 +131,13 @@ class _SubStats:
 
     dev: list[float]  # deviations from the sub-vector's own mean
     ss: float  # sum of squared deviations
+    rho: float = 0.0  # lag-1 autocorrelation, only when asked for
+    runs: int = 0  # stretches of one constant value, only when asked for
 
 
-def _sub_stats(values: list[float], idx: list[int], *, ranked: bool) -> _SubStats | None:
+def _sub_stats(
+    values: list[float], idx: list[int], *, ranked: bool, lag1: bool = False
+) -> _SubStats | None:
     """Reduce one signal's joined sub-vector to ``(deviations, sum-of-squares)``.
 
     ``None`` when the sub-vector cannot yield a defined coefficient — the same
@@ -158,7 +170,10 @@ def _sub_stats(values: list[float], idx: list[int], *, ranked: bool) -> _SubStat
         return None
     if ss == 0:
         return None
-    return _SubStats(dev, ss)
+    if not lag1:
+        return _SubStats(dev, ss)
+    rho = math.fsum(a * b for a, b in itertools.pairwise(dev)) / ss
+    return _SubStats(dev, ss, rho, 1 + sum(a != b for a, b in itertools.pairwise(dev)))
 
 
 def _pairs_between(
@@ -351,36 +366,53 @@ def _rank_bucket_pair(
     return out
 
 
+class Partner(NamedTuple):
+    label: str  # the anchor's label
+    r: float  # signed Pearson r over the joined rows
+    n: int  # joined rows
+    n_eff: float  # independent-sample equivalent of ``n``
+    score: float  # lower confidence bound on |r| from ``n_eff``; what ranks a partner
+
+
 def best_partners(
     targets: dict[str, PreparedSeries],
     anchors: dict[str, PreparedSeries],
     tol_s: float,
     min_n: int,
-) -> dict[str, tuple[float, str] | None]:
-    """The strongest-correlating anchor of each target, as ``(signed r, anchor label)``.
+    top: int = 1,
+) -> dict[str, list[Partner]]:
+    """The ``top`` best-evidenced anchors of each target, best first.
 
     ``investigate`` asks this of every byte of one PID against every signal of every other
     PID. Done pair by pair it joined two clocks and rebuilt two deviation vectors per pair;
     here both are shared, as in :func:`correlate_matrix`. The anchor is the join's reference
     and the target its candidate, so a run-length target is carried over the anchor's
-    instants. A pair needs ``min_n`` joined rows and a defined coefficient. The anchor with
-    the larger ``|r|`` wins, and the earlier one in ``anchors`` on a tie.
+    instants. A pair needs ``min_n`` joined rows and a defined coefficient.
+
+    Partners rank by :class:`Partner` ``score``, not ``|r|``: a perfect ``r`` over two
+    plateaus carries less evidence than a good one over thousands of rows. A pair with no
+    evidence (``score`` 0) is left out. The earlier anchor wins an equal score.
     """
-    best: dict[str, tuple[float, str] | None] = dict.fromkeys(targets)
+    found: dict[str, list[Partner]] = {t: [] for t in targets}
     order = {label: i for i, label in enumerate(anchors)}
-    anchor_buckets = _bucket(anchors)
-    target_buckets = _bucket(targets)
-    for a_clock, a_names in anchor_buckets.items():
-        for t_clock, t_names in target_buckets.items():
+    for a_clock, a_names in _bucket(anchors).items():
+        for t_clock, t_names in _bucket(targets).items():
             if timestamps_disjoint(a_clock.ts, t_clock.ts, tol_s):
                 continue
             ref_idx, cand_idx = join_indices(a_clock.ts, t_clock.ts, tol_s, t_clock.hold)
-            if len(ref_idx) < max(min_n, 2):
+            n = len(ref_idx)
+            if n < max(min_n, 2):
                 continue
-            t_stats = {t: _sub_stats(targets[t].values, cand_idx, ranked=False) for t in t_names}
+            t_stats = {
+                t: _sub_stats(targets[t].values, cand_idx, ranked=False, lag1=True) for t in t_names
+            }
             live = [(t, st) for t, st in t_stats.items() if st is not None]
             for a in a_names:
-                sa = _sub_stats(anchors[a].values, ref_idx, ranked=False) if live else None
+                sa = (
+                    _sub_stats(anchors[a].values, ref_idx, ranked=False, lag1=True)
+                    if live
+                    else None
+                )
                 if sa is None:
                     continue
                 for t, sb in live:
@@ -391,14 +423,15 @@ def best_partners(
                         continue
                     if not math.isfinite(r):
                         continue
-                    current = best[t]
-                    if (
-                        current is None
-                        or abs(r) > abs(current[0])
-                        or (abs(r) == abs(current[0]) and order[a] < order[current[1]])
-                    ):
-                        best[t] = (r, a)
-    return best
+                    # A signal that holds a few values cannot back more samples than it has
+                    # stretches: two plateaus are two samples, however many rows they fill.
+                    n_eff = min(effective_n(n, sa.rho, sb.rho), sa.runs, sb.runs)
+                    score = r_lower_bound(r, n_eff)
+                    if score > 0:
+                        found[t].append(Partner(a, r, n, n_eff, score))
+    return {
+        t: sorted(ps, key=lambda p: (-p.score, order[p.label]))[:top] for t, ps in found.items()
+    }
 
 
 def _bucket(series: dict[str, PreparedSeries]) -> dict[_Clock, list[str]]:
