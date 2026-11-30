@@ -143,8 +143,15 @@ The group does not itself turn on IG3. The three large `21F2` pages are retried 
 continues while the ECU is still asleep, so you can start the monitor before IG3 is on. This
 also applies when monitoring those PIDs outside `@ig3`. Each new saved segment and each reconnect
 reads them once more, so every capture holds its own copy and a record that changed while the
-car slept is picked up. The broad IGPM and BCM selectors lengthen the poll cycle; use explicit
-ECU/PID selectors instead when timing a transition matters.
+car slept is picked up. The broad IGPM and BCM selectors lengthen the poll cycle (about 5 s per
+poll). When timing a transition matters, use a small group instead:
+
+| Group | Members | Use it for |
+|---|---|---|
+| `@power` | VCU `2101`, IGPM `22BC03`, `22BC07` | Power-mode and IG3 edges |
+| `@gear` | VCU `2101`, ESC `22C101` | Gear-selector shifts |
+| `@steering` | EPS `220101`, ESC `22C101` | Steering torque, assist and yaw |
+| `@charge-control` | OBC `2101`, `2102`, VCU `2101`, BMS `2101`, IGPM `22BC07` | AC charge start, stop and current setting |
 
 IG3 with the HV main relay open runs every IG3 ECU from the 12 V battery, because the LDC (the
 DC-DC converter that charges it) does not run. At -3 °C on 2026-11-27 the 12 V fell from 11.69 V

@@ -69,11 +69,20 @@ groups:
     members:
       [IGPM, BCM, BMS:2101, BMS:2105, BMS:21F2, OBC:2101, VCU:2101, VCU:2102, VCU:21F2, MCU:2101,
        MCU:2102, MCU:21F2, AAF:2180, AAF:2181, HVAC:220100, HVAC:220102]
+  power:
+    description: 'Power-mode and IG3 edges: VCU power state + IGPM ignition pages (8 frames)'
+    members: [VCU:2101, IGPM:22BC03, IGPM:22BC07]
+  gear:
+    description: 'Gear selector: VCU shift-by-wire state with the ESC gear signal (11 frames)'
+    members: [VCU:2101, ESC:22C101]
+  steering:
+    description: Steering angle, torque and assist + ESC yaw and lateral accel (10 frames)
+    members: [EPS:220101, ESC:22C101]
+  charge-control:
+    description: 'AC charge start/stop and current setting: OBC, VCU power state, pack, IG3'
+    members: [OBC:2101, OBC:2102, VCU:2101, BMS:2101, IGPM:22BC07]
 
   # --- More useful sets (uncomment to enable) --------------------------------
-  # charging-dc:
-  #   description: DC fast-charge picture incl. CCM live session status
-  #   members: [IGPM:22BC07, BMS:2101, BMS:2105, VCU:2101, MCU:2101, AAF:2181, CCM:22CC01]
   # 12v:                        # LDC / 12V-rail / aux-battery-voltage cross-refs
   #   description: LDC / 12V rail / aux-battery-voltage cross-references
   #   members: [OBC:2101, VCU:2102, AAF:2180]

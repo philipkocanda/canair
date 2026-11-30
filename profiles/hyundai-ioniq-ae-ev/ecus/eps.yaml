@@ -113,9 +113,11 @@ EPS:
         - "captures/2026-07-26.json — driveway steer-and-hold"
         - "OBDb Ioniq 5"
       capture_protocol: >-
-        Car stationary in READY. Hold the wheel steady about 5 s at centre, quarter-turn left and
-        right, and full lock left and right, then sweep slowly lock to lock. Save each with
-        --label/--state.
+        Stationary part: canair monitor EPS:220101 --save --keep-all --interval 0.5 --label 'EPS
+        steer-and-hold' --state READY. Car stationary in READY. Hold the wheel steady about 5 s at
+        centre, quarter-turn left and right, and full lock left and right, then sweep slowly lock to
+        lock; press s at each position. Drive part (B11 vs steering rate): canair monitor @steering
+        --save --keep-all --label 'EPS steering drive' --state DRIVING.
     - type: decode
       target: "220101"
       status: pending

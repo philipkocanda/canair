@@ -926,8 +926,8 @@ IGPM:
         - "Record IGPM 22BC07 and OBC/VCU 2101 with --keep-all at 1 s while plugging an AC cable into the parked car: B12:3 should fall as charging starts. Repeat at charge end and, if available, on a DC session."
         - Compare the fall time of B12:3 with VEHICLE_STATE_LDC_ENABLED and BMS CHARGING on the same recording to see which leads.
       capture_protocol: >-
-        canair monitor IGPM:22BC07 VCU:2101 BMS:2101 OBC:2101 --save --keep-all --interval 1 --label
-        'IG3 hand-over at plug-in' --state PLUGGED; press s at plug-in and at charge start.
+        canair monitor @charge-control --save --keep-all --interval 1 --label 'IG3 hand-over at
+        plug-in' --state PLUGGED; press s at plug-in and at charge start.
     - type: decode
       target: 22BC04/05/07 and BCM 22B00C body bits (OBDb names)
       status: pending
@@ -1242,10 +1242,10 @@ IGPM:
         - "AC plug-in with the car in READY, then power off while still plugged: which of the two moves at each step"
         - A relay click at the ICM relay box at the same instant as either bit
       capture_protocol: >-
-        canair monitor IGPM:22BC07 OBC:2101 VCU:2101 BMS:2101 --save --keep-all --interval 1 --label
-        'IG3 relay hand-over' --state READY. In READY plug in an AC cable, wait for charging, power
-        off, wait 1 min, power on (no brake), unplug. A second person at the engine-bay relay box
-        notes clicks; press s at each step.
+        canair monitor @charge-control --save --keep-all --interval 1 --label 'IG3 relay hand-over'
+        --state READY. In READY plug in an AC cable, wait for charging, power off, wait 1 min, power
+        on (no brake), unplug. A second person at the engine-bay relay box notes clicks; press s at
+        each step.
     - type: verify
       target: BC44 IG3 drops before the OFF; OFF refused with NRC 0x7F
       status: captured

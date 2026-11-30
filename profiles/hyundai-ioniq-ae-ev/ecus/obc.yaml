@@ -863,9 +863,8 @@ OBC:
         - "Plugged in at the home wallbox, ignition on (the page needs the OBC awake): set the station current to Reduced, wait 2 minutes, then Minimum, then back to Maximum, pressing 's' at each change. AC_INPUT_A / OBC_PILOT_AMPS gives the real steps, and any OBC 2101/2102 byte that changes in step is the OBC's stored copy."
         - "Repeat on the portable cable with the portable setting, and once more changing only the setting for the cable that is not plugged in: the current should not move."
       capture_protocol: >-
-        canair monitor OBC:2101,2102 BMS:2101 --save --keep-all --interval 2 --label 'AC
-        charge-current setting steps' --state CHARGING; press s at each menu change and name the
-        setting.
+        canair monitor @charge-control --save --keep-all --interval 2 --label 'AC charge-current
+        setting steps' --state CHARGING; press s at each menu change and name the setting.
     - type: scan
       target: 01 01, 01 21, 01 30, 01 31
       status: captured

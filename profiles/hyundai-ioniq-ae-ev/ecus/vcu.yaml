@@ -1453,9 +1453,9 @@ VCU:
         - B10:5 falls at every power-mode transition (3 or more independent episodes)
         - Whether B10:5 also drops when the gear is not Park
       capture_protocol: >-
-        canair monitor VCU:2101 --save --keep-all --interval 1 --label 'VCU power cycle keep-all'
-        --state ACC. From READY: press start to OFF, then ACC (amber), then ON (blue), then back
-        to READY; press 's' to note each press. Repeat 3x. Then, if safe and stationary with brake
+        canair monitor @power --save --keep-all --interval 1 --label 'VCU power cycle keep-all'
+        --state ACC. From READY: press start to OFF, then ACC (amber), then ON (blue), then back to
+        READY; press 's' to note each press. Repeat 3x. Then, if safe and stationary with brake
         held, repeat one cycle while NOT in Park to see whether B10:5 drops there too.
     - type: verify
       target: 21F2
@@ -1586,10 +1586,9 @@ VCU:
         - VCU_POWER_STATE reads 2 and B11 0xD0 between READY and 0x80
         - B11:4 rises at a power button press before READY, before the OBC first answers
       capture_protocol: >-
-        canair monitor VCU:2101 OBC:2101 BMS:2101 IGPM:22BC03 --save --keep-all --interval 1 --label
-        'IG3 power-off timing' --state READY. From READY press the button to OFF and keep recording
-        for 4 min; then press it once (no brake) and again with the brake to READY. Press s at each
-        press.
+        canair monitor @power OBC:2101 BMS:2101 --save --keep-all --interval 1 --label 'IG3
+        power-off timing' --state READY. From READY press the button to OFF and keep recording for 4
+        min; then press it once (no brake) and again with the brake to READY. Press s at each press.
     - type: decode
       target: 2101 B25 VCU_POWER_STATE vs broadcast CF_Vcu_IG3RlyMd (0x57B)
       status: pending
@@ -1809,8 +1808,8 @@ VCU:
         - "Plugged in at home and charging: in 'Charging and Climate Settings' switch to 'Charge on Schedule' with an off-peak window that excludes now and 'Charge ONLY during the time shown below' ticked, then back to 'Charge Now'. Expect AC_INPUT_A to fall to 0 with the pilot still offered (OBC 2101 B37 0x76 -> 0x7E, VCU_POWER_STATE 7 -> 6), then resume."
         - Repeat with off-peak enabled but the box unticked (mode 2) and with off-peak disabled (mode 1), to learn which modes stop an ongoing charge.
       capture_protocol: >-
-        canair monitor OBC:2101 VCU:2101 BMS:2101 --save --keep-all --interval 2 --label 'head-unit
-        charge mode start/stop' --state CHARGING; press s at each menu change and name the mode.
+        canair monitor @charge-control --save --keep-all --interval 2 --label 'head-unit charge mode
+        start/stop' --state CHARGING; press s at each menu change and name the mode.
     - type: decode
       target: LDC output current
       status: done
@@ -1893,9 +1892,9 @@ VCU:
         - B11:2 pulses at the start press, with and without the brake
         - B23:2 reads 1 in ON and 0 in ACC
       capture_protocol: >-
-        canair monitor VCU:2101 IGPM:22BC03 --save --keep-all --interval 0.5 --label 'start input'
-        --state ACC. From OFF press the button once (ACC), again (ON), then OFF, then once with the
-        brake (READY). Press s at each press.
+        canair monitor @power --save --keep-all --interval 0.5 --label 'start input' --state ACC.
+        From OFF press the button once (ACC), again (ON), then OFF, then once with the brake
+        (READY). Press s at each press.
     - type: verify
       target: after-run silence at power-off
       status: pending
@@ -1934,11 +1933,11 @@ VCU:
         - ESC 22C101 GEAR_SELECTOR = 3 in Neutral (last unobserved value)
         - Whether VCU_SBW_ACTUATOR_STATE (B26 bits 3-5) reads 2 (moving) during a shift
       capture_protocol: >-
-        canair monitor 'VCU:2101 ESC:22C101' --save --keep-changes --label 'gear PRND sweep' --state
-        READY. Park, foot on brake, shift P->R->N->D->N->R->P pausing ~10s in each position; press
-        's' in the monitor to note each shift. Expect: GEAR enum steps park/reverse/neutral/drive;
-        ESC GEAR_SELECTOR steps 1/2/3/4 with 3 finally observed; VCU_SBW_ACTUATOR_STATE reads 1
-        (released) in all of R/N/D and 4 (parked) only in P.
+        canair monitor @gear --save --keep-all --label 'gear PRND sweep' --state READY. Park, foot
+        on brake, shift P->R->N->D->N->R->P pausing ~10s in each position; press 's' in the monitor
+        to note each shift. Expect: GEAR enum steps park/reverse/neutral/drive; ESC GEAR_SELECTOR
+        steps 1/2/3/4 with 3 finally observed; VCU_SBW_ACTUATOR_STATE reads 1 (released) in all of
+        R/N/D and 4 (parked) only in P.
   sessions:
     "81":
       name: "standardDiagnosticSession"
