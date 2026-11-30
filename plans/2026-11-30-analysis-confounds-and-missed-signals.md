@@ -28,14 +28,37 @@ place.
 
 - **Items 7 and 8 (the time base, finding C3) are not part of this plan.** They are handled
   separately. Item 16 and the checks that name the 2026-10-25 repeated hour depend on that work.
-- **Item 34 is done** (the `investigate` anchor sweep shares joins per pair of clocks:
-  `best_partners` in `analysis/corrmatrix.py`, `best_anchors` in
-  `cli/commands/investigate/report.py`).
-  Reports are byte-identical to the old sweep for `MCU 2102`, `IGPM 22BC03` (`--all --bits`).
-  Wall time, run alone: `MCU 2102 --all` 59 s to 20 s. The under-15-s target is not met: what
-  is left is building the 641 anchor series (`extract_series`) and scope discovery.
-- **Item 35 is done** for `investigate`: it reads the store once and passes the rows to scope
-  discovery and the loaders (`entries=`). `--independent-of` still reads it again.
+- **Done (2026-11-30):**
+
+  | Items | What landed |
+  |---|---|
+  | 34 | The `investigate` anchor sweep shares one join per pair of clocks (`best_partners` in `analysis/corrmatrix.py`, `best_anchors` in `cli/commands/investigate/report.py`). The report is byte-identical to the old sweep for `MCU 2102` and `IGPM 22BC03` (`--all --bits`). |
+  | 35 | `investigate` reads the store once and passes the rows on (`entries=` on `discover_signal_specs` and `load_signal_captures`). `--independent-of` still reads it again. |
+  | 15 | `investigate` passes each anchor's unit and the profile's unit candidates to the unit guess. |
+  | 1 | Anchors rank by a lower confidence bound on `\|r\|` (`effective_n`, `r_lower_bound` in `analysis/stats.py`). The sample count is cut for autocorrelation and capped by the constant stretches of either series. A pair with no evidence is dropped. |
+  | 2 | Each hit shows `sessions a/b`: recordings that repeat the pooled `r` on their own (`session_agreement`). It is yellow below half. It is display only: it does not change the rank. |
+  | 3 | Anchors that only rise or fall (`is_trend_only`, 95% of steps one way) are skipped, with a note on stderr. |
+  | 4 (part) | A continuous byte is also read as signed. The better-evidenced reading wins and the row says `signed`. |
+  | 5 | Two runners-up print under each byte (`also r=…`). |
+  | 22 | `decode --stats` marks a range violation like the default view. |
+
+- **Measured after the change** (run alone, offline): `MCU 2102 --all` 59 s to 20 s. `MCU 2102`
+  `B18` anchors on `AAF:2180:AAF_MOTOR_TEMP` (r=0.999, n=4504) and `B10` on vehicle speed. No
+  `SKM` n=35 anchor remains. `BMS 2101 --all` has no temperature byte on `CCM_LOG_COUNTER` or an
+  odometer. It takes 37 s, down from about 100 s.
+- **Not met:** the item 34 target of under 15 s. What is left is building the 641 anchor series
+  (`extract_series`) and scope discovery.
+- **Open after the change:**
+  - Item 4 covers signed single bytes only. The 16-bit words (a signed high byte next to a low
+    byte, `detect_words` pairs) are not tried.
+  - `CCM_LOG_COUNTER` still anchors two cumulative-energy bytes. It is not strictly monotonic,
+    so `is_trend_only` keeps it. Both rows show `sessions 0/1`.
+  - `investigate can` ranks by the new score but does not skip trend-only anchors.
+  - Item 5's co-occurrence case (seat belt and inverter enable) is shown by the runners-up, but
+    item 6 (edge scoring for bit against bit) is not done.
+- **Not started:** items 6, 9, 10, 11–14, 16–21, 23–33 and 36. Next in the priority table: 21
+  and 24 (the signal health view, which needs a decision on `coverage` or a new command), then
+  9, 14 and 6.
 
 ## Relation to earlier plans
 
