@@ -29,8 +29,9 @@ and BMS `2101` (the live data):
 # 1. The distinct records and the time each first appears (a frozen PID repeats its payload)
 canair decode BMS:21F2 --compact --changes-only --param LAST_CYCLE_DURATION LAST_CYCLE_SOC_END
 
-# 2. The window: when the gating signal (here the main relay) closed and opened
-canair decode BMS:2101 --compact --changes-only --date 2026-08-08 --param BMS_MAIN_RELAY
+# 2. The window: when the gating signal (here the main relay) closed and opened. Scope one
+#    day: the times print without a date. --dwell gives the median on-time per bit.
+canair investigate uds BMS 2101 --events --field BMS_MAIN_RELAY --date 2026-08-08
 
 # 3. Extremes inside the window; a counter's rise is max minus min
 canair decode BMS:2101 --stats --since "2026-08-08 10:02:00" --until "2026-08-08 11:41:07.5" \

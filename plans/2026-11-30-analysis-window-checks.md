@@ -20,8 +20,9 @@ signal note.
   `decode --compact --changes-only`, `decode --try`, `decode --corr`, `align --csv`.
 - The working tree held unfinished changes to `src/canair/analysis` and `correlate` from another
   session. The findings name the code they rest on, so check each against `main` first.
-- **Not covered:** `investigate --events` and `--dwell` (they may answer W8), `signal`, `hunt`,
-  `correlate`, `decode --plot`, and every live command. Nothing was sent to the car.
+- **Not covered:** `signal`, `hunt`, `correlate`, `decode --plot`, and every live command.
+  Nothing was sent to the car. `investigate --events --field` and `--dwell` were tried afterwards
+  (see W8).
 
 ## Relation to earlier plans
 
@@ -54,7 +55,7 @@ signal note.
 | W5 | `decode --corr` never prints the absolute error against a reference on another PID or ECU, and `--json` carries neither the fit nor the error. | `cli/commands/decode/analysis.py::print_correlations` calls `scale_check(xs, ys, None, None, method)` on the cross-reference path, so the unit test for `\|y-x\|` cannot pass. Both signals here are in %. Output: `r=+1.000 n=41 fit y=0.9993·x+0.11`. | Three record pairs differ by 0.2 to 0.5 %, and one pair by 54.7 % (W6). Nothing in the line shows it. The note of `LAST_CYCLE_SOC_END` first said "15 of 16" where 16 of 19 agree. |
 | W6 | No view lists the joined pairs that disagree. | `align BMS:21F2:LAST_CYCLE_SOC_END VCU:21F2:VCU_21F2_SOC --csv` with an `awk` filter on the difference. It showed 40.5 against 95.2 at 2026-08-08 11:41:08: the BMS had written its new record and the VCU had not. | The outliers carry the finding. A person reads them from a CSV file. |
 | W7 | A frozen record inflates `n`. `--changes-only` works only with `--compact`. | `decode BMS:21F2 --stats` reports `n=64` for 22 records, and `--corr` reports `n=41` for 19 distinct pairs. `decode BMS:21F2 --stats --changes-only` answers `--changes-only requires --compact`. `align` has no `--changes-only` at all. | Statistics and correlations weight a record by how often it was read. |
-| W8 | No command turns "while signal X was 1" into a scope. | Each cycle window (main relay closed to main relay open) was read from a table and typed into `--since` and `--until`, six times. | The slowest step of the second run. Not checked: whether `investigate --events` or `--dwell` prints these windows. |
+| W8 | No command turns "while signal X was 1" into a scope. `investigate --events --field` finds the edges, but it does not list episodes, and its times carry no date. | `investigate uds BMS 2101 --events --field BMS_MAIN_RELAY --date 2026-08-08` prints `11:41:07 1 → 0`, the relay opening that wrote the record, in 3 s. Over `--since 2026-08-08 --until 2026-08-11` the list reads `17:53:21 1 → 0` then `09:36:44 0 → 1` with no date, and the 2026-08-10 charge shows `13:13:02 1 → 0` at a session start. `--dwell` gives one row per bit: `B14:0 sustained, 1 episode, median-on 3760.6 s` for 2026-08-10 (62.7 min, the record's 62), but `2 episodes, 11120 s` for 2026-08-08 (a median over a day, not a window). | The edge times give the window ends, so the six windows no longer need a table read. A person still types them into `--since` and `--until`, and a window that starts before the scope has no start edge. |
 | W9 | `align` refuses one selector, and `signal` has no `--csv`. | `align BMS:2101:SOC_BMS --csv` answers `need at least two signals to align`. The run above added `BMS_MAIN_RELAY` as a second column only to get a table. | One signal over time cannot go to `awk` without a filler column or a JSON parser. |
 | W10 | `captures uds --sessions` takes no query. | `captures uds BMS 21F2 --sessions` answers `--summary/--sessions/… do not take a QUERY argument`. | "Which sessions hold this PID" has no direct answer. |
 | W11 | A signal name over the 31 bytes that WiCAN firmware v6 keeps passes `pids upsert-param` and `validate pids`. | `LAST_CYCLE_REMAINING_ENERGY_START` (33 bytes) passed both. Only `scripts/gen/gen_autopid.py` refused it (`interop/autopid/v6.py`), and only for the file that includes unverified signals. | The name is rejected at release time, or when someone verifies the signal. |
@@ -109,8 +110,10 @@ that needs code.
 
 10. **Add `--while ECU:PID:SIGNAL=VALUE` to the scope flags** (`cli/args/scope.py`). It keeps
     the samples inside the episodes where the signal holds the value. With `--episodes` the
-    command prints one row or one statistics block per episode. First check what
-    `investigate --dwell` already computes, and reuse its episode code.
+    command prints one row or one statistics block per episode. Reuse the episode code of
+    `investigate --dwell`, which already pairs the edges. Until then, give `--events --field`
+    and `--dwell` a date on each row and a per-episode list (start, end, duration) in the table
+    and in `--json`, as `--dwell` pairs the edges today and prints only their median.
 11. **Let `align` take one selector**, or give `signal` a `--csv` flag. Pick one.
 12. **Let `captures uds --sessions` take a query** and list only the sessions that hold it.
 
@@ -143,7 +146,7 @@ Items 1 to 5 and 8 to 10 need a row in `docs/concepts/analysis-commands.md`, and
 | 1 | 8, 9 | A two-line fix and one flag. The gap already produced a wrong note. |
 | 2 | 1, 5, 6 | Small, and they remove two of three runs per cycle and a misleading `n` |
 | 3 | 2, 3, 4 | They make histogram and integral signals checkable with no export |
-| 4 | 10 | The largest change, and the largest time saving per cycle |
+| 4 | 10 | The largest change, and the largest time saving per cycle. Its dated episode list is the small first step |
 | 5 | 11, 12, 13 | Convenience and an earlier warning |
 
 ## Non-goals
