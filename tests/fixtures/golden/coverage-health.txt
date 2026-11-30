@@ -1,0 +1,10 @@
+
+Signal health — 2 of 3 signal(s) with findings (2 monotonic)
+
+  ALPHA 22F001
+    ALPHA_RAMP (verified)
+      monotonic     only moves one way (10 to 79); name it a counter or check the offset
+  BETA 22F002
+    BETA_RAMP (verified)
+      monotonic     only moves one way (10 to 79); name it a counter or check the offset
+

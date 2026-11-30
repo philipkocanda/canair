@@ -6,12 +6,27 @@ rendering — so every finding category is unit-testable on a literal payload.
 
 from typing import NotRequired, TypedDict
 
+from canair.analysis.align import DEFAULT_JOIN_TOL_S, TimePoint, prepare_series
+from canair.analysis.corrmatrix import best_partners
+from canair.analysis.cross_signal import build_param_series
+from canair.analysis.signal_range import (
+    Finding,
+    constant_finding,
+    monotonic_finding,
+    range_finding,
+    reads_narrower_signed,
+    session_level_finding,
+)
+from canair.analysis.stats import is_trend_only
 from canair.analysis.support_fields import FieldFit, known_fields, solve_fields
+from canair.captures.types import CaptureEntry
+from canair.expression.decoding import decode_payload
 from canair.uds.byteindex import (
     declared_bits,
     extract_byte_indices,
     mapped_offsets,
     payload_index_to_wican,
+    payload_to_wican_bytes,
     payload_to_wican_frame,
     references_full_byte,
 )
@@ -321,3 +336,101 @@ def _apply_support_map(out: PidAnalysis, rm: ResolvedMap, parameters: dict, payl
         "map_bytes": map_bytes,
         "not_signal_bytes": not_signal,
     }
+
+
+# ── Signal health (``--health``) ────────────────────────────────────────────
+
+# A partner check that joins fewer rows than this is not evidence.
+PARTNER_MIN_N = 30
+
+SignalKey = tuple[str, str, str]  # (ECU, PID, signal)
+
+
+def numeric_series(lp, params: dict) -> dict[str, list[TimePoint]]:
+    """One series per signal of the PID, keyed by its bare name."""
+    prefix = f"{lp.ecu}:{lp.pid}:"
+    return {k.removeprefix(prefix): v for k, v in build_param_series(lp, params).items()}
+
+
+def untimed_values(entries: list[CaptureEntry], name: str, param: dict) -> list[float]:
+    """What the signal decodes to in captures that carry no time."""
+    out: list[float] = []
+    for e in entries:
+        decoded = decode_payload(payload_to_wican_bytes(str(e["payload"])), {name: param}).get(name)
+        if decoded and decoded.get("value") is not None:
+            out.append(decoded["value"])
+    return out
+
+
+def signal_findings(
+    name: str,
+    param: dict,
+    points: list[TimePoint],
+    duplicates: dict[str, list[str]],
+    untimed: list[CaptureEntry],
+) -> list[Finding]:
+    values = [tp.value for tp in points]
+    found = [
+        range_finding(values + untimed_values(untimed, name, param), param),
+        constant_finding(values),
+        session_level_finding(points),
+        monotonic_finding(name, param, values),
+    ]
+    twins = duplicates.get(name)
+    if twins:
+        found.append(
+            Finding(
+                "duplicate", f"decodes the same value as {', '.join(twins)}", {"same_as": twins}
+            )
+        )
+    return [f for f in found if f is not None]
+
+
+def signed_findings(
+    candidates: dict[SignalKey, list[TimePoint]], anchors: dict[str, list[TimePoint]]
+) -> dict[SignalKey, Finding]:
+    """For each byte that reads narrower signed, whether a partner fits the signed reading better."""
+    prepared = {
+        label: prepare_series(s) for label, s in anchors.items() if not is_trend_only(_values(s))
+    }
+    out: dict[SignalKey, Finding] = {}
+    for key, points in candidates.items():
+        signed = reads_narrower_signed(points)
+        if signed is None:
+            continue
+        ecu, pid, _ = key
+        own = f"{ecu}:{pid}:"
+        others = {label: ps for label, ps in prepared.items() if not label.startswith(own)}
+        found = best_partners(
+            {"unsigned": prepare_series(points), "signed": prepare_series(signed)},
+            others,
+            DEFAULT_JOIN_TOL_S,
+            PARTNER_MIN_N,
+        )
+        raw, fixed = found["unsigned"], found["signed"]
+        span = (
+            f"reads {_num(min(tp.value for tp in signed))} to {_num(max(tp.value for tp in signed))}"
+            f" signed, {_num(min(_values(points)))} to {_num(max(_values(points)))} unsigned"
+        )
+        if not fixed:
+            out[key] = Finding("signed", f"{span}; no partner signal to confirm", {})
+        elif not raw or fixed[0].score > raw[0].score:
+            was = f", unsigned r={raw[0].r:+.3f}" if raw else ""
+            out[key] = Finding(
+                "signed",
+                f"{span}; signed fits {fixed[0].label} better (r={fixed[0].r:+.3f}{was})",
+                {
+                    "partner": fixed[0].label,
+                    "r_signed": fixed[0].r,
+                    "r_unsigned": raw[0].r if raw else None,
+                },
+            )
+    return out
+
+
+def _values(points: list[TimePoint]) -> list[float]:
+    return [tp.value for tp in points]
+
+
+def _num(x: float) -> str:
+    return str(int(x)) if x == int(x) else f"{x:.4g}"

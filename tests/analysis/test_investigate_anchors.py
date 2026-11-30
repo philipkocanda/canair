@@ -6,7 +6,8 @@ import random
 from datetime import datetime, timedelta
 
 from canair.analysis.align import TimePoint, prepare_series
-from canair.cli.commands.investigate.report import best_anchors, signed_reading, signed_wins
+from canair.analysis.signal_range import signed_reading
+from canair.cli.commands.investigate.report import best_anchors, signed_wins
 
 BASE = datetime(2026, 7, 22, 9, 0, 0)
 

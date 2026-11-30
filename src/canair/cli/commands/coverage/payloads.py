@@ -27,11 +27,19 @@ Selection rules (each one a regression that once misreported a gap):
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import TypedDict
 
+from canair.analysis.align import (
+    TimePoint,
+    discover_signal_specs,
+    load_signal_captures,
+)
+from canair.analysis.cross_signal import build_param_series
 from canair.captures.build import IMPORT_TRANSPORT
-from canair.captures.dates import filter_by_date_range, filter_by_text
+from canair.captures.dates import entry_datetime, filter_by_date_range, filter_by_text
 from canair.captures.store import load_all_captures
+from canair.captures.types import CaptureEntry
 from canair.cli.profile_context import active
 from canair.dtc.snapshot import did_replies
 from canair.uds.echo import request_echo
@@ -268,3 +276,57 @@ def load_representative_payloads(
 ) -> dict[PidKey, RepresentativePayload]:
     """:func:`representative_payloads` over the active profile's captures, in scope."""
     return load_coverage_captures(since, until, state, label, **kwargs).payloads
+
+
+@dataclass(frozen=True)
+class CaptureScope:
+    """The date, state and label window and the store rows that every load here shares."""
+
+    since: date | datetime | None
+    until: date | datetime | None
+    state: str | None
+    label: str | None
+    entries: list[CaptureEntry]
+
+    def load(self, specs: list[tuple[str, str]]):
+        return load_signal_captures(
+            specs,
+            since=self.since,
+            until=self.until,
+            state=self.state,
+            label=self.label,
+            entries=self.entries,
+            profile=active(),
+        )
+
+    def untimed(self) -> dict[tuple[str, str], list[CaptureEntry]]:
+        """Payload captures with no usable time, by ``(ECU, PID)``: no join, but they decode."""
+        rows = filter_by_date_range(self.entries, self.since, self.until)
+        rows = filter_by_text(rows, state=self.state, label=self.label, profile=active())
+        out: dict[tuple[str, str], list[CaptureEntry]] = {}
+        for e in rows:
+            if e.get("payload") and entry_datetime(e) is None:
+                key = (str(e.get("ecu", "")).upper(), str(e.get("pid", "")).upper())
+                out.setdefault(key, []).append(e)
+        return out
+
+    def every_spec(self) -> list[tuple[str, str]]:
+        return discover_signal_specs(
+            None,
+            since=self.since,
+            until=self.until,
+            state=self.state,
+            label=self.label,
+            entries=self.entries,
+            profile=active(),
+        )
+
+
+def every_signal(ecu_index: dict, scope: CaptureScope) -> dict[str, list[TimePoint]]:
+    """Every signal of every PID in scope, for the partner check."""
+    anchors: dict[str, list[TimePoint]] = {}
+    for (ecu, pid), lp in scope.load(scope.every_spec()).items():
+        params = ecu_index.get(ecu, {}).get("pids", {}).get(pid, {}).get("parameters", {})
+        if lp.captures and params:
+            anchors.update(build_param_series(lp, params))
+    return anchors

@@ -27,6 +27,7 @@ from canair.analysis.cross_signal import byte_state_buckets as _byte_state_bucke
 from canair.analysis.fill import forced_hold_warning
 from canair.analysis.physical.bands import resolve_physical_bands
 from canair.analysis.physical.unit_guess import resolve_unit_candidates
+from canair.analysis.signal_range import signed_reading
 from canair.analysis.stats import is_trend_only
 from canair.analysis.triage import detect_words, triage_byte
 from canair.captures.keepmode import scope_is_keep_changes, scope_is_keep_unique
@@ -53,7 +54,6 @@ from .report import (
     _word_expr,
     anchor_fields,
     best_anchors,
-    signed_reading,
     signed_wins,
 )
 from .support_map import run_support_map

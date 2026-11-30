@@ -144,6 +144,29 @@ one value of the page, and it becomes a signal when you define it. An `EXACT` sp
 field that nobody has decoded yet. See
 [field maps](../concepts/analysis-techniques.md#field-maps-one-bit-per-parameter).
 
+### Audit the values you defined
+
+`canair coverage` reads bytes. `canair coverage --health` reads the **values** that your
+definitions decode across the saved captures, and names what looks wrong:
+
+```bash
+canair coverage --health               # every signal of every PID
+canair coverage --health MyECU 2101    # one PID; scope flags and --json work too
+```
+
+| Finding | Meaning |
+|---|---|
+| `range` | a value outside the signal's own `min` / `max`, in a timed or an untimed capture |
+| `constant` | one value in every row (at least 20 rows) |
+| `session_level` | the value holds still inside a recording and differs between recordings |
+| `monotonic` | the value only rises or only falls, and its name or unit does not say it counts |
+| `duplicate` | another signal on the same PID decodes the same value in every capture |
+| `signed` | a byte read unsigned that spans far less when read signed. With a partner signal on another PID, the line says which reading fits it better |
+
+A finding is a question, not a verdict. A flag that never sets is `constant`, and a counter named
+`TRIP` that only rises is correct. Check the signal on the car before you change it, and fix it
+with `canair pids`.
+
 Unmapped bytes are your next research leads. Loop back to [capture](05-capture.md) and
 [analyze](06-analyze.md).
 

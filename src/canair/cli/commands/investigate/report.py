@@ -130,20 +130,6 @@ def best_anchors(
     return hits
 
 
-def signed_reading(series: list[TimePoint]) -> list[TimePoint] | None:
-    """The series read as a signed byte, or ``None`` when no sample reaches 128.
-
-    A signed byte (a temperature below zero, a reverse speed) wraps to 255 as an unsigned
-    one, which hides its link to anything that moves smoothly through zero.
-    """
-    if not any(tp.value >= 128 for tp in series):
-        return None
-    return [
-        TimePoint(tp.dt, tp.value - 256 if tp.value >= 128 else tp.value, tp.hold_until)
-        for tp in series
-    ]
-
-
 def signed_wins(unsigned: list[AnchorHit], signed: list[AnchorHit]) -> bool:
     """True when the signed reading of a byte has the better-evidenced anchor."""
     return bool(signed) and (not unsigned or signed[0].score > unsigned[0].score)

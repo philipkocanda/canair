@@ -6,7 +6,7 @@
 
 ```
 usage: canair coverage [-h] [--all] [--unmapped] [--unverified] [--bitfields]
-                       [--no-capture] [--json] [--notation NAME]
+                       [--no-capture] [--health] [--json] [--notation NAME]
                        [--since WHEN] [--until WHEN] [--date YYYY-MM-DD]
                        [--today] [--last-sessions [N]] [--last-session]
                        [--state STATE] [--label SUBSTR]
@@ -28,6 +28,10 @@ options:
                        bitfields). A byte some signal also reads whole is
                        still reported, flagged '(also read whole)'
   --no-capture         Only report PIDs with params but no capture
+  --health             Audit the values the defined signals decode instead of
+                       the bytes they read: values outside min/max, constant,
+                       moving only between recordings, only rising,
+                       duplicated, or a byte that reads better signed
   --json               Output as JSON
   --notation NAME      byte-index notation for output labels: wican (default),
                        isotp, torque, bix. Overrides the display.byte_notation
@@ -64,6 +68,7 @@ scoping:
   canair coverage --unmapped      # only unmapped-byte findings
   canair coverage --unverified    # only bytes mapped by an unverified param
   canair coverage --no-capture    # only PIDs missing captures
+  canair coverage --health        # audit the values the defined signals decode
   canair coverage --all           # include fully-mapped PIDs too
   canair coverage --json          # machine-readable output
   canair coverage --until 2026-08-01  # lengths as of that date

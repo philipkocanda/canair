@@ -54,6 +54,7 @@ FROZEN_UNTIL = "2026-08-02"
 #   decode-value-ranges-real   the same against real definitions: the `scope:`
 #                              line and the `(constant)` annotation, neither of
 #                              which the fixture profile can produce
+#   coverage-health            the signal health view over values the definitions decode
 #   decode-compact             the aligned one-row-per-capture renderer
 #   decode-stats               the n/distinct/mean/median/stdev block
 #   decode-stats-by-state      the --group-by state variant (per-segment headers)
@@ -81,6 +82,7 @@ CASES: list[tuple[str, str, list[str]]] = [
         ["decode", "BMS", "2105", "--until", FROZEN_UNTIL],
     ),
     ("decode-compact", SINGLE_FRAME_PROFILE, ["decode", "ALPHA", "22F001", "--compact"]),
+    ("coverage-health", SINGLE_FRAME_PROFILE, ["coverage", "--health"]),
     ("decode-stats", SINGLE_FRAME_PROFILE, ["decode", "ALPHA", "22F001", "--stats"]),
     (
         "decode-stats-by-state",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -144,4 +145,28 @@ def render_text(results: Sequence[CoverageEntry], notation_arg: str | None, scop
                 f"      {ansi.RED}PAST END{ansi.RESET} {reads} "
                 f"{ansi.DIM}— payload ends at {last}{ansi.RESET}"
             )
+    print()
+
+
+def render_health(rows, checked: int, scoped: bool) -> None:
+    kinds = Counter(f.kind for *_, found in rows for f in found)
+    in_scope = " in scope" if scoped else ""
+    if not rows:
+        print(f"No signal findings among {checked} signal(s) checked{in_scope}.")
+        return
+    summary = ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))
+    print(
+        f"\n{ansi.BOLD}Signal health{ansi.RESET} — {len(rows)} of {checked} signal(s) with "
+        f"findings{in_scope} ({summary})\n"
+    )
+    last = None
+    for ecu, pid, name, verified, findings in rows:
+        if (ecu, pid) != last:
+            print(f"  {ansi.BOLD}{ansi.CYAN}{ecu} {pid}{ansi.RESET}")
+            last = (ecu, pid)
+        mark = f" {ansi.DIM}(verified){ansi.RESET}" if verified else ""
+        print(f"    {ansi.BOLD}{name}{ansi.RESET}{mark}")
+        for f in findings:
+            color = ansi.RED if f.kind in ("range", "signed") and verified else ansi.YELLOW
+            print(f"      {color}{f.kind:<13}{ansi.RESET} {ansi.DIM}{f.detail}{ansi.RESET}")
     print()

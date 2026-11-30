@@ -171,7 +171,7 @@ For SecurityAccess with a user-supplied key, see
 | `canair hunt` | Find which byte is a known signal. |
 | `canair investigate` | Report on every byte of a PID, an ECU or the whole profile. |
 | `canair search` | Find a string, VIN or byte pattern in the captures. |
-| `canair coverage` | Find decoding gaps in the PID definitions (alias: `cov`). |
+| `canair coverage` | Find decoding gaps in the PID definitions, or odd values with `--health` (alias: `cov`). |
 | `canair research` | Show the open reverse-engineering backlog. |
 
 [Which analysis command when](https://philipkocanda.github.io/canair/concepts/analysis-commands/)
