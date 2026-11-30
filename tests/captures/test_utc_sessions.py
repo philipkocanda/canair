@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import UTC, date, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -151,3 +152,56 @@ class TestScope:
         rows = flatten_session(Path("2026-10-24.json"), 0, session, rx_index={}, profile=active())
         ((_key, anchor),) = session_anchors(rows).items()
         assert anchor == datetime(2026, 10, 24, 23, 59, 58, 500000, tzinfo=UTC)
+
+
+class _FakeClock:
+    """``time.time()`` that steps by ``step_s`` from ``start``, one reading per call."""
+
+    def __init__(self, start: datetime, step_s: float) -> None:
+        self.now = start.timestamp()
+        self.step_s = step_s
+
+    def __call__(self) -> float:
+        self.now += self.step_s
+        return self.now
+
+
+# A recording that crosses local midnight, the hour Amsterdam repeats (2026-10-25,
+# 02:00-03:00 twice) and the hour it skips (2026-03-29, 02:00-03:00 missing).
+SPANS = {
+    "midnight": datetime(2026, 7, 22, 21, 40, tzinfo=UTC),  # 23:40 local
+    "repeated_hour": datetime(2026, 10, 24, 23, 40, tzinfo=UTC),  # 01:40 local, summer time
+    "skipped_hour": datetime(2026, 3, 29, 0, 40, tzinfo=UTC),  # 01:40 local, winter time
+}
+
+
+class TestRecordingAcrossClockChanges:
+    @pytest.mark.parametrize("span", sorted(SPANS))
+    def test_one_session_with_strictly_increasing_offsets(self, tmp_path, monkeypatch, span):
+        from canair.captures import clock as clock_module
+        from canair.captures import io as capture_io
+        from canair.captures.journal import CaptureJournal
+        from canair.captures.store import load_all_captures
+
+        monkeypatch.setenv("TZ", "Europe/Amsterdam")
+        time.tzset()
+        try:
+            fake = _FakeClock(SPANS[span], 30.0)  # a poll every 30 s, for two hours
+            monkeypatch.setattr(clock_module._time, "time", fake)
+            journal = CaptureJournal.open(tmp_path, label=span, profile=active())
+            for n in range(240):
+                journal.append("0x7EC", "2101", f"6101{n % 256:02X}")
+            journal.reconcile()
+            files = sorted(tmp_path.glob("*.json"))
+            assert len(files) == 1
+            (session,) = capture_io.load_capture_file(files[0])["sessions"]
+            offsets = [c["t_ms"] for c in session["captures"]]
+            assert len(offsets) == 240
+            assert all(b > a for a, b in pairwise(offsets))
+            assert all(b - a == 30_000 for a, b in pairwise(offsets))
+            rows = load_all_captures(tmp_path, profile=active())
+            epochs = [r["epoch_s"] for r in rows]
+            assert all(b - a == pytest.approx(30.0) for a, b in pairwise(epochs))
+        finally:
+            monkeypatch.undo()
+            time.tzset()

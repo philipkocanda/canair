@@ -436,11 +436,13 @@ class TestReport:
 
         from canair.captures import io as capture_io
         from canair.captures.build import build_manual_session
+        from canair.captures.clock import open_clock
         from canair.validation._common import CAPTURES_SCHEMA_FILE
         from canair.validation.captures import validate_captures_file
 
         sweep = classify_round(_result((0x7EC, "7E00"), (0x7C8, "7E00")), ECUS, time="12:00:00")
-        capture = round_to_capture(sweep, 0x7DF, "3E00")
+        clock = open_clock()
+        capture = round_to_capture(sweep, 0x7DF, "3E00", clock)
         assert capture["pid"] == "discover functional 7DF 3E00"
         entries = capture["scan_results"]["responding"]
         assert entries[0] == {
@@ -450,10 +452,8 @@ class TestReport:
             "notes": "Raw: 7E00",
         }
         assert capture["scan_results"]["notes"] == "Silent: AVN, IGPM"
-        session = build_manual_session(
-            [capture], label="t", date="2026-10-31", transport="slcan-tcp"
-        )
-        path = tmp_path / "2026-10-31.json"
+        session = build_manual_session([capture], label="t", clock=clock, transport="slcan-tcp")
+        path = tmp_path / f"{session['date']}.json"
         capture_io.dump_capture_file(path, {"sessions": [session]})
         validator = Draft202012Validator(json.loads(CAPTURES_SCHEMA_FILE.read_text()))
         assert validate_captures_file(path, validator, set()) == []

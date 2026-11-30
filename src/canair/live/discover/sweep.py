@@ -14,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from canair.captures.clock import SessionClock, utc_text
 from canair.captures.types import CaptureRecord, RespondingEntry, ScanResults
 from canair.transport.functional import FunctionalResult
 from canair.uds.addressing import AddressingMode, physical_request_id
@@ -94,13 +95,14 @@ class SweepRound:
     """Everything one functional request showed."""
 
     index: int
-    time: str
+    time: str  # the display zone's HH:MM:SS, for the report
     responders: list[Responder] = field(default_factory=list)
     silent: list[SilentEcu] = field(default_factory=list)
     other: list[OtherMessage] = field(default_factory=list)
     lost: int = 0
     # Caveats from the transport (FunctionalResult.notes).
     notes: list[str] = field(default_factory=list)
+    at: float | None = None  # when the request was sent, epoch seconds
 
 
 class _Reply(NamedTuple):
@@ -125,6 +127,7 @@ def classify_round(
     *,
     index: int = 1,
     time: str = "",
+    at: float | None = None,
     rx_offset: int = 0x08,
     mode: AddressingMode = AddressingMode.NORMAL_11BIT,
 ) -> SweepRound:
@@ -143,7 +146,7 @@ def classify_round(
     by_rx = {int(entry["rx_id"]): (tx, entry) for tx, entry in ecus.items()}
     by_tx = {tx: entry["address"] for tx, entry in ecus.items() if "address" in entry}
 
-    sweep = SweepRound(index=index, time=time, lost=result.lost, notes=list(result.notes))
+    sweep = SweepRound(index=index, time=time, lost=result.lost, notes=list(result.notes), at=at)
     pending: dict[int, int] = {}
     last_pending: dict[int, _Reply] = {}
     final: dict[int, _Reply] = {}
@@ -224,7 +227,7 @@ def round_to_json(sweep: SweepRound) -> dict[str, Any]:
     """The ``--json`` form of one round."""
     return {
         "round": sweep.index,
-        "time": sweep.time,
+        "timestamp": utc_text(sweep.at),
         "responders": [
             {
                 "rx": hex_id(r.rx_id),
@@ -260,7 +263,9 @@ def capture_pid(functional_id: int, request_hex: str) -> str:
     return f"discover functional {functional_id:X} {request_hex.upper()}"
 
 
-def round_to_capture(sweep: SweepRound, functional_id: int, request_hex: str) -> CaptureRecord:
+def round_to_capture(
+    sweep: SweepRound, functional_id: int, request_hex: str, clock: SessionClock
+) -> CaptureRecord:
     """One round as a discover-style capture: ``rx: broadcast``, one entry per responder.
 
     Each responder's ``tx`` is its physical request id (the request itself went to
@@ -284,7 +289,7 @@ def round_to_capture(sweep: SweepRound, functional_id: int, request_hex: str) ->
         results["rejected"] = f"{len(sweep.silent)} known ECUs silent"
         results["notes"] = "Silent: " + ", ".join(s.name for s in sweep.silent)
     capture: CaptureRecord = {"rx": "broadcast", "pid": capture_pid(functional_id, request_hex)}
-    if sweep.time:
-        capture["time"] = sweep.time
+    if sweep.at is not None:
+        capture["t_ms"] = clock.stamp(sweep.at)
     capture["scan_results"] = results
     return capture

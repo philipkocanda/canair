@@ -39,7 +39,6 @@ from datetime import date, datetime, timedelta
 from typing import Any, Literal, NotRequired, TypedDict, cast, get_args
 
 from canair.captures.clock import parse_offset_ms, session_clock
-from canair.states.spans import parse_time_key
 
 LinkEventKind = Literal["disconnect", "paused", "ecu_silent", "unpolled", "backoff", "resync"]
 LINK_EVENT_KINDS: tuple[LinkEventKind, ...] = get_args(LinkEventKind)
@@ -122,10 +121,14 @@ def _count(value: Any, minimum: int) -> int | None:
 def _event_from_record(rec: Mapping[str, Any]) -> LinkEvent | None:
     """The validated event a journal record opens, or None when it is not one."""
     kind = rec.get("kind")
-    at = rec.get("at")
-    if kind not in LINK_EVENT_KINDS or parse_time_key(at) is None:
+    if kind not in LINK_EVENT_KINDS or event_ms(rec) is None:
         return None
-    event: LinkEvent = {"at": str(at), "kind": kind}
+    # The stored form of the record's clock: a version 2 journal's at_ms, else a legacy at.
+    event: LinkEvent = (
+        {"at_ms": rec["at_ms"], "kind": kind}
+        if "at_ms" in rec
+        else {"at": str(rec.get("at")), "kind": kind}
+    )
     rx = rec.get("rx")
     if kind in (ECU_SILENT, UNPOLLED, BACKOFF):
         if not is_rx(rx):
@@ -151,14 +154,16 @@ def _event_from_record(rec: Mapping[str, Any]) -> LinkEvent | None:
 def events_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str) -> dict[str, list]:
     """Pair a journal's ``event``/``event_end`` records into per-day ``link_events`` lists.
 
-    An interval event's start carries an ``id`` its end repeats. An unmatched start stays
+    A version 2 journal's records carry ``at_ms`` and no date, so they all land under
+    ``fallback_date``: one session. An interval event's start carries an ``id`` its end
+    repeats. An unmatched start stays
     open (``until`` absent: it lasted until the recording ended); an unmatched end is
     ignored. An interval ending on a later day than it began is split the way a session's
     captures are: open-ended on its start day, then from midnight to its end on the next
     (and every whole day between, open-ended). Each day's list is sorted by ``at``.
     """
     starts: dict[Any, tuple[str, LinkEvent]] = {}
-    ends: dict[Any, tuple[str, str]] = {}
+    ends: dict[Any, tuple[str, str | int]] = {}
     placed: list[tuple[str, LinkEvent]] = []
     for rec in records:
         rtype = rec.get("type")
@@ -171,8 +176,10 @@ def events_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str) -> 
                 starts[rec["id"]] = (rdate, event)
             placed.append((rdate, event))
         elif rtype == JOURNAL_EVENT_END and rec.get("id") is not None:
-            if parse_time_key(rec.get("at")) is not None:
-                ends[rec["id"]] = (rdate, str(rec["at"]))
+            if "at_ms" in rec and event_ms(rec) is not None:
+                ends[rec["id"]] = (rdate, rec["at_ms"])
+            elif event_ms(rec) is not None:
+                ends[rec["id"]] = (rdate, str(rec.get("at")))
 
     by_day: dict[str, list] = {}
     for rdate, event in placed:
@@ -182,6 +189,9 @@ def events_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str) -> 
         if end is None:
             continue
         end_day, end_at = end
+        if isinstance(end_at, int):  # version 2: one session, so one day
+            event["until_ms"] = end_at
+            continue
         if end_day == start_day:
             event["until"] = end_at
             continue
@@ -191,7 +201,7 @@ def events_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str) -> 
                 copy["until"] = end_at
             by_day.setdefault(day, []).append(copy)
     for events in by_day.values():
-        events.sort(key=lambda e: parse_time_key(e.get("at")) or 0.0)
+        events.sort(key=lambda e: event_ms(e) or 0.0)
     return by_day
 
 

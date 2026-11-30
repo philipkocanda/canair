@@ -29,9 +29,8 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, Literal, NotRequired, TypedDict, get_args
 
-from canair.captures.clock import SessionClock, legacy_clock, session_clock, stamp
+from canair.captures.clock import SessionClock, legacy_clock, session_clock, utc_clock
 from canair.captures.link_events import event_ms, is_rx
-from canair.states.spans import parse_time_key
 
 ActuationKind = Literal["iocontrol", "routine"]
 ACTUATION_KINDS: tuple[ActuationKind, ...] = get_args(ActuationKind)
@@ -73,7 +72,6 @@ class Actuation(TypedDict):
 
 
 def actuation_record(
-    at: datetime,
     rx: str,
     kind: ActuationKind,
     ident: str,
@@ -84,11 +82,10 @@ def actuation_record(
     response: str | None = None,
     nrc: int | None = None,
 ) -> dict:
-    """The journal record of one actuation (``date`` and ``at`` from ``at``)."""
+    """The journal record of one actuation; the journal stamps when it was sent
+    (:meth:`~canair.captures.journal.CaptureJournal.append_actuation`)."""
     rec: dict = {
         "type": JOURNAL_ACTUATION,
-        "date": stamp(at).date,
-        "at": stamp(at).time,
         "rx": rx,
         "kind": kind,
         "id": ident.upper(),
@@ -145,18 +142,21 @@ def _from_record(rec: Mapping[str, Any], clock: SessionClock) -> Actuation | Non
     return entry
 
 
+# The clock form of a journal record: a version 2 record has at_ms, a version 1 one a legacy at.
+_RECORD_UTC, _RECORD_LEGACY = utc_clock(0), legacy_clock(None)
+
+
 def actuations_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str) -> dict[str, list]:
     """A journal's ``actuation`` records as per-day ``actuations`` lists, each sorted by ``at``."""
     by_day: dict[str, list] = {}
-    clock = legacy_clock(None)
     for rec in records:
         if rec.get("type") != JOURNAL_ACTUATION:
             continue
-        entry = _from_record(rec, clock)
+        entry = _from_record(rec, _RECORD_UTC if "at_ms" in rec else _RECORD_LEGACY)
         if entry is not None:
             by_day.setdefault(str(rec.get("date") or fallback_date), []).append(entry)
     for entries in by_day.values():
-        entries.sort(key=lambda e: parse_time_key(e.get("at")) or 0.0)
+        entries.sort(key=lambda e: event_ms(e) or 0.0)
     return by_day
 
 

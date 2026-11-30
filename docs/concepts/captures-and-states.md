@@ -130,7 +130,8 @@ sample. Expiry counts **poll cycles, not seconds**, so it scales with how many E
 ## Journaling — you won't lose data
 
 Saves are **journaled**. canair writes them to a write-ahead log under `captures/.journal/` as
-they stream. It reconciles them into the dated capture file when the session exits. A killed,
+they stream. It reconciles them into the dated capture file when the session exits. One
+recording becomes one session, also when it runs past midnight. A killed,
 crashed or disconnected session is therefore never lost:
 
 ```bash

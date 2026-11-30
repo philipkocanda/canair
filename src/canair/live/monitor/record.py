@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import contextlib
 import io
+import time
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
-from canair.captures.clock import stamp
 from canair.captures.keepmode import KEEP_CHANGES, KEEP_LAST
 from canair.captures.types import Quality
 from canair.expression.results import EcuFrame
+from canair.render.clock import format_epoch
 
 from ...states.tokens import parse_states
 from .history import PayloadHistory, extend_runs
@@ -54,7 +55,7 @@ class MonitorRecorder:
         self.hex_history: PayloadHistory = {}
         # The rows an on-demand save writes when no journal is recording them,
         # kept by the keep-mode (every poll, or only value-transitions).
-        self.save_history: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        self.save_history: dict[tuple[str, str], list[tuple[str, float]]] = {}
         # High-water mark of payloads already written by a non-journal on-demand
         # save (the fallback --save-off path), per PID key. Repeated 's' presses
         # only write rows beyond this, so a payload is never saved twice in one run.
@@ -159,22 +160,20 @@ class MonitorRecorder:
                 if sig not in self._seen_payloads:
                     self._seen_payloads.add(sig)
                     self.unique_frames += 1
-                # Per-PID acquisition timestamp (moment the response arrived),
-                # millisecond precision, so sequentially-polled PIDs keep skew.
-                # Also carry the acquisition date so a monitor session crossing
-                # midnight reconciles into the correct per-day capture files.
-                acq = entry.get("acquired_at")
-                ts_date, ts = stamp(acq or None)
+                # Per-PID acquisition time (the moment the response arrived), kept to
+                # the millisecond, so sequentially-polled PIDs keep their skew.
+                acq = entry.get("acquired_at") or time.time()
+                ts = format_epoch(acq, "%H:%M:%S", ms=True)  # the live view's run label
                 keep_n = c.keep_n if c.keep_mode == KEEP_LAST else None
                 if self.journal is not None:
                     # Journaled: the write-ahead log is the source of truth on exit,
                     # so skip the redundant in-memory save_history growth.
                     with contextlib.suppress(Exception):
-                        self.journal.append(c._ecu_ref(ecu_label), entry["pid"], raw, ts, ts_date)
+                        self.journal.append(c._ecu_ref(ecu_label), entry["pid"], raw, acq)
                 else:
                     rows = self.save_history.setdefault(key, [])
                     if c.keep_mode != KEEP_CHANGES or not rows or rows[-1][0] != raw:
-                        rows.append((raw, ts))
+                        rows.append((raw, acq))
                         if keep_n and len(rows) > keep_n:
                             del rows[:-keep_n]
                 extend_runs(self.hex_history.setdefault(key, []), raw, ts, limit=keep_n)
@@ -318,7 +317,7 @@ class MonitorRecorder:
         # 's' presses re-merge the full history, so without this a payload would
         # be written once per press. The high-water mark is per PID; advance it
         # by the number of rows written so the next press starts after them.
-        new_merged: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        new_merged: dict[tuple[str, str], list[tuple[str, float]]] = {}
         for key, entries in merged.items():
             already = self._saved_counts.get(key, 0)
             fresh = entries[already:]

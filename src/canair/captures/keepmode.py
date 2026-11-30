@@ -171,8 +171,9 @@ def wants_save(
     return bool(save or label is not None or state is not None or notes is not None)
 
 
-#: A journal's payload row: (ecu, pid, hex, time, date, elapsed_ms).
-JournalRow = tuple[str, str, str, str, str, int | None]
+#: A journal's payload row: (ecu, pid, hex, time, date, elapsed_ms). ``time`` is the ``t_ms``
+#: offset of a version 2 journal, or the legacy time string of a version 1 one.
+JournalRow = tuple[str, str, str, str | int, str, int | None]
 
 
 def dedup_rows(rows: list[JournalRow], keep_mode: KeepMode | None) -> list[JournalRow]:

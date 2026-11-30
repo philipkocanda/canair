@@ -19,7 +19,6 @@ from canair.captures.clock import (
     parse_start,
     seconds_between,
     session_clock,
-    stamp,
     utc_clock,
     wall_seconds_between,
     wall_shifted_epoch,
@@ -125,19 +124,6 @@ class TestEpochHelpers:
         shift = timedelta(seconds=3600.5)
         naive = datetime(2026, 10, 25, 2, 30, 0, 250000) + shift
         assert wall_shifted_epoch(at, shift) == naive.timestamp()
-
-
-class TestStamp:
-    def test_writes_the_local_date_and_time(self, zone):
-        at = 1_792_876_716.17
-        local = datetime.fromtimestamp(at)
-        assert stamp(at) == (local.strftime("%Y-%m-%d"), local.strftime("%H:%M:%S.%f")[:-3])
-        assert stamp(at, ms=False).time == local.strftime("%H:%M:%S")
-
-    def test_takes_a_datetime(self):
-        naive = datetime(2026, 7, 22, 9, 0, 0, 123000)
-        assert stamp(naive) == ("2026-07-22", "09:00:00.123")
-        assert stamp(naive.astimezone(UTC)) == ("2026-07-22", "09:00:00.123")
 
 
 # 2026-11-30T14:02:11.250Z

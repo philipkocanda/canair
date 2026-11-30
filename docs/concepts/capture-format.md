@@ -7,22 +7,36 @@ or remove captures, see [Captures & states](captures-and-states.md).
 
 ## File format
 
-Each `captures/YYYY-MM-DD.json` holds one day, as sessions of captures:
+Each `captures/YYYY-MM-DD.json` holds the sessions that started on one day, as sessions of
+captures:
 
 ```json
 {
   "sessions": [
     {
       "date": "2026-04-19",
+      "start": "2026-04-19T12:02:11.250Z",
       "label": "highway pull",
       "vehicle_states": ["driving"],
       "captures": [
-        { "rx": "0x7EC", "pid": "2101", "payload": "6101FFE0…", "time": "14:02:11.480", "elapsed_ms": 47 }
+        { "rx": "0x7EC", "pid": "2101", "payload": "6101FFE0…", "t_ms": 230, "elapsed_ms": 47 }
       ]
     }
   ]
 }
 ```
+
+- **`start`** is the Coordinated Universal Time (UTC) instant the recording opened, with
+  milliseconds and a `Z`. **`t_ms`** is how many milliseconds after `start` the reply arrived.
+  The state spans, link events and actuations below count from `start` the same way (`at_ms`,
+  `until_ms`). **`date`** is the UTC date of `start`, and it names the file. One recording is one
+  session, also when it runs past midnight. No time zone is stored, so a capture file carries no
+  location data, and every machine reads the same instants. canair prints them in your display
+  zone ([Times and time zones](captures-and-states.md#times-and-time-zones)).
+- A **legacy** session, recorded before canair 7, has no `start`. Its `date` is the local date
+  of the recording machine and each capture has a local `time` of day (`14:02:11.480`), with no
+  zone. canair reads it in the zone of the machine that runs the analysis, and a recording that
+  ran past midnight is two sessions. A session never mixes the two forms.
 
 - **`rx`** is the Controller Area Network (CAN) **response** address as a hex string. It is the
   `rx_id` of the electronic control unit (ECU). If the ECU has no `rx_id`, it is the request TX
@@ -60,12 +74,13 @@ milliseconds since the previous poll of the run. Each capture sits on one line. 
 
 ```json
       "captures": [
-        {"rx":"0x7BB","pid":"220100","payload":"62010…","time":"00:00:36.314","repeat_ms":[38822,45093,17789]},
-        {"rx":"0x7A8","pid":"22B001","payload":"62B00…","time":"00:00:36.402"}
+        {"rx":"0x7BB","pid":"220100","payload":"62010…","t_ms":36314,"repeat_ms":[38822,45093,17789]},
+        {"rx":"0x7A8","pid":"22B001","payload":"62B00…","t_ms":36402}
       ]
 ```
 
-The first row stands for four polls: 00:00:36.314, then 38.822 s later, then 45.093 s after that,
+The first row stands for four polls: 36.314 s after the start, then 38.822 s later, then 45.093 s
+after that,
 and so on. canair slots `repeat_ms` repeats back among the rows of the other PIDs by their time.
 `repeat_inline_ms` repeats (in a session stored grouped by PID) follow their row directly.
 
@@ -169,18 +184,19 @@ ECU or one PID:
 
 ```json
 "link_events": [
-  {"at": "14:02:11.400", "until": "14:03:20.900", "kind": "disconnect", "cause": "stale"},
-  {"at": "14:10:05.000", "until": "14:10:41.200", "kind": "ecu_silent", "rx": "0x7EC"},
-  {"at": "14:12:00.000", "until": "14:14:00.000", "kind": "backoff", "rx": "0x7EA", "pid": "22B002", "factor": 4},
-  {"at": "14:15:00.020", "kind": "resync", "count": 2}
+  {"at_ms": 120400, "until_ms": 189900, "kind": "disconnect", "cause": "stale"},
+  {"at_ms": 594000, "until_ms": 630200, "kind": "ecu_silent", "rx": "0x7EC"},
+  {"at_ms": 709000, "until_ms": 829000, "kind": "backoff", "rx": "0x7EA", "pid": "22B002", "factor": 4},
+  {"at_ms": 889020, "kind": "resync", "count": 2}
 ]
 ```
 
 These are **gaps**. Nothing was gathered for their scope, so no stored value is known to have held
 across one.
 
-- **`disconnect`** — No ECU answered coherently from `at` (the last answer before the drop) until
-  `until` (the first answer after it). `cause` is `error` (the connection failed), `stale`
+- **`disconnect`** — No ECU answered coherently from `at_ms` (the last answer before the drop)
+  until `until_ms` (the first answer after it). A legacy session stores `at` and `until` times of
+  day instead. `cause` is `error` (the connection failed), `stale`
   (several poll cycles with no coherent answer) or `manual` (you asked the monitor to reconnect).
 - **`paused`** — Polling was paused (the space key, or a dialog that stops polling while it is
   open).
@@ -198,7 +214,7 @@ These are not gaps, but they explain sparse data:
 - **`resync`** — The transport had to realign a desynchronised ELM327 pipe at that moment (`count`
   when it happened several times in one poll).
 
-An interval with no `until` lasted until the recording ended. canair records events live and never
+An interval with no `until_ms` lasted until the recording ended. canair records events live and never
 derives them from payloads. They are therefore absent on older sessions and on sessions that had
 no trouble. They hold no free text, so no device address ends up in a shared capture file.
 
@@ -226,8 +242,8 @@ the time canair sent it. You can then line up a toggle with the signal changes i
 
 ```json
 "actuations": [
-  {"at": "14:02:11.400", "rx": "0x778", "kind": "iocontrol", "id": "BC0C", "action": "on", "request": "2FBC0C03", "outcome": "ok", "response": "6FBC0C03"},
-  {"at": "14:05:02.010", "rx": "0x7A8", "kind": "routine", "id": "12A1", "action": "start", "request": "310112A1", "outcome": "nrc", "nrc": "0x22"}
+  {"at_ms": 120400, "rx": "0x778", "kind": "iocontrol", "id": "BC0C", "action": "on", "request": "2FBC0C03", "outcome": "ok", "response": "6FBC0C03"},
+  {"at_ms": 291010, "rx": "0x7A8", "kind": "routine", "id": "12A1", "action": "start", "request": "310112A1", "outcome": "nrc", "nrc": "0x22"}
 ]
 ```
 

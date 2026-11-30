@@ -58,11 +58,14 @@ options:
   --notes NOTES         Session notes (context, source/attribution)
   --capture-note CAPTURE_NOTE
                         Per-capture note applied to each imported payload
-  --time HH:MM:SS       Capture time (default: the import instant, like --date
-                        defaults to today). A payload capture is always
-                        timestamped so it can participate in time-aligned
-                        analysis. With --from-log: the first reply's time
-  --date YYYY-MM-DD     Capture date (default: today; sets the target file)
+  --time HH:MM:SS       Capture time in the display zone (default: the import
+                        instant, like --date defaults to today). A payload
+                        capture is always timestamped so it can participate in
+                        time-aligned analysis. With --from-log: the first
+                        reply's time
+  --date YYYY-MM-DD     Capture date in the display zone (default: today). The
+                        session's start is --date with --time, and its UTC
+                        date names the target file
   --json                Machine-readable JSON output
   --dir DIR             Captures directory (default: active profile)
 

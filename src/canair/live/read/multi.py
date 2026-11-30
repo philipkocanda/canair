@@ -39,6 +39,7 @@ import asyncio
 import contextlib
 import json
 import sys
+import time
 
 from canair.captures.journal import CaptureJournal
 from canair.ecus.names import ecu_index_key
@@ -68,7 +69,7 @@ from ...states.vocabulary import load_states
 from ...transport.isotp_params import resolve_rx_padding
 from ...transport.protocol import Terminal
 from ..actuate.iocontrol_execute import IoBanks, release_pipeline_actuators, run_iocontrol_step
-from .batch import BatchState, _capture_stamp
+from .batch import BatchState
 from .exec import (
     _exec_raw,
     _exec_scan,
@@ -209,7 +210,7 @@ async def _run_pipeline(
     io_banks: IoBanks = {}
     repl_executed = False
     # Collected (ecu_ref, pid, hex, time) rows for --save (also counts for report).
-    collected: list[tuple[str, str, str, str]] = []
+    collected: list[tuple[str, str, str, float]] = []
     # Raw steps that drew an NRC or no reply, journaled as non-answers.
     non_answers = 0
     # Accumulated decoded values for state auto-suggestion at save time.
@@ -236,16 +237,11 @@ async def _run_pipeline(
             if raw_hex:
                 # Keep the per-PID acquisition timestamp (ms precision, as the monitor does) so
                 # sequentially-polled PIDs keep the sub-second skew correlate/hunt/--corr use.
-                cap_date, cap_time = _capture_stamp(entry.get("acquired_at"))
-                collected.append((ecu_ref, entry["pid"], raw_hex, cap_time))
+                acquired = entry.get("acquired_at") or time.time()
+                collected.append((ecu_ref, entry["pid"], raw_hex, acquired))
                 if journal is not None:
                     journal.append(
-                        ecu_ref,
-                        entry["pid"],
-                        raw_hex,
-                        cap_time,
-                        cap_date,
-                        elapsed_ms=entry.get("elapsed_ms"),
+                        ecu_ref, entry["pid"], raw_hex, acquired, elapsed_ms=entry.get("elapsed_ms")
                     )
         # Accumulate decoded values for end-of-pipeline state auto-suggestion.
         if save:
@@ -390,19 +386,17 @@ async def _run_pipeline(
                 if save and raw_result and not is_security_request(raw_result[1]):
                     tx_id, req, resp = raw_result
                     ecu_ref = _rx_addr_for_tx(tx_id, profile=profile)
-                    cap_date, cap_time = _capture_stamp(None)
+                    acquired = time.time()
                     if resp.get("ok") and resp.get("hex"):
-                        collected.append((ecu_ref, req, resp["hex"], cap_time))
+                        collected.append((ecu_ref, req, resp["hex"], acquired))
                         if journal is not None:
-                            journal.append(ecu_ref, req, resp["hex"], cap_time, cap_date)
+                            journal.append(ecu_ref, req, resp["hex"], acquired)
                     else:
                         # An explicit raw request is a probe, so its refusal is the
                         # result: keep it, as a standalone `canair raw --save` does.
                         non_answers += 1
                         if journal is not None:
-                            journal.append_response(
-                                ecu_ref, req, non_answer_text(resp), date=cap_date
-                            )
+                            journal.append_response(ecu_ref, req, non_answer_text(resp))
 
             elif cmd_type == "scan":
                 print(f"\n{step} Scan {cmd['tx']} service {cmd['service']} range {cmd['range']}…")

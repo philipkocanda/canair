@@ -10,27 +10,27 @@ Solution: as payloads stream in, append them to an append-only JSONL *journal* s
 used elsewhere) and deleted. If the process dies uncleanly the journal survives and
 ``canair captures uds --recover`` reconciles it later.
 
-Journal format (one JSON object per line):
+Journal format, version 2 (one JSON object per line). The ``meta`` record carries the
+recording's ``start`` (:mod:`canair.captures.clock`), and every timed record its offset from it:
 
-    {"v": 1, "type": "meta", "date": "...", "label": "...", "vehicle_states": [...],
-     "notes": "...", "source": "monitor", "keep_mode": "changes"}
-    {"type": "capture", "rx": "0x7EC", "pid": "2101", "payload": "6101...",
-     "date": "2026-07-22", "time": "12:00:01", "elapsed_ms": 47}
-    {"type": "response", "rx": "0x7A0", "pid": "24B004",
-     "response": "NRC 0x11 (serviceNotSupported)", "date": "2026-07-22"}
-    {"type": "event", "id": 1, "kind": "disconnect", "cause": "stale",
-     "date": "2026-07-22", "at": "12:03:10.250"}
-    {"type": "event_end", "id": 1, "date": "2026-07-22", "at": "12:04:02.800"}
-    ...
+    {"v": 2, "type": "meta", "start": "2026-07-22T10:00:00.000Z", "label": "...",
+     "vehicle_states": [...], "notes": "...", "source": "monitor", "keep_mode": "changes"}
+    {"type": "capture", "rx": "0x7EC", "pid": "2101", "payload": "6101...", "t_ms": 1250,
+     "elapsed_ms": 47}
+    {"type": "response", "rx": "0x7A0", "pid": "24B004", "response": "NRC 0x11 (...)"}
+    {"type": "event", "id": 1, "kind": "disconnect", "cause": "stale", "at_ms": 190250}
+    {"type": "event_end", "id": 1, "at_ms": 242800}
 
-Each ``capture`` row carries its own ``date`` (the acquisition date), so a session that spans
-midnight reconciles into the correct per-day capture files. The ``meta`` ``date`` (session
-start) is the fallback for rows written before per-record dates existed. A ``response`` row is a request that drew an NRC or no
-reply; it reconciles into an untimed capture with a ``response`` field. ``event`` /
-``event_end`` rows are the session's link events (:mod:`canair.captures.link_events`):
-an interval's start and end share an ``id``, and a start whose end never arrived (the
-process died mid-disconnect) reconciles open-ended. An ``actuation`` row is one actuator-pane
-request (:mod:`canair.captures.actuations`).
+A journal reconciles into **one** session, whatever days it spans: an offset has no end of
+day. A ``response`` row is a request that drew an NRC or no reply; it reconciles into an
+untimed capture. ``event`` / ``event_end`` rows are the session's link events
+(:mod:`canair.captures.link_events`): an interval's start and end share an ``id``, and a start
+whose end never arrived (the process died mid-disconnect) reconciles open-ended. An
+``actuation`` row is one actuator-pane request (:mod:`canair.captures.actuations`).
+
+A version 1 journal (left by an older canair) has no ``start``: each record carries a local
+``date`` and ``time`` or ``at``. It is recovered as legacy sessions, one per date, as that
+version wrote them.
 
 Multiple ``meta`` lines may appear (metadata edited mid-session); reconcile uses the **last**
 one. One-shot producers that already build a full session dict (scan/raw/discover) write a
@@ -41,13 +41,13 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 from canair.captures.actuations import actuations_by_date
 from canair.captures.build import build_query_session
-from canair.captures.clock import stamp
+from canair.captures.clock import SessionClock, open_clock, parse_start, utc_clock
 from canair.captures.io import (
     journal_in_use,
     lock_journal,
@@ -77,7 +77,7 @@ from canair.profile.model import Profile
 from canair.states.tokens import state_tokens
 from canair.variants.tags import TAG_FIELDS
 
-JOURNAL_VERSION = 1
+JOURNAL_VERSION = 2
 JOURNAL_DIRNAME = ".journal"
 JOURNAL_SUFFIX = ".jsonl"
 
@@ -103,6 +103,7 @@ class CaptureJournal:
         self.path = path
         self.captures_dir = captures_dir
         self.profile = profile
+        self.clock: SessionClock = open_clock()  # the recording's start: the writer seam
         self._fh = None
         self._closed = False
         self._sensitive: SensitiveSet | None = None
@@ -129,7 +130,7 @@ class CaptureJournal:
         # e.g. rotating to a new segment in the same second the previous journal
         # was reconciled away (a second-granularity stem would collide, since the
         # existence guard below can't see an already-deleted file).
-        ts = datetime.now().strftime("%Y%m%dT%H%M%S%f")
+        ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
         stem = f"{ts}-{os.getpid()}"
         path = jdir / f"{stem}{JOURNAL_SUFFIX}"
         n = 1
@@ -142,7 +143,7 @@ class CaptureJournal:
         meta: dict = {
             "v": JOURNAL_VERSION,
             "type": "meta",
-            "date": stamp().date,
+            "start": journal.clock.header()["start"],
             "label": label or "",
             "vehicle_states": state_tokens(vehicle_states),
             "notes": notes or "",
@@ -202,35 +203,28 @@ class CaptureJournal:
         ecu_ref: str,
         pid: str,
         hex_val: str,
-        time: str = "",
-        date: str = "",
+        at: float | None = None,
         elapsed_ms: int | None = None,
     ) -> None:
         """Append one captured payload row (buffered; caller flushes per cycle).
 
-        Each row stamps the ``date`` and ``time`` its response arrived (both "now" when
-        omitted): the per-record date reconciles a session spanning midnight into the right
-        per-day files. ``elapsed_ms`` (wall-clock UDS round trip) is kept when supplied; only
-        single per-DID reads carry it.
+        ``at`` is the epoch second its response arrived (now when omitted), stored as
+        ``t_ms`` on the recording's clock. ``elapsed_ms`` (wall-clock UDS round trip) is kept
+        when supplied; only single per-DID reads carry it.
         """
         rec: dict = {"type": "capture", "rx": ecu_ref, "pid": pid, "payload": hex_val.upper()}
-        now = stamp(ms=False)
-        rec["date"] = date or now.date
-        rec["time"] = time or now.time
+        rec["t_ms"] = self.clock.stamp(at or None)
         if elapsed_ms is not None:
             rec["elapsed_ms"] = elapsed_ms
         self._write(rec)
 
-    def append_response(self, ecu_ref: str, pid: str, response: str, date: str = "") -> None:
-        """Append a request that drew no payload (an NRC or no reply).
+    def append_response(self, ecu_ref: str, pid: str, response: str) -> None:
+        """Append a request that drew no payload (an NRC or no reply): an untimed capture.
 
         ``response`` is the text the capture stores
-        (:func:`~canair.captures.build.non_answer_text`). It is untimed on reconcile, so
-        only the ``date`` (which day's file it lands in) is recorded.
+        (:func:`~canair.captures.build.non_answer_text`).
         """
-        rec: dict = {"type": "response", "rx": ecu_ref, "pid": pid, "response": response}
-        rec["date"] = date or stamp().date
-        self._write(rec)
+        self._write({"type": "response", "rx": ecu_ref, "pid": pid, "response": response})
 
     def append_session(self, session: CaptureSession) -> None:
         """Append a fully-built session dict (one-shot scan/raw/discover)."""
@@ -254,22 +248,17 @@ class CaptureJournal:
         if event_id is not None:
             rec["id"] = event_id
         rec.update({k: v for k, v in scope.items() if v is not None})
-        rec["date"], rec["at"] = stamp(at)
+        rec["at_ms"] = self.clock.stamp(at)
         self._write(rec, durable=True)
 
     def append_event_end(self, event_id: int, at: datetime) -> None:
         """Close the interval event opened with ``event_id``."""
-        rec = {
-            "type": JOURNAL_EVENT_END,
-            "id": event_id,
-            "date": stamp(at).date,
-            "at": stamp(at).time,
-        }
+        rec = {"type": JOURNAL_EVENT_END, "id": event_id, "at_ms": self.clock.stamp(at)}
         self._write(rec, durable=True)
 
-    def append_actuation(self, record: dict) -> None:
-        """Record one :func:`~canair.captures.actuations.actuation_record`, durably."""
-        self._write(record, durable=True)
+    def append_actuation(self, record: dict, at: datetime | float | None = None) -> None:
+        """Record one :func:`~canair.captures.actuations.actuation_record` sent ``at``, durably."""
+        self._write({**record, "at_ms": self.clock.stamp(at)}, durable=True)
 
     def update_meta(
         self,
@@ -345,21 +334,21 @@ def build_session_from_records(
     *,
     profile: Profile,
 ) -> list[CaptureSession]:
-    """Build capture session dicts from journal records — one per capture date.
+    """Build capture session dicts from journal records.
 
-    Uses the last ``meta`` record for label/vehicle_states/notes and its
-    ``keep_mode`` unless ``keep_mode`` is passed explicitly. Payload rows are
-    grouped by their per-record ``date`` so a session spanning midnight yields
-    one session per calendar day (each landing in the correct ``YYYY-MM-DD.yaml``
-    on save); rows missing a date fall back to the ``meta`` date. ``response`` rows
-    (non-answers) are grouped the same way and never deduplicated. Returns an
-    empty list when the journal has no capture/session payloads.
+    Uses the last ``meta`` record for label/vehicle_states/notes and its ``keep_mode`` unless
+    ``keep_mode`` is passed explicitly. A version 2 journal (its ``meta`` has a ``start``)
+    yields one session on the UTC clock. A version 1 journal yields one legacy session per
+    per-record ``date`` (rows missing one fall back to the ``meta`` date). ``response`` rows
+    (non-answers) are never deduplicated. Returns an empty list when the journal has no
+    capture/session payloads.
     """
     meta = {"label": "", "vehicle_states": [], "notes": "", "keep_mode": None, "date": ""}
     session_records: list[dict] = []
     rows: list[JournalRow] = []
     non_answers: list[tuple[str, str, str, str]] = []
     meta_date = ""
+    start_ms: int | None = None
     transport: str | None = None
     quality: Quality | None = None
     tag: dict | None = None
@@ -373,6 +362,8 @@ def build_session_from_records(
                     meta[k] = rec[k]
             if rec.get("date"):
                 meta_date = str(rec["date"])
+            if rec.get("start"):
+                start_ms = parse_start(rec["start"])
             if rec.get("transport"):
                 transport = str(rec["transport"])
             if rec.get("quality") is not None:
@@ -388,7 +379,7 @@ def build_session_from_records(
                     rec.get("rx") or rec.get("ecu", ""),
                     rec.get("pid", ""),
                     rec.get("payload", ""),
-                    rec.get("time", ""),
+                    rec["t_ms"] if "t_ms" in rec else rec.get("time", ""),
                     str(rec.get("date") or meta_date),
                     rec.get("elapsed_ms"),
                 )
@@ -433,10 +424,15 @@ def build_session_from_records(
     if not rows and not non_answers:
         return []
 
+    clock = utc_clock(start_ms) if start_ms is not None else None
+    if clock is not None:  # version 2: one session, whatever days it spans
+        meta_date = clock.header()["date"]
+        rows = [(*row[:4], meta_date, row[5]) for row in rows]
+        non_answers = [(*na[:3], meta_date) for na in non_answers]
     rows = dedup_rows(rows, effective_keep)
 
     # Group by capture date: each day becomes its own session, in order of first appearance.
-    by_date: dict[str, list[tuple[str, str, str, str, int | None]]] = {}
+    by_date: dict[str, list[tuple[str, str, str, str | int, int | None]]] = {}
     for ecu, pid, hex_val, ts, rdate, elapsed_ms in rows:
         by_date.setdefault(rdate, []).append((ecu, pid, hex_val, ts, elapsed_ms))
     refused_by_date: dict[str, list[tuple[str, str, str]]] = {}
@@ -455,6 +451,7 @@ def build_session_from_records(
             notes,
             keep_mode=effective_keep,
             date=rdate or None,
+            clock=clock,
             transport=transport,
             quality=quality,
             non_answers=refused_by_date.get(rdate, ()),
@@ -471,9 +468,9 @@ def reconcile_file(
     """Reconcile a single journal file into its captures dir, then delete it.
 
     The captures dir is the journal's grandparent (``.../captures/.journal/x`` →
-    ``.../captures``). A journal spanning midnight yields one session per day,
-    each saved to its own ``YYYY-MM-DD.yaml``. Returns the last capture file
-    path written (they land in per-day files), or None if empty.
+    ``.../captures``). A version 2 journal yields one session, saved to the file of its
+    start's UTC date; a version 1 journal one per day. Returns the last capture file
+    path written, or None if empty.
     """
     if not path.exists():
         return None

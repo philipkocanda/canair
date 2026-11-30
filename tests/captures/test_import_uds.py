@@ -4,14 +4,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
+from datetime import UTC, datetime
 
 import pytest
 
 from canair.captures.build import build_manual_session
+from canair.captures.clock import open_clock
 from canair.cli import profile_context
 from canair.cli.commands.import_uds import _build_capture, _parse_spec, run
 
 _NAME_INDEX = {"CLU": 0x7C6}
+
+
+@pytest.fixture(autouse=True)
+def utc_zone(monkeypatch):
+    """Typed --date and --time read in the display zone: pin it to UTC."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
 
 
 class TestParseSpec:
@@ -70,11 +83,11 @@ class TestBuildManualSession:
         s = build_manual_session(
             [{"rx": "0x7CE", "pid": "22B002", "payload": "62"}],
             label="Odo",
-            date="2026-07-25",
+            clock=open_clock(datetime(2026, 7, 25, 9, 0, tzinfo=UTC)),
             vehicle_states=["acc2"],
             notes="ctx",
         )
-        assert s["date"] == "2026-07-25"
+        assert s["date"] == "2026-07-25" and s["start"] == "2026-07-25T09:00:00.000Z"
         assert s["vehicle_states"] == ["acc2"]
         assert s["notes"] == "ctx"
 
@@ -126,12 +139,13 @@ class TestRun:
         sess = data["sessions"][0]
         assert sess["label"] == "Odometer"
         assert sess["vehicle_states"] == ["ACC2"]
+        assert sess["start"] == "2026-07-25T09:38:15.000Z"  # --date and --time, in UTC here
         cap = sess["captures"][0]
         assert cap == {
             "rx": "0x7CE",
             "pid": "22B002",
             "payload": "62B002E0000000FFB7008D08000000",
-            "time": "09:38:15",
+            "t_ms": 0,
         }
 
     def test_time_defaults_to_import_instant(self, tmp_path):
@@ -147,12 +161,13 @@ class TestRun:
         )
         assert rc == 0
         data = json.loads((tmp_path / "2026-07-25.json").read_text())
-        cap = data["sessions"][0]["captures"][0]
-        assert cap.get("time"), "import uds without --time must still stamp one"
+        session = data["sessions"][0]
+        cap = session["captures"][0]
+        assert cap.get("t_ms") == 0, "import uds without --time must still stamp one"
         # ...and it must be a time the validator can actually parse.
         from canair.captures.dates import entry_datetime
 
-        assert entry_datetime({"date": "2026-07-25", "time": cap["time"]}) is not None
+        assert entry_datetime({"start": session["start"], "t_ms": 0}) is not None
 
     def test_multi_capture_one_session(self, tmp_path):
         rc = run(

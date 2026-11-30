@@ -41,9 +41,9 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from canair.captures.clock import SessionClock
 from canair.captures.types import CaptureRecord
 from canair.ecus.protocol import ecu_protocol
 from canair.ecus.registry import EcuRegistryEntry, rx_addr_str, rx_for_tx
@@ -242,29 +242,22 @@ def _is_batch_for(request: _Request, echoed_id: bytes) -> bool:
     )
 
 
-def stamp(replies: Iterable[ExtractedReply], start: datetime) -> list[CaptureRecord]:
-    """Capture records with ``time`` set, ``start`` being the first reply's wall-clock time.
+def stamp(replies: Iterable[ExtractedReply], clock: SessionClock) -> list[CaptureRecord]:
+    """Capture records with ``t_ms`` set on ``clock``, whose start is the first reply's.
 
-    Raises ``ValueError`` if the replies run past midnight: a capture's ``time`` has no
-    date of its own, so the day the session is filed under would be wrong for the rest.
+    Each reply sits its own log-clock distance after the first one, so a log that runs past
+    midnight stays one session.
     """
     records: list[CaptureRecord] = []
     first: float | None = None
     for reply in replies:
         if first is None:
             first = reply.timestamp
-        when = start + timedelta(seconds=reply.timestamp - first)
-        if when.date() != start.date():
-            raise ValueError(
-                f"the log runs past midnight (reply at +{reply.timestamp - first:.0f}s from a "
-                f"start of {start:%H:%M:%S}); pick an earlier --time or narrow the log with "
-                "--from-ts/--until-ts"
-            )
         record: CaptureRecord = {
             "rx": reply.rx,
             "pid": reply.pid,
             "payload": reply.payload,
-            "time": when.strftime("%H:%M:%S.") + f"{when.microsecond // 1000:03d}",
+            "t_ms": max(0, round((reply.timestamp - first) * 1000)),
         }
         if reply.notes:
             record["notes"] = reply.notes

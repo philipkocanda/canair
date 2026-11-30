@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
+from canair.captures.clock import open_clock
 from canair.cli.profile_context import active
 from canair.ecus.registry import load_ecus
 from canair.interop.frame_log import ExtractedReply, extract_replies, stamp
@@ -229,23 +230,23 @@ class TestLostFrames:
 
 
 class TestStamp:
-    def test_times_follow_the_log_clock_from_the_first_reply(self):
+    def test_offsets_follow_the_log_clock_from_the_first_reply(self):
         replies = [
             ExtractedReply(100.0, "0x7EC", "220101", "6201"),
             ExtractedReply(100.2504, "0x7EC", "220101", "6201", "n"),
             ExtractedReply(161.0, "0x7EC", "220102", "6202"),
         ]
-        out = stamp(replies, datetime(2023, 1, 12, 9, 30, 0))
-        assert [r["time"] for r in out] == ["09:30:00.000", "09:30:00.250", "09:31:01.000"]
+        out = stamp(replies, open_clock(datetime(2023, 1, 12, 9, 30, tzinfo=UTC)))
+        assert [r["t_ms"] for r in out] == [0, 250, 61_000]
         assert out[1]["notes"] == "n" and "notes" not in out[0]
 
-    def test_running_past_midnight_is_refused(self):
+    def test_a_log_past_midnight_stays_one_session(self):
         replies = [
             ExtractedReply(0.0, "0x7EC", "220101", "6201"),
             ExtractedReply(7200.0, "0x7EC", "220101", "6201"),
         ]
-        with pytest.raises(ValueError, match="past midnight"):
-            stamp(replies, datetime(2023, 1, 12, 23, 0, 0))
+        out = stamp(replies, open_clock(datetime(2023, 1, 12, 23, 0, tzinfo=UTC)))
+        assert [r["t_ms"] for r in out] == [0, 7_200_000]
 
 
 def test_broadcast_frames_do_not_inflate_the_loss_count(ecus):

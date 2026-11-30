@@ -19,8 +19,10 @@ from pathlib import Path
 from canair.captures import can_logs
 from canair.captures import io as capture_io
 from canair.captures.build import build_manual_session
+from canair.captures.clock import open_clock
 from canair.captures.save import save_session
 from canair.captures.types import CaptureSession, Quality
+from canair.cli.args.scope import typed_instant
 from canair.cli.profile_context import active, dir_profile, named_car
 from canair.ecus.pids import load_pids
 from canair.ecus.registry import load_ecus
@@ -91,11 +93,8 @@ def _import_log(args: argparse.Namespace) -> int:
             + (" (see the unregistered ids above)" if extraction.unregistered else "")
         )
 
-    start = _start_datetime(args, extraction.replies[0].timestamp)
-    try:
-        captures = stamp(extraction.replies, start)
-    except ValueError as e:
-        raise LogImportError(str(e)) from e
+    clock = open_clock(_start_epoch(args, extraction.replies[0].timestamp))
+    captures = stamp(extraction.replies, clock)
 
     notes = "; ".join(
         part
@@ -108,7 +107,7 @@ def _import_log(args: argparse.Namespace) -> int:
     session = build_manual_session(
         captures,
         label=args.label,
-        date=start.date().isoformat(),
+        clock=clock,
         vehicle_states=parse_states(args.state) if args.state else [],
         notes=notes,
         quality=quality,
@@ -145,9 +144,10 @@ def _select_frames(frames, args: argparse.Namespace):
         yield frame
 
 
-def _start_datetime(args: argparse.Namespace, first_ts: float) -> datetime:
-    """Wall-clock time of the first reply: the flags, else the log's own clock, else midnight."""
-    logged = datetime.fromtimestamp(first_ts) if first_ts > _ABSOLUTE_EPOCH else None
+def _start_epoch(args: argparse.Namespace, first_ts: float) -> float:
+    """When the first reply came: the flags (in the display zone), else the log's own epoch
+    clock, else midnight of today in the display zone."""
+    logged = first_ts if first_ts > _ABSOLUTE_EPOCH else None
     try:
         day = date.fromisoformat(args.date) if args.date else None
         at = datetime.strptime(args.time, "%H:%M:%S").time() if args.time else None
@@ -157,10 +157,9 @@ def _start_datetime(args: argparse.Namespace, first_ts: float) -> datetime:
         messages.warning(
             "the log has relative timestamps and no --date was given; dating the session today"
         )
-    return datetime.combine(
-        day or (logged.date() if logged else date.today()),
-        at or (logged.time() if logged else time(0)),
-    )
+    if logged is not None and day is None and at is None:
+        return logged
+    return typed_instant(day, at if at is not None or logged is not None else time(0), logged)
 
 
 def _active_captures_dir() -> Path:

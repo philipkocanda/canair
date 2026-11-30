@@ -413,7 +413,7 @@ class TestSave:
         caps = session["captures"]
         assert [c["pid"] for c in caps] == ["1904582C0001", "1904582C0002"]
         assert caps[0]["payload"] == "5904582C000801014710021AA7207C0AFFFFFF"
-        assert all(c.get("time") for c in caps)
+        assert all(c.get("t_ms") is not None for c in caps)
 
     @pytest.mark.asyncio
     async def test_nothing_to_save_says_so(self, monkeypatch, capsys):

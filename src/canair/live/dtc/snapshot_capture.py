@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from canair.captures.build import build_query_session
+from canair.captures.clock import parse_start
 from canair.captures.oneshot import save_session_journaled
 from canair.ecus.registry import rx_addr_str
 from canair.profile.model import Profile
@@ -26,8 +27,11 @@ SESSION_NOTE = (
 
 def snapshot_rows(
     results: Iterable[Mapping[str, Any]], *, profile: Profile
-) -> list[tuple[str, str, str, str]]:
-    """``(rx, request, payload, time)`` for every snapshot reply in ``results``."""
+) -> list[tuple[str, str, str, float | None]]:
+    """``(rx, request, payload, read at)`` for every snapshot reply in ``results``.
+
+    ``read at`` is the epoch second the reply was read (None when unknown).
+    """
 
     rows = []
     for result in results:
@@ -36,8 +40,14 @@ def snapshot_rows(
             for snap in code.get("snapshots") or ():
                 # A reply holding a sensitive DID is never written (canair.privacy.sensitive).
                 if snap.get("hex") and snap.get("request") and not snap.get("sensitive"):
-                    rows.append((rx, snap["request"], snap["hex"], snap.get("time", "")))
+                    rows.append((rx, snap["request"], snap["hex"], _read_at(snap)))
     return rows
+
+
+def _read_at(snap: Mapping[str, Any]) -> float | None:
+    """When a snapshot reply was read, from its ``timestamp`` (ISO 8601 UTC)."""
+    start_ms = parse_start(snap.get("timestamp"))
+    return None if start_ms is None else start_ms / 1000
 
 
 def save_snapshot_captures(

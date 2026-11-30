@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 from canair.captures import io as capture_io
-from canair.captures.clock import stamp
+from canair.captures.clock import open_clock
 from canair.captures.io import write_lock
 from canair.captures.session_edit import annotate_session_spans, set_session_field
 from canair.captures.tags import capture_tag
@@ -134,7 +134,8 @@ def save_session(
 ) -> Path:
     """Append a session dict to captures/YYYY-MM-DD.json. Returns the file path.
 
-    The file is named after the session's own ``date`` (falling back to today),
+    The file is named after the session's own ``date`` (the UTC date of its ``start``;
+    falling back to today's UTC date),
     so a session captured on — or recovered from — a different day lands in the
     correct per-day file rather than today's. When ``captures_dir`` is None, the
     active vehicle profile's captures/ directory is used.
@@ -169,7 +170,7 @@ def save_session(
     # actually acquired; fall back to "now" when the session has no usable date,
     # so a malformed one can never name a path outside ``captures_dir``.
     raw_date = str(session.get("date") or "").strip()[:10]
-    file_date = raw_date if _FILE_DATE.fullmatch(raw_date) else stamp().date
+    file_date = raw_date if _FILE_DATE.fullmatch(raw_date) else open_clock().header()["date"]
     capture_file = captures_dir / f"{file_date}{capture_io.CAPTURE_SUFFIX}"
 
     # Read, append, write and annotate as one step: two sessions saving into the same day's

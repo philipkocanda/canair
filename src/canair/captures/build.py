@@ -1,9 +1,11 @@
 """Building a capture session from the results of one live operation."""
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any
 
 from canair.captures.actuations import Actuation
-from canair.captures.clock import stamp
+from canair.captures.clock import SessionClock, open_clock
 from canair.captures.keepmode import KeepMode, persisted_keep_mode
 from canair.captures.link_events import LinkEvent
 from canair.captures.types import (
@@ -24,8 +26,10 @@ from canair.uds.services import identifier_width
 IMPORT_TRANSPORT = "import"
 
 
-def _today() -> str:
-    return stamp().date
+def _opened(clock: SessionClock | None = None) -> tuple[str, str]:
+    """The ``date`` and ``start`` of a session that opens ``clock`` (now when None)."""
+    head = (clock or open_clock()).header()
+    return head["date"], head["start"]
 
 
 def _session_meta(
@@ -53,12 +57,13 @@ def _session_meta(
 
 
 def build_query_session(
-    results: list[tuple[str, str, str, str]] | list[tuple[str, str, str, str, int | None]],
+    results: Sequence[tuple[Any, ...]],
     label: str,
     vehicle_states: list,
     notes: str,
     keep_mode: KeepMode | None = None,
     date: str | None = None,
+    clock: SessionClock | None = None,
     transport: str | None = None,
     quality: Quality | None = None,
     non_answers: Sequence[tuple[str, str, str]] = (),
@@ -67,9 +72,17 @@ def build_query_session(
 ) -> CaptureSession:
     """Build a capture session dict from query/raw payload results.
 
-    ``results`` is a list of ``(ecu_ref, pid, hex, time)`` tuples (``time``
-    may be an empty string), optionally with a 5th ``elapsed_ms`` element
-    (``None`` when unavailable — e.g. monitor/batched rows). ``ecu_ref`` is the
+    ``results`` is a list of ``(ecu_ref, pid, hex, when)`` tuples, optionally with a 5th
+    ``elapsed_ms`` element (``None`` when unavailable — e.g. monitor/batched rows). ``when``
+    depends on the session's clock (:mod:`canair.captures.clock`):
+
+    * ``clock`` given: the row's ``t_ms`` on it (an int), as a journal stores it.
+    * no ``clock``, and a ``date`` or time strings: a legacy session (local ``date``, today
+      when omitted, and ``time`` strings), from a version 1 journal.
+    * neither: the epoch second the row was acquired (a float, or None for now). The
+      session's clock opens at the earliest of them.
+
+    ``ecu_ref`` is the
     ECU CAN response address as a hex string (e.g. ``"0x7EC"``), stored in each
     capture's ``rx`` field. Captures are grouped by ECU then PID in the order
     given. Decoded parameter values are intentionally NOT stored — they are
@@ -80,10 +93,8 @@ def build_query_session(
     follow the payload captures, untimed like :func:`build_raw_session`'s,
     because a refusal is a fact about the request, not a time-series sample.
 
-    ``date`` sets the session date (the acquisition date, from the journal's
-    per-record dates); it falls back to today when omitted, for the direct
-    (non-journaled) callers. Persisting the true capture date keeps a
-    midnight-crossing session's samples aligned to the right calendar day.
+    A session on a clock stores its ``start`` and its UTC ``date``; a legacy one the
+    ``date`` given.
 
     ``keep_mode`` records how the monitor deduplicated payloads. ``"changes"``
     (run-length: only value-transitions kept) and ``"unique"`` (legacy global
@@ -112,26 +123,40 @@ def build_query_session(
     if actuations:
         meta["actuations"] = [entry.copy() for entry in actuations]
 
+    legacy = clock is None and (
+        date is not None or any(isinstance(row[3], str) and row[3] for row in results)
+    )
+    if legacy and date is None:
+        date = datetime.now(UTC).astimezone().date().isoformat()  # a legacy date is local
+    if clock is None and not legacy:
+        epochs = [row[3] for row in results if row[3] not in (None, "")]
+        clock = open_clock(min(epochs) if epochs else None)
+        results = [(*row[:3], clock.stamp(row[3] or None), *row[4:]) for row in results]
     captures: list[CaptureRecord] = []
     for row in results:
-        ecu_ref, pid, hex_val, ts = row[0], row[1], row[2], row[3]
+        ecu_ref, pid, hex_val, when = str(row[0]), str(row[1]), str(row[2]), row[3]
         elapsed_ms: int | None = row[4] if len(row) > 4 else None
         capture: CaptureRecord = {
             "rx": ecu_ref,
             "pid": pid,
             "payload": hex_val.upper(),
         }
-        # A payload capture is a time-series sample: it must always carry a
-        # timestamp so cross-signal time-alignment can use it (Tranche 2.6). Fall
-        # back to the current time when the caller didn't supply one.
-        capture["time"] = ts or stamp(ms=False).time
+        # A payload capture is a time-series sample: it carries its time so
+        # cross-signal time-alignment can use it (Tranche 2.6).
+        if clock is not None:
+            capture["t_ms"] = int(when) if when is not None else clock.stamp()
+        elif when:
+            capture["time"] = str(when)
         if elapsed_ms is not None:
             capture["elapsed_ms"] = elapsed_ms
         captures.append(capture)
     for ecu_ref, pid, response in non_answers:
         captures.append({"rx": ecu_ref, "pid": pid, "response": response})
 
-    return {"date": date or _today(), "label": label, **meta, "captures": captures}
+    if clock is None:
+        return {"date": str(date), "label": label, **meta, "captures": captures}
+    day, start = _opened(clock)
+    return {"date": day, "start": start, "label": label, **meta, "captures": captures}
 
 
 def build_scan_session(
@@ -189,7 +214,8 @@ def build_scan_session(
         scan_results["rejected"] = f"{n_rejected} DIDs returned {' + '.join(parts)}"
 
     scan_capture["scan_results"] = scan_results
-    return {"date": _today(), "label": label, **meta, "captures": [scan_capture]}
+    day, start = _opened()
+    return {"date": day, "start": start, "label": label, **meta, "captures": [scan_capture]}
 
 
 def build_raw_session(
@@ -216,18 +242,20 @@ def build_raw_session(
         "pid": request,
     }
 
+    clock = open_clock()
     if response["ok"]:
         capture["payload"] = response["hex"].upper()
         # Same invariant as build_query_session: a payload capture is a
         # time-series sample, so it must carry a timestamp or it is silently
-        # excluded from every time-aligned analysis. The raw path has no caller
-        # timestamp to pass through, so it stamps acquisition time here.
-        capture["time"] = stamp(ms=False).time
+        # excluded from every time-aligned analysis. The session opens as the
+        # reply is stored, so the reply sits at the start of its clock.
+        capture["t_ms"] = clock.stamp()
     else:
         # A non-answer (NRC / error) is not a sample and is deliberately untimed.
         capture["response"] = non_answer_text(response)
 
-    return {"date": _today(), "label": label, **meta, "captures": [capture]}
+    day, start = _opened(clock)
+    return {"date": day, "start": start, "label": label, **meta, "captures": [capture]}
 
 
 def non_answer_text(response: UdsResponse) -> str:
@@ -284,14 +312,15 @@ def build_discover_session(
         scan_results["rejected"] = f"{total_silent} addresses silent"
 
     capture["scan_results"] = scan_results
-    return {"date": _today(), "label": label, **meta, "captures": [capture]}
+    day, start = _opened()
+    return {"date": day, "start": start, "label": label, **meta, "captures": [capture]}
 
 
 def build_manual_session(
     captures: list[CaptureRecord],
     *,
     label: str,
-    date: str | None = None,
+    clock: SessionClock | None = None,
     vehicle_states: list[str] | None = None,
     notes: str | None = None,
     transport: str | None = IMPORT_TRANSPORT,
@@ -300,18 +329,20 @@ def build_manual_session(
     """Assemble a session dict from manually-supplied captures (the import path).
 
     Mirrors the shape produced by the ``--save`` streaming path so an imported
-    session is indistinguishable from a device-recorded one. ``date`` defaults to
-    today; ``vehicle_states``/``notes`` are omitted when empty. ``transport``
+    session is indistinguishable from a device-recorded one. ``clock`` is the session's
+    clock (the captures' ``t_ms`` count from it; it opens now when omitted);
+    ``vehicle_states``/``notes`` are omitted when empty. ``transport``
     defaults to ``"import"`` (these payloads didn't come off a live bus here), so
     imported data is distinguishable from device-recorded data in provenance.
     ``quality`` is the data-quality footprint of an import that can measure one (a
     passively tapped log counts the frames it lost). Field order follows the schema
-    (date, label, [vehicle_states], [notes], [transport], [quality], captures).
+    (date, start, label, [vehicle_states], [notes], [transport], [quality], captures).
     """
     meta = _session_meta(vehicle_states, notes, transport)
     if quality:
         meta["quality"] = quality.copy()
-    return {"date": date or _today(), "label": label, **meta, "captures": list(captures)}
+    day, start = _opened(clock)
+    return {"date": day, "start": start, "label": label, **meta, "captures": list(captures)}
 
 
 def suggest_scan_label(

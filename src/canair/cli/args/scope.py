@@ -7,12 +7,14 @@ parsed namespace into bounds through :func:`resolve_scope_bounds`.
 """
 
 import argparse
-from datetime import UTC, date, datetime
+import time as _time
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 
 from canair.captures import dates
 from canair.captures.dates import Scope
 from canair.cli.profile_context import dir_profile
+from canair.render.clock import display_wall, wall_epoch
 
 __all__ = [
     "active_scope_flags",
@@ -22,6 +24,7 @@ __all__ = [
     "resolve_date_bounds",
     "resolve_scope_bounds",
     "scope_of",
+    "typed_instant",
 ]
 
 # Accepted time-of-day precisions for --since/--until, most-precise first. The
@@ -70,6 +73,17 @@ def parse_iso_datetime(s: str) -> date | datetime:
         raise argparse.ArgumentTypeError(
             f"invalid date/time {s!r} (expected YYYY-MM-DD[ HH:MM[:SS[.ffffff]]][Z])"
         ) from None
+
+
+def typed_instant(day: date | None, at: time | None, fallback: float | None = None) -> float:
+    """The epoch second a typed ``--date``/``--time`` pair names, read in the display zone.
+
+    A missing part comes from ``fallback`` (an epoch second, read in the display zone), or
+    from now. ``canair import uds`` turns its flags into a session ``start`` this way.
+    """
+    base = datetime.fromtimestamp(fallback if fallback is not None else _time.time(), UTC)
+    wall = display_wall(base)
+    return wall_epoch(datetime.combine(day or wall.date(), at or wall.time()))
 
 
 def scope_of(args: argparse.Namespace) -> Scope:

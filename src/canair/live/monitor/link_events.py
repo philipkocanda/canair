@@ -20,7 +20,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable, Set
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from canair.captures.link_events import (
@@ -102,7 +102,11 @@ class LinkEventTracker:
         Closes an open disconnect, and ``ecu``'s silence, when the answer is newer than
         the gap's start, so a reply already in flight when it opened does not end it.
         """
-        when = datetime.fromtimestamp(acquired_at) if acquired_at else self._clock()
+        when = (
+            datetime.fromtimestamp(acquired_at, UTC).astimezone().replace(tzinfo=None)
+            if acquired_at
+            else self._clock()
+        )
         if self._last_answer is None or when > self._last_answer:
             self._last_answer = when
         self._close_if_newer((DISCONNECT, None, None), when)

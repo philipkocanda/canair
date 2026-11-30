@@ -67,21 +67,20 @@ class TestBuildQuerySession:
     def test_groups_and_uppercases(self):
         # ecu_ref is the ECU CAN response address (RX = request TX + 8).
         results = [
-            ("0x7EB", "2102", "6102aabb", ""),  # MCU (0x7E3 + 8)
-            ("0x7EA", "2101", "6101ccdd", "12:00:01"),  # VCU (0x7E2 + 8)
+            ("0x7EB", "2102", "6102aabb", None),  # MCU (0x7E3 + 8)
+            ("0x7EA", "2101", "6101ccdd", 1_785_000_001.25),  # VCU (0x7E2 + 8)
         ]
         s = build_query_session(results, "lbl", ["ready", "parked"], "notes here")
         assert s["label"] == "lbl"
         assert s["vehicle_states"] == ["ready", "parked"]
         assert s["notes"] == "notes here"
-        assert "date" in s
-        # A payload capture always gets a timestamp (Tranche 2.6): explicit
-        # time preserved, missing time backfilled with the current HH:MM:SS.
+        assert "date" in s and s["start"] == "2026-07-25T17:20:01.250Z"
+        # A payload capture always gets a timestamp (Tranche 2.6): the session opens at the
+        # earliest acquisition, and a row with none is stamped now.
         cap0 = s["captures"][0]
         assert cap0["rx"] == "0x7EB" and cap0["pid"] == "2102" and cap0["payload"] == "6102AABB"
-        assert cap0.get("time")  # backfilled, non-empty
-        # time preserved when present
-        assert s["captures"][1]["time"] == "12:00:01"
+        assert cap0["t_ms"] > 0  # stamped now, after the session's start
+        assert s["captures"][1]["t_ms"] == 0
         assert s["captures"][1]["payload"] == "6101CCDD"
 
     def test_empty_state_notes_omitted(self):
@@ -724,11 +723,12 @@ class TestTimeEnforcement:
 
     def test_payload_capture_backfills_time(self):
         s = build_query_session([("0x7EC", "2101", "6101AA", "")], "l", [], "")
-        assert s["captures"][0].get("time")  # never untimed
+        assert s["captures"][0].get("t_ms") is not None  # never untimed
 
     def test_raw_session_payload_is_timestamped(self):
         s = build_raw_session("0x7EC", 0x7E4, "2101", {"ok": True, "hex": "6101AA"}, "l", [], "")
-        assert s["captures"][0].get("time"), "canair raw --save must stamp a time"
+        assert s["captures"][0].get("t_ms") == 0, "canair raw --save must stamp a time"
+        assert s["start"]
 
     def test_raw_session_non_answer_stays_untimed(self):
         # An NRC/error is not a time-series sample, so it is deliberately untimed
@@ -759,7 +759,7 @@ class TestTimeEnforcement:
             json.loads(ln) for f in tmp_path.rglob("*.jsonl") for ln in f.read_text().splitlines()
         ]
         cap = next(r for r in lines if r.get("type") == "capture")
-        assert cap.get("time")
+        assert cap.get("t_ms") is not None
 
     def test_validator_warns_missing_time_on_payload(self, tmp_path):
         from canair.validation.captures import _capture_missing_time_warnings
@@ -1325,13 +1325,13 @@ class TestBuildRawSession:
         resp = _uds_response(ok=True, hex="62b00412", bytes=b"\x62\xb0\x04\x12")
         s = build_raw_session("0x7EC", 0x7E4, "22B004", resp, "L", ["ready"], "note")
         cap = s["captures"][0]
-        # `time` is stamped for every payload capture (see TestTimeEnforcement).
-        assert {k: v for k, v in cap.items() if k != "time"} == {
+        # `t_ms` is stamped for every payload capture (see TestTimeEnforcement).
+        assert {k: v for k, v in cap.items() if k != "t_ms"} == {
             "rx": "0x7EC",
             "pid": "22B004",
             "payload": "62B00412",
         }
-        assert cap["time"]
+        assert cap["t_ms"] == 0
         assert s["vehicle_states"] == ["ready"]
         assert s["notes"] == "note"
 
@@ -1507,7 +1507,7 @@ class TestSessionFieldOrder:
         )
 
         record = {"rx": "0x7EC", "pid": "2101", "payload": "6101"}
-        base = ["date", "label", "vehicle_states", "notes"]
+        base = ["date", "start", "label", "vehicle_states", "notes"]
         cases = {
             # build_manual_session defaults transport to "import".
             "manual": (

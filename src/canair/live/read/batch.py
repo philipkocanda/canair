@@ -12,7 +12,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from canair.captures.clock import stamp
 from canair.core.eventlog import log_event
 from canair.expression.decoding import decode_param_rows
 from canair.expression.results import ResultEntry
@@ -217,18 +216,6 @@ LEAKED_BATCH_ERROR = "multi-DID batch reply received for a single-DID read (disc
 # Why batching stops once a leaked reply is seen: the batch it answered had already
 # been given up on, so batches on this ECU outlast the request budget.
 LEAKED_BATCH_REASON = "a multi-DID reply arrived after its request timed out"
-
-
-def _capture_stamp(acquired_at: float | None) -> tuple[str, str]:
-    """Split an acquisition epoch into ``(date, time)`` for a saved capture.
-
-    ``time`` keeps millisecond precision (``HH:MM:SS.fff``) so sequentially
-    polled PIDs retain their true sub-second skew — the skew cross-signal
-    correlate/hunt/--corr rely on. ``date`` is the acquisition date, so a
-    session spanning midnight reconciles into the correct per-day files. Falls
-    back to "now" when no timestamp is available.
-    """
-    return stamp(acquired_at or None)
 
 
 def _decode_pid_result(

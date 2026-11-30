@@ -30,8 +30,10 @@ The loader puts the answers on each in-memory row, span, event and actuation und
 clock's names (``t_ms``, ``at_ms``, ``until_ms``), so code above the store reads one vocabulary
 whichever form a session is stored in.
 
-The writer seam is :func:`stamp`, the one place a producer turns an acquisition time into the
-fields it stores. It still writes the legacy fields. :func:`open_clock` opens a UTC clock.
+The writer seam is :func:`open_clock`: a producer opens a session's clock when its recording
+opens, writes :meth:`SessionClock.header` (``date`` and ``start``) on the session, and
+:meth:`SessionClock.stamp` (``t_ms``, ``at_ms``) on each row. Only the recovery of a version 1
+journal still writes a legacy session.
 
 ``plans/2026-11-30-utc-capture-clock.md`` is the design. A pure leaf: no capture-store, profile
 or state imports, so every module of ``captures/`` may use it.
@@ -44,13 +46,12 @@ import time as _time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, NamedTuple
+from typing import Any
 
 __all__ = [
     "DAY_MS",
     "UTC",
     "SessionClock",
-    "Stamp",
     "as_epoch_s",
     "as_instant",
     "format_start",
@@ -62,7 +63,6 @@ __all__ = [
     "parse_start",
     "seconds_between",
     "session_clock",
-    "stamp",
     "utc_clock",
     "wall_seconds_between",
     "wall_shifted_epoch",
@@ -423,27 +423,3 @@ def session_clock(session: Mapping[str, Any]) -> SessionClock:
         if start_ms is not None:
             return utc_clock(start_ms)
     return legacy_clock(parse_day(session.get("date")))
-
-
-class Stamp(NamedTuple):
-    """The time fields a producer stores for one row: the session ``date`` and the ``time``."""
-
-    date: str
-    time: str
-
-
-def stamp(at: float | datetime | None = None, *, ms: bool = True) -> Stamp:
-    """The stored fields for something acquired ``at`` (epoch seconds, a datetime, or now).
-
-    The one writer seam: every producer of a capture, a journal record, a link event or an
-    actuation takes its time fields from here. It writes the legacy fields, the local date and
-    time of day; ``ms=False`` drops the milliseconds. A naive ``at`` is local wall time.
-    """
-    if at is None:
-        at = _time.time()
-    if isinstance(at, datetime):
-        local = at.astimezone() if at.tzinfo is not None else at
-    else:
-        local = datetime.fromtimestamp(at, UTC).astimezone()
-    clock = local.strftime("%H:%M:%S.%f")[:-3] if ms else local.strftime("%H:%M:%S")
-    return Stamp(local.strftime("%Y-%m-%d"), clock)

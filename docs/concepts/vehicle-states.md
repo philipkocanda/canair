@@ -143,14 +143,15 @@ union:
 "state_spans": {
   "source": "record",
   "spans": [
-    {"at": "15:47:56.192", "states": ["READY", "DRIVING"]},
-    {"at": "16:31:12.044", "states": ["READY", "PARKED"]},
-    {"at": "16:31:44.901", "states": ["CHARGING", "PLUGGED", "PARKED"]}
+    {"at_ms": 0, "states": ["READY", "DRIVING"]},
+    {"at_ms": 2595852, "states": ["READY", "PARKED"]},
+    {"at_ms": 2628709, "states": ["CHARGING", "PLUGGED", "PARKED"]}
   ]
 }
 ```
 
-A span records a *change*: one timestamp and the states that held from it until the next span.
+A span records a *change*: one timestamp (`at_ms`, milliseconds after the session's `start`; a
+legacy session stores an `at` time of day) and the states that held from it until the next span.
 There are no gaps to arbitrate. canair derives the timeline from the stored payloads of the
 session. It is tiny (52 spans for a 6,872-capture drive).
 

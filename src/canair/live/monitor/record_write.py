@@ -7,9 +7,9 @@ segment rotation and a run start open their journal the same way.
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
-from canair.captures.clock import stamp
 from canair.captures.journal import CaptureJournal
 from canair.captures.keepmode import KeepMode, persisted_keep_mode
 from canair.captures.types import Quality
@@ -21,31 +21,29 @@ from ...ecus.names import build_name_tx_index, rx_from_name
 
 
 def merge_history(
-    hex_history: dict[tuple[str, str], list[tuple[str, str]]],
+    hex_history: dict[tuple[str, str], list[tuple[str, float]]],
     prev_hex: dict[tuple[str, str], str],
-) -> dict[tuple[str, str], list[tuple[str, str]]]:
+) -> dict[tuple[str, str], list[tuple[str, float]]]:
     """Merge the latest ``prev_hex`` snapshot into the payload history.
 
-    Returns a ``{(ecu_label, pid): [(hex, timestamp), ...]}`` map. A PID whose
-    current payload isn't already the last history entry gets it appended with a
-    fresh timestamp, so a bare snapshot (no history kept) still yields one row
-    per PID.
+    Returns a ``{(ecu_label, pid): [(hex, acquired epoch second), ...]}`` map. A PID whose
+    current payload isn't already the last history entry gets it appended at the current
+    time, so a bare snapshot (no history kept) still yields one row per PID.
     """
     all_keys = set(hex_history.keys()) | set(prev_hex.keys())
-    merged: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    merged: dict[tuple[str, str], list[tuple[str, float]]] = {}
     for key in all_keys:
         entries = list(hex_history.get(key, []))
         cur = prev_hex.get(key, "")
         if cur and cur not in [h for h, _ts in entries]:
-            ts = stamp().time
-            entries.append((cur, ts))
+            entries.append((cur, time.time()))
         if entries:
             merged[key] = entries
     return merged
 
 
 def write_merged(
-    merged: dict[tuple[str, str], list[tuple[str, str]]],
+    merged: dict[tuple[str, str], list[tuple[str, float]]],
     label: str,
     vehicle_states,
     notes: str,
@@ -63,7 +61,7 @@ def write_merged(
     """
 
     name_index = build_name_tx_index(profile=profile)
-    results: list[tuple[str, str, str, str]] = []
+    results: list[tuple[str, str, str, float]] = []
     for (ecu_label, pid), entries in sorted(merged.items()):
         m = re.match(r"(\w+)", ecu_label)
         assert m is not None  # ecu_label is an ECU name/label, always starts with a word char

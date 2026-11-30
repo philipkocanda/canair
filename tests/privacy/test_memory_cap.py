@@ -68,8 +68,8 @@ def test_the_journal_never_holds_a_dump(prof):
     from canair.captures.journal import CaptureJournal
 
     journal = CaptureJournal.open(prof / "captures", label="t", profile=active())
-    journal.append("0x7A8", BIG, "63" + "AB" * (MEMORY_SIGNAL_MAX_BYTES + 1), "10:00:00.000")
-    journal.append("0x7A8", SMALL, "63ABABABAB", "10:00:00.100")
+    journal.append("0x7A8", BIG, "63" + "AB" * (MEMORY_SIGNAL_MAX_BYTES + 1))
+    journal.append("0x7A8", SMALL, "63ABABABAB")
     journal.append_response("0x7A8", BIG, "NRC 0x31")  # a refusal discloses nothing
     journal.flush()
     text = journal.path.read_text()

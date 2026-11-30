@@ -12,11 +12,12 @@ on every transport through ``run_session_guarded``. KWP2000 ECUs are skipped: th
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
+from canair.captures.clock import utc_text
 from canair.ecus.names import ecu_name
 from canair.ecus.pids import build_ecu_index
 from canair.profile.model import Profile
@@ -135,7 +136,7 @@ async def _read_record(
     timeout: float,
 ) -> dict[str, Any]:
     request = f"1904{dtc.hex().upper()}{number:02X}"
-    read_at = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+    read_at = time.time()
     async with terminal.transaction():
         await terminal.set_header(tx_id)
         reply = await terminal.send_uds(
@@ -147,7 +148,7 @@ async def _read_record(
     if not reply["ok"]:
         return {"record": number, "error": _refusal(reply)}
     data = bytes(reply["bytes"])
-    stamp = {"request": request, "time": read_at}
+    stamp = {"request": request, "timestamp": utc_text(read_at)}
     # The echo check covers the DTC only; a reply for another record would decode, log and
     # save as this one, so it is reported without its bytes.
     if len(data) > _RECORD_BYTE and data[_RECORD_BYTE] != number:

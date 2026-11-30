@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 
 import pytest
 
@@ -74,6 +75,16 @@ def _args(log, **kw) -> argparse.Namespace:
     return argparse.Namespace(**base)
 
 
+@pytest.fixture(autouse=True)
+def utc_zone(monkeypatch):
+    """Typed --date and --time read in the display zone: pin it, so the file is 2023-01-12."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
 @pytest.fixture
 def log(tmp_path):
     frames = [
@@ -97,10 +108,11 @@ class TestRun:
     def test_records_each_reply_with_its_own_time(self, log, tmp_path):
         assert run(_args(log, dir=tmp_path / "out", time="09:30:00", bus=1)) == 0
         session = session_of(tmp_path)
-        assert [(c["pid"], c["time"]) for c in session["captures"]] == [
-            ("220101", "09:30:00.000"),
-            ("220102", "09:30:00.500"),
-            ("220101", "09:30:01.000"),
+        assert session["start"] == "2023-01-12T09:30:00.000Z"
+        assert [(c["pid"], c["t_ms"]) for c in session["captures"]] == [
+            ("220101", 0),
+            ("220102", 500),
+            ("220101", 1000),
         ]
         assert {c["rx"] for c in session["captures"]} == {"0x7EC"}
         assert session["transport"] == "import"
@@ -142,14 +154,15 @@ class TestRun:
         assert summary["by_pid"] == {"0x7EC:220101": 2, "0x7EC:220102": 1}
 
     def test_wall_clock_log_supplies_its_own_date_and_time(self, tmp_path):
-        epoch = 1_673_516_400.0  # a wall-clock (epoch) log; the date is read in local time
+        epoch = 1_673_516_400.0  # a wall-clock (epoch) log: its own clock is the start
         path = tmp_path / "abs.csv"
         write_gvret(path, poll("220101", epoch))
         assert run(_args(path, dir=tmp_path / "out", date=None)) == 0
         (file,) = (tmp_path / "out").glob("*.json")
         session = json.loads(file.read_text())["sessions"][0]
-        assert session["date"] == file.stem
-        assert session["captures"][0]["time"].count(":") == 2
+        assert session["date"] == file.stem == "2023-01-12"
+        assert session["start"] == "2023-01-12T09:40:00.005Z"  # the reply, after its request
+        assert session["captures"][0]["t_ms"] == 0
 
 
 class TestRefusals:
@@ -179,9 +192,11 @@ class TestRefusals:
         err = capsys.readouterr().err
         assert "0x6AA" in err and "no data-read replies" in err
 
-    def test_running_past_midnight(self, log, tmp_path, capsys):
-        assert run(_args(log, dir=tmp_path / "out", time="23:59:59")) == 2
-        assert "past midnight" in capsys.readouterr().err
+    def test_running_past_midnight_stays_one_session(self, log, tmp_path):
+        assert run(_args(log, dir=tmp_path / "out", time="23:59:59")) == 0
+        session = session_of(tmp_path)
+        assert session["start"] == "2023-01-12T23:59:59.000Z"
+        assert max(c["t_ms"] for c in session["captures"]) == 300_000
 
     def test_without_specs_or_a_log(self, tmp_path, capsys):
         args = _args(tmp_path / "x.csv", from_log=None, dir=tmp_path)

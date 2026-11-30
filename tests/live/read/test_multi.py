@@ -465,7 +465,7 @@ class TestMultiSaveRawNonAnswers:
             "190A": {"ok": False, "nrc": 0x12, "nrc_desc": "subFunctionNotSupported"},
         }
         caps = self._run(tmp_path, monkeypatch, ["raw 7A0:1902FF", "raw 7A0:190A"], replies)
-        assert caps[0]["payload"] == "590209" and "time" in caps[0]
+        assert caps[0]["payload"] == "590209" and "t_ms" in caps[0]
         assert caps[1] == {
             "rx": caps[0]["rx"],
             "pid": "190A",
@@ -476,35 +476,21 @@ class TestMultiSaveRawNonAnswers:
 class TestMultiSaveTimestamp:
     """mode_multi --save must persist each PID's sub-second acquisition time
     (millisecond precision) taken at response arrival, not a second-only stamp
-    at journal-append time — so cross-signal time alignment keeps the true skew
-    and midnight-crossing sessions land in the right per-day file."""
+    at journal-append time — so cross-signal time alignment keeps the true skew."""
 
-    def test_capture_stamp_millisecond_precision_and_date(self):
-        from datetime import datetime
+    def test_the_journal_keeps_the_millisecond_skew(self, tmp_path):
+        import json
 
-        from canair.live.read.batch import _capture_stamp
+        from canair.captures.journal import CaptureJournal
+        from canair.cli.profile_context import active
 
-        # A known epoch → its exact date + HH:MM:SS.fff.
-        acq = datetime(2026, 7, 22, 23, 59, 58, 123000).timestamp()
-        date, ts = _capture_stamp(acq)
-        assert date == "2026-07-22"
-        assert ts == "23:59:58.123"
-
-    def test_capture_stamp_preserves_skew(self):
-        from canair.live.read.batch import _capture_stamp
-
-        _d0, t0 = _capture_stamp(1000.010)
-        _d1, t1 = _capture_stamp(1000.040)
-        # 30ms apart must produce distinct millisecond stamps, not one collapsed
-        # second-granularity value.
-        assert t0 != t1
-
-    def test_capture_stamp_falls_back_to_now(self):
-        from canair.live.read.batch import _capture_stamp
-
-        date, ts = _capture_stamp(None)
-        assert "." in ts  # still millisecond precision
-        assert len(date) == 10  # YYYY-MM-DD
+        j = CaptureJournal.open(tmp_path, label="L", profile=active())
+        start = j.clock.start_ms / 1000
+        j.append("0x7EC", "2101", "6101", start + 0.010)
+        j.append("0x7EC", "2102", "6102", start + 0.040)
+        j.flush()
+        rows = [json.loads(x) for x in j.path.read_text().splitlines()][1:]
+        assert [r["t_ms"] for r in rows] == [10, 40]
 
 
 class TestExecIocontrolSession:

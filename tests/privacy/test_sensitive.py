@@ -145,8 +145,8 @@ class TestNeverSaved:
 
         journal = CaptureJournal.open(prof / "captures", label="t", profile=active())
         sensitive.set_reveal(True)  # reveal is display-only: still never written
-        journal.append("0x73B", "22F102", "62F102AABBCCDDEEFF", "10:00:00.000")
-        journal.append("0x73B", "22F101", "62F10131313034", "10:00:00.100")
+        journal.append("0x73B", "22F102", "62F102AABBCCDDEEFF")
+        journal.append("0x73B", "22F101", "62F10131313034")
         journal.append_response("0x73B", "22F103", "NRC 0x31")
         journal.flush()
         text = journal.path.read_text()

@@ -22,7 +22,8 @@ change keeps:
   on each row in either case: ``t_ms`` (the place on the session clock), ``epoch_s`` (the
   instant) and ``session_start``, and the loaded spans, link events and actuations carry
   ``at_ms``/``until_ms``. ``dates.entry_datetime`` gives the instant as a UTC datetime.
-  Every producer takes its time fields from ``clock.stamp``. Code outside this package
+  Every producer opens its session's clock with ``clock.open_clock`` and takes its time
+  fields from it, so every new session is on the UTC clock. Code outside this package
   and ``states`` does not read a ``time``, ``at`` or ``until`` field
   (``scripts/check/capture_clock.py`` counts the reads). Design:
   ``plans/2026-11-30-utc-capture-clock.md``.

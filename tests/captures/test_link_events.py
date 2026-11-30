@@ -9,6 +9,7 @@ Plan: ``plans/2026-11-02-capture-link-events.md``.
 import json
 from datetime import datetime, timedelta
 
+import pytest
 from jsonschema import Draft202012Validator
 
 from canair.captures import io as capture_io
@@ -139,38 +140,45 @@ class TestReaders:
         assert session_link_events({"link_events": [1, {"kind": "x"}]}) == []
 
 
+@pytest.fixture
+def opens_at_t0(monkeypatch):
+    """A journal opened now starts at ``T0``: its clock reads ``T0`` when it opens."""
+    from canair.captures import clock as clock_module
+
+    monkeypatch.setattr(clock_module._time, "time", lambda: T0.timestamp())
+
+
+@pytest.mark.usefixtures("opens_at_t0")
 class TestJournalRoundTrip:
     def test_reconciled_session_carries_link_events_and_validates(self, tmp_path):
         j = CaptureJournal.open(tmp_path, label="drive", transport="slcan-tcp", profile=active())
-        j.append("0x7EC", "2101", "6101AA", "14:00:00.000", DAY)
+        j.append("0x7EC", "2101", "6101AA", _at(0).timestamp())
         j.append_event("disconnect", _at(0), event_id=1, cause="stale")
         j.append_event_end(1, _at(42.5))
         j.append_event("resync", _at(60), count=2)
-        j.append("0x7EC", "2101", "6101BB", "14:00:42.500", DAY)
+        j.append("0x7EC", "2101", "6101BB", _at(42.5).timestamp())
         j.update_meta(quality={"exchanges": 5})
         written = j.reconcile()
 
         data = capture_io.load_capture_file(written)
         session = data["sessions"][0]
         assert session["link_events"] == [
-            {"at": "14:00:00.000", "kind": "disconnect", "cause": "stale", "until": "14:00:42.500"},
-            {"at": "14:01:00.000", "kind": "resync", "count": 2},
+            {"at_ms": 0, "kind": "disconnect", "cause": "stale", "until_ms": 42_500},
+            {"at_ms": 60_000, "kind": "resync", "count": 2},
         ]
         assert list(session)[-1] == "captures"
         assert list(_schema_validator().iter_errors(data)) == []
         # One event per line, like a capture.
         text = written.read_text()
-        assert '{"at": "14:01:00.000", "kind": "resync", "count": 2}' in text
+        assert '{"at_ms": 60000, "kind": "resync", "count": 2}' in text
 
     def test_a_crash_mid_disconnect_recovers_open_ended(self, tmp_path):
         j = CaptureJournal.open(tmp_path, label="drive", profile=active())
-        j.append("0x7EC", "2101", "6101AA", "14:00:00.000", DAY)
+        j.append("0x7EC", "2101", "6101AA", _at(0).timestamp())
         j.append_event("disconnect", _at(0), event_id=1, cause="error")
         j._close_fh()
         session = capture_io.load_capture_file(recover(j.path, profile=active()))["sessions"][0]
-        assert session["link_events"] == [
-            {"at": "14:00:00.000", "kind": "disconnect", "cause": "error"}
-        ]
+        assert session["link_events"] == [{"at_ms": 0, "kind": "disconnect", "cause": "error"}]
 
     def test_a_day_without_events_gets_none(self, tmp_path):
         recs = [
@@ -511,20 +519,23 @@ class TestScopedEvents:
         assert summary["backoff"].factor == 8
         assert summary["backoff"].seconds == 180.0
 
-    def test_a_scoped_journal_round_trip_validates(self, tmp_path):
+    def test_a_scoped_journal_round_trip_validates(self, tmp_path, monkeypatch):
+        from canair.captures import clock as clock_module
+
+        monkeypatch.setattr(clock_module._time, "time", lambda: T0.timestamp())
         j = CaptureJournal.open(tmp_path, label="drive", profile=active())
-        j.append("0x7EC", "2101", "6101AA", "14:00:00.000", DAY)
+        j.append("0x7EC", "2101", "6101AA", _at(0).timestamp())
         j.append_event("unpolled", _at(1), event_id=1, rx="0x7EC", pid="2105")
         j.append_event("backoff", _at(2), event_id=2, rx="0x7EA", factor=4)
         j.append_event_end(2, _at(9))
         data = capture_io.load_capture_file(j.reconcile())
         assert list(_schema_validator().iter_errors(data)) == []
         assert data["sessions"][0]["link_events"][1] == {
-            "at": "14:00:02.000",
+            "at_ms": 2_000,
             "kind": "backoff",
             "rx": "0x7EA",
             "factor": 4,
-            "until": "14:00:09.000",
+            "until_ms": 9_000,
         }
 
 

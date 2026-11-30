@@ -38,7 +38,6 @@ def _validator() -> Draft202012Validator:
 class TestLeaf:
     def test_a_record_keeps_only_what_its_outcome_explains(self):
         rec = actuation_record(
-            T0,
             "0x778",
             "iocontrol",
             "bc0c",
@@ -50,8 +49,6 @@ class TestLeaf:
         )
         assert rec == {
             "type": "actuation",
-            "date": DAY,
-            "at": "14:00:00.120",
             "rx": "0x778",
             "kind": "iocontrol",
             "id": "BC0C",
@@ -62,18 +59,21 @@ class TestLeaf:
         }
 
     def test_records_become_per_day_lists_and_bad_ones_are_dropped(self):
-        good = actuation_record(T0, "0x778", "iocontrol", "BC0C", "on", outcome="ok")
-        later = actuation_record(
-            datetime(2026, 11, 8, 0, 0, 1), "0x7A8", "routine", "12A1", "start", outcome="ok"
-        )
+        good = {**actuation_record("0x778", "iocontrol", "BC0C", "on", outcome="ok"), "at_ms": 20}
+        later = {
+            **actuation_record("0x7A8", "routine", "12A1", "start", outcome="ok"),
+            "at_ms": 90,
+        }
+        legacy = {**good, "date": "2026-11-08", "at": "00:00:01"}
+        del legacy["at_ms"]
         bad = {**good, "rx": "IGPM"}
-        by_day = actuations_by_date([later, bad, good], DAY)
-        assert [e["id"] for e in by_day[DAY]] == ["BC0C"]
-        assert [e["id"] for e in by_day["2026-11-08"]] == ["12A1"]
+        by_day = actuations_by_date([later, bad, good, legacy], DAY)
+        assert [(e["id"], e["at_ms"]) for e in by_day[DAY]] == [("BC0C", 20), ("12A1", 90)]
+        assert [e["at"] for e in by_day["2026-11-08"]] == ["00:00:01"]
 
     def test_a_held_entry_carries_no_request(self):
-        rec = actuation_record(T0, "0x778", "iocontrol", "BC0C", "held", request="2FBC0C03")
-        (entry,) = actuations_by_date([rec], DAY)[DAY]
+        rec = actuation_record("0x778", "iocontrol", "BC0C", "held", request="2FBC0C03")
+        (entry,) = actuations_by_date([{**rec, "at_ms": 0}], DAY)[DAY]
         assert "request" in rec and "request" not in entry
 
     def test_the_reader_is_tolerant(self):
@@ -104,10 +104,10 @@ class TestLeaf:
 class TestJournalRoundTrip:
     def test_a_reconciled_session_carries_its_actuations_and_validates(self, tmp_path):
         j = CaptureJournal.open(tmp_path, label="defogger", transport="slcan-tcp", profile=active())
-        j.append("0x778", "22BC03", "62BC0300", "14:00:00.000", DAY)
+        start = j.clock.start_ms / 1000
+        j.append("0x778", "22BC03", "62BC0300", start)
         j.append_actuation(
             actuation_record(
-                T0,
                 "0x778",
                 "iocontrol",
                 "BC0C",
@@ -115,16 +115,17 @@ class TestJournalRoundTrip:
                 request="2FBC0C03",
                 outcome="ok",
                 response="6FBC0C03",
-            )
+            ),
+            start + 0.12,
         )
-        j.append("0x778", "22BC03", "62BC0301", "14:00:01.000", DAY)
+        j.append("0x778", "22BC03", "62BC0301", start + 1)
         written = j.reconcile()
         assert written is not None
         data = capture_io.load_capture_file(written)
         session = data["sessions"][0]
         assert session["actuations"] == [
             {
-                "at": "14:00:00.120",
+                "at_ms": 120,
                 "rx": "0x778",
                 "kind": "iocontrol",
                 "id": "BC0C",

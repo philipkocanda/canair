@@ -130,7 +130,7 @@ class TestStamping:
 
         _select(prof, "38kwh")
         journal = CaptureJournal.open(prof.captures_dir, label="drive", profile=active())
-        journal.append("0x7EC", "2101", "6101AA", time="09:00:00", date="2026-01-01")
+        journal.append("0x7EC", "2101", "6101AA")
         journal.flush()
         journal._close_fh()  # killed before reconcile
         _select(prof, "28kwh")  # a later run selects another car

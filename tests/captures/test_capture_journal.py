@@ -59,21 +59,22 @@ class TestJournalBasics:
             tmp_path, label="L", profile=active()
         )  # meta write is durable -> 1 fsync
         base = calls["n"]
-        j.append("0x7EC", "2101", "6101aabb", "12:00:01")
-        j.append("0x7EC", "2102", "6102ccdd", "12:00:02")
+        start = j.clock.start_ms / 1000
+        j.append("0x7EC", "2101", "6101aabb", start + 1)
+        j.append("0x7EC", "2102", "6102ccdd", start + 2)
         assert calls["n"] == base  # no per-append fsync
         j.flush()
         assert calls["n"] == base + 1  # a single fsync for the batch
 
         recs = [json.loads(x) for x in j.path.read_text().splitlines()]
-        # append() stamps a per-record date (for midnight-correct day-splitting)
-        # alongside the time.
+        # append() stamps the offset from the journal's start; the meta record holds the start.
+        assert recs[0]["v"] == 2 and recs[0]["start"].endswith("Z")
         assert recs[-1]["type"] == "capture"
         assert recs[-1]["rx"] == "0x7EC"
         assert recs[-1]["pid"] == "2102"
         assert recs[-1]["payload"] == "6102CCDD"
-        assert recs[-1]["time"] == "12:00:02"
-        assert "date" in recs[-1]
+        assert recs[-1]["t_ms"] == 2000
+        assert "date" not in recs[-1] and "time" not in recs[-1]
 
 
 class TestReconcile:
@@ -86,7 +87,7 @@ class TestReconcile:
             profile=active(),
         )
         j.append("0x7EB", "2102", "6102AABB")
-        j.append("0x7EA", "2101", "6101CCDD", "12:00:01")
+        j.append("0x7EA", "2101", "6101CCDD", j.clock.start_ms / 1000 + 1)
         written = j.reconcile()
         assert written is not None
         assert not j.path.exists()  # journal removed after reconcile
@@ -95,7 +96,8 @@ class TestReconcile:
         assert sess["label"] == "Live ref"
         assert sess["vehicle_states"] == ["ready", "parked"]
         assert sess["captures"][0]["payload"] == "6102AABB"
-        assert sess["captures"][1]["time"] == "12:00:01"
+        assert sess["start"] == j.clock.header()["start"]
+        assert sess["captures"][1]["t_ms"] == 1000
 
     def test_meta_last_wins(self, tmp_path):
         j = CaptureJournal.open(tmp_path, label="orig", vehicle_states=["acc"], profile=active())
@@ -181,42 +183,69 @@ class TestReconcile:
         assert sess["captures"][0]["pid"] == "scan 21 01-FF"
 
 
-class TestMidnightSplit:
-    def test_reconcile_splits_across_midnight_into_per_day_files(self, tmp_path):
-        # A monitor/query session spanning midnight must land in the correct
-        # per-day capture files (date derived from each payload, not from
-        # reconcile time) so time-aligned analysis keeps the right calendar day.
+class TestOneSessionPerRecording:
+    def test_a_recording_past_midnight_is_one_session(self, tmp_path):
+        # An offset has no end of day: the journal reconciles into one session, filed under
+        # the UTC date of its start.
         j = CaptureJournal.open(tmp_path, label="overnight drive", profile=active())
-        j.append("0x7EC", "2101", "6101AA", "23:59:58.100", "2026-07-22")
-        j.append("0x7EC", "2101", "6101BB", "00:00:03.200", "2026-07-23")
+        start = j.clock.start_ms / 1000
+        j.append("0x7EC", "2101", "6101AA", start + 1)
+        j.append("0x7EC", "2101", "6101BB", start + 86_400 + 3)
         written = j.reconcile()
-        assert written is not None
-        assert not j.path.exists()
+        assert written is not None and not j.path.exists()
+        assert written.name == f"{j.clock.header()['date']}.json"
+        (sess,) = capture_io.load_capture_file(written)["sessions"]
+        assert [c["t_ms"] for c in sess["captures"]] == [1000, 86_403_000]
 
-        f22 = tmp_path / "2026-07-22.json"
-        f23 = tmp_path / "2026-07-23.json"
-        assert f22.exists() and f23.exists()
-
-        s22 = capture_io.load_capture_file(f22)["sessions"][0]
-        s23 = capture_io.load_capture_file(f23)["sessions"][0]
-        assert s22["date"] == "2026-07-22"
-        assert s23["date"] == "2026-07-23"
-        assert s22["captures"][0]["payload"] == "6101AA"
-        assert s22["captures"][0]["time"] == "23:59:58.100"
-        assert s23["captures"][0]["payload"] == "6101BB"
-
-    def test_recovery_uses_capture_date_not_today(self, tmp_path):
-        # A journal recovered days later must be dated to when the payloads were
-        # captured, not the recovery day.
+    def test_recovery_keeps_the_recordings_own_start(self, tmp_path):
         j = CaptureJournal.open(tmp_path, label="L", notes="orig", profile=active())
-        j.append("0x7EC", "2101", "6101", "12:00:00", "2020-01-01")
+        j.append("0x7EC", "2101", "6101")
         j._close_fh()
         written = recover(j.path, profile=active())
         assert written is not None
-        assert written.name == "2020-01-01.json"
         sess = capture_io.load_capture_file(written)["sessions"][0]
-        assert sess["date"] == "2020-01-01"
+        assert sess["start"] == j.clock.header()["start"]
         assert "[recovered]" in sess["notes"]
+
+
+def _v1_journal(tmp_path, records):
+    """A journal an older canair left: version 1, local dates and times on each record."""
+    jdir = tmp_path / ".journal"
+    jdir.mkdir(parents=True, exist_ok=True)
+    path = jdir / "20200101T000000000000-1.jsonl"
+    meta = {"v": 1, "type": "meta", "date": "2026-07-22", "label": "old", "vehicle_states": []}
+    path.write_text("".join(json.dumps(r) + "\n" for r in [meta, *records]))
+    return path
+
+
+class TestVersionOneJournal:
+    def test_a_version_1_journal_recovers_as_legacy_sessions_per_day(self, tmp_path):
+        path = _v1_journal(
+            tmp_path,
+            [
+                {
+                    "type": "capture",
+                    "rx": "0x7EC",
+                    "pid": "2101",
+                    "payload": "AA",
+                    "date": "2026-07-22",
+                    "time": "23:59:58.100",
+                },
+                {
+                    "type": "capture",
+                    "rx": "0x7EC",
+                    "pid": "2101",
+                    "payload": "BB",
+                    "date": "2026-07-23",
+                    "time": "00:00:03.200",
+                },
+            ],
+        )
+        recover(path, profile=active())
+        s22 = capture_io.load_capture_file(tmp_path / "2026-07-22.json")["sessions"][0]
+        s23 = capture_io.load_capture_file(tmp_path / "2026-07-23.json")["sessions"][0]
+        assert "start" not in s22 and s22["captures"][0]["time"] == "23:59:58.100"
+        assert s23["date"] == "2026-07-23" and s23["captures"][0]["time"] == "00:00:03.200"
 
 
 class TestContextManager:

@@ -16,16 +16,18 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Any, TextIO
 
 from canair.captures.build import build_manual_session
+from canair.captures.clock import open_clock
 from canair.captures.metadata import resolve_metadata
 from canair.captures.oneshot import save_session_journaled
 from canair.ecus.registry import load_ecus
 from canair.profile.model import Profile
 from canair.render import ansi, messages
+from canair.render.clock import format_epoch
 from canair.render.discover import ABSENT, NO_ANSWER, POSITIVE, REFUSED, status_cell
 from canair.render.paint import GAP, INDENT, Cell, Painter, column_widths, render_row
 from canair.transport.functional import DEFAULT_WINDOW_S
@@ -248,13 +250,15 @@ async def mode_discover_functional(
     for i in range(1, repeat + 1):
         if i > 1:
             await asyncio.sleep(interval)
-        stamp = datetime.now().strftime("%H:%M:%S")
+        sent = time.time()
+        stamp = format_epoch(sent, "%H:%M:%S")
         result = await terminal.send_functional(tx_id, request, window)
         sweep = classify_round(
             result,
             ecus,
             index=i,
             time=stamp,
+            at=sent,
             rx_offset=resolve_rx_offset(pids_data),
             mode=mode,
         )
@@ -316,9 +320,11 @@ def _save(
     if not meta:
         return
     label, vehicle_states, notes = meta
+    clock = open_clock(min((r.at for r in rounds if r.at is not None), default=None))
     session = build_manual_session(
-        [round_to_capture(r, tx_id, request) for r in rounds],
+        [round_to_capture(r, tx_id, request, clock) for r in rounds],
         label=label,
+        clock=clock,
         vehicle_states=vehicle_states,
         notes=notes,
         transport=client_transport(terminal),

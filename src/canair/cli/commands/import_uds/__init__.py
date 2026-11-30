@@ -48,9 +48,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from canair.captures.build import build_manual_session
-from canair.captures.clock import stamp
+from canair.captures.clock import open_clock
 from canair.captures.save import save_session
 from canair.captures.types import CaptureRecord
+from canair.cli.args.scope import typed_instant
 from canair.cli.commands.import_uds.log import run_from_log
 from canair.cli.profile_context import active, dir_profile, named_car
 from canair.ecus.names import build_name_tx_index, resolve_tx
@@ -114,13 +115,13 @@ def run(args) -> int:
     named_car("import uds")
 
     try:
-        if args.date:
-            date.fromisoformat(args.date)
-        if args.time:
-            datetime.strptime(args.time, "%H:%M:%S")
+        day = date.fromisoformat(args.date) if args.date else None
+        at = datetime.strptime(args.time, "%H:%M:%S").time() if args.time else None
     except ValueError as e:
         messages.error(f"--date must be YYYY-MM-DD and --time HH:MM:SS ({e})")
         return 2
+    # The session starts at the typed date and time (the display zone's), else now.
+    clock = open_clock(typed_instant(day, at))
 
     name_index = build_name_tx_index(profile=active())
 
@@ -136,8 +137,8 @@ def run(args) -> int:
         # from every time-aligned analysis (and from the long-horizon counter
         # sweep, where the calendar span IS the evidence). An imported reading has
         # no true acquisition time, so it is stamped like --date is: the import
-        # instant, overridable with --time.
-        capture["time"] = args.time or stamp(ms=False).time
+        # instant, overridable with --date and --time.
+        capture["t_ms"] = 0
         if args.capture_note:
             capture["notes"] = args.capture_note
         captures.append(capture)
@@ -147,7 +148,7 @@ def run(args) -> int:
     session = build_manual_session(
         captures,
         label=args.label,
-        date=args.date,
+        clock=clock,
         vehicle_states=vehicle_states,
         notes=args.notes,
     )
@@ -201,12 +202,15 @@ def add_uds_parser(subparsers) -> argparse.ArgumentParser:
     parser.add_argument(
         "--time",
         metavar="HH:MM:SS",
-        help="Capture time (default: the import instant, like --date defaults to "
-        "today). A payload capture is always timestamped so it can participate in "
-        "time-aligned analysis. With --from-log: the first reply's time",
+        help="Capture time in the display zone (default: the import instant, like --date "
+        "defaults to today). A payload capture is always timestamped so it can participate "
+        "in time-aligned analysis. With --from-log: the first reply's time",
     )
     parser.add_argument(
-        "--date", metavar="YYYY-MM-DD", help="Capture date (default: today; sets the target file)"
+        "--date",
+        metavar="YYYY-MM-DD",
+        help="Capture date in the display zone (default: today). The session's start is "
+        "--date with --time, and its UTC date names the target file",
     )
     parser.add_argument("--json", action="store_true", help="Machine-readable JSON output")
     parser.add_argument(

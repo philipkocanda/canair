@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -274,7 +275,6 @@ class MonitorActuation:
                 outcome = "nrc"
             journal.append_actuation(
                 actuation_record(
-                    at,
                     rx,
                     kind,
                     ident,
@@ -283,7 +283,8 @@ class MonitorActuation:
                     outcome=outcome,
                     response=resp.get("hex") if resp is not None else None,
                     nrc=resp.get("nrc") if resp is not None else None,
-                )
+                ),
+                at,
             )
 
         return record
@@ -293,13 +294,13 @@ class MonitorActuation:
         journal = self.c.recorder.journal
         if journal is None:
             return
-        now = datetime.now()
+        now = time.time()
         for ecu, bank in self.io.items():
             rx = self.c._event_rx(ecu)
             if rx is None:
                 continue
             for did in bank.active_dids():
-                journal.append_actuation(actuation_record(now, rx, "iocontrol", did, HELD))
+                journal.append_actuation(actuation_record(rx, "iocontrol", did, HELD), now)
 
     # -- sessions ----------------------------------------------------------------
     def remember_mode(self, tx_id: int) -> None:
