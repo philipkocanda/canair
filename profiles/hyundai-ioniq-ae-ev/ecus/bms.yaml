@@ -945,7 +945,8 @@ BMS:
           notes: >-
             BMS SOC at the end of the previous cycle, 0.1 %/bit (B112 is a PCI byte). 40.5, 95.1,
             76.9 and 94.2 % in cycles whose last live SOC_BMS sample read 40.5, 95.0, 76.5 and 94.0
-            %. Within 0.1 % of VCU:21F2:VCU_21F2_SOC in 15 of 16 co-read records.
+            %. Within 0.1 % of VCU:21F2:VCU_21F2_SOC in 16 of 19 co-read pairs; the other three
+            (2026-11-26 to 2026-11-28) read 0.2-0.5 % below the BMS value.
           verified: true
         LAST_CYCLE_ENERGY_DISCHARGED:
           expression: "[B134:B135]"
