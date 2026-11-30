@@ -41,6 +41,17 @@ place.
   | 4 (part) | A continuous byte is also read as signed. The better-evidenced reading wins and the row says `signed`. |
   | 5 | Two runners-up print under each byte (`also r=…`). |
   | 22 | `decode --stats` marks a range violation like the default view. |
+  | 21 | `canair coverage --health` (a flag on `coverage`, with `--json` and the scope flags) lists per signal: `range`, `constant`, `session_level`, `monotonic`, `duplicate` and `signed`. The checks are in `analysis/signal_range.py`. `range` also reads captures that carry no time. `signed` names the partner that fits the signed reading better. |
+  | 24 | Ioniq definitions fixed from that view: `AAF_VEHICLE_SPEED_MPH` is `S12` (r vs VCU speed 0.878 to 0.999). `VCU_VEHICLE_SPEED` min is -20, `EPS_SPEED_BAND` max is 4, and `EPS_STEERING_TORQUE` and `_ALT` take the full signed 16-bit and byte range. `ESC` steering angle, yaw and lateral acceleration stay flagged: one invalid frame (about 3276 deg) is documented in the notes. `VCU_21F2_CLIMATE_A_MEAN_POWER` stays flagged: it reads 11010 W against a 10-bit field. |
+  | 14 | `sniff_unit` (moved to `analysis/physical/unit_guess.py`) turns the fit into a scale and an offset and compares those with each candidate. It names a round scale or offset when no candidate fits. It prints nothing under `\|r\|` 0.9, for a negative slope or after `--per-session`. `AAF 2181 B25` reads `raw-100`. |
+  | 9 | `correlate --against` and `investigate` show `Δt` (median time offset) and `(N held)` per hit. `hunt` prints one `join:` line. `hunt` counts held rows in its thin-join warning (`join_timing` in `analysis/fill.py`). `--json` carries the figures. |
+  | 6 | `edge_agreement` (`analysis/stats.py`): `investigate` anchors and `correlate --find-mirrors` print `edges 22/25` for two two-state signals. IGPM `B11:1` against `MCU_SWITCHING_ENABLE` reads 14/42. Real mirrors read 12/12 to 23/24. Display only: the rank and the mirror filter do not use it. |
+  | 23 | `decode --corr` prints the fit `y=m·x+c` per row, and `\|y-x\|` mean and largest for two signals of one unit. |
+  | 30 | `decode --discriminate` lists the six largest buckets and counts the rest. There is no `--json` for the full list. |
+  | 31 | The `investigate` sweep counts every physical hit. |
+  | 32 | `correlate` stops with `no ECU/PID matches 'NOPE' in scope` after discovery (10.7 s to 3.7 s). The store is still read once. |
+  | 33 | A categorical method prints `V=` or `MI=`, unsigned (`format_coefficient`). |
+  | 17 (note only) | The note under a constant-byte counter says the byte is unconfirmed width. |
 
 - **Measured after the change** (run alone, offline): `MCU 2102 --all` 59 s to 20 s. `MCU 2102`
   `B18` anchors on `AAF:2180:AAF_MOTOR_TEMP` (r=0.999, n=4504) and `B10` on vehicle speed. No
@@ -54,11 +65,17 @@ place.
   - `CCM_LOG_COUNTER` still anchors two cumulative-energy bytes. It is not strictly monotonic,
     so `is_trend_only` keeps it. Both rows show `sessions 0/1`.
   - `investigate can` ranks by the new score but does not skip trend-only anchors.
-  - Item 5's co-occurrence case (seat belt and inverter enable) is shown by the runners-up, but
-    item 6 (edge scoring for bit against bit) is not done.
-- **Not started:** items 6, 9, 10, 11–14, 16–21, 23–33 and 36. Next in the priority table: 21
-  and 24 (the signal health view, which needs a decision on `coverage` or a new command), then
-  9, 14 and 6.
+  - Item 6 is display only. A rank or a filter on the edge share needs more than the one pair of
+    cases above.
+  - `coverage --health` flags 105 constant signals, mostly flags that never set. It has no way to
+    say that a constant is expected.
+  - Item 17: a rule that dropped the extra low byte of `VCU 21F2` (it moves with every step of
+    the odometer, and sits in 21 of the 23 rows where the three higher bytes move) also dropped
+    the true low byte of the CLU odometer in `test_empty_report_names_the_useful_threshold`. No
+    statistic of the bytes alone separates padding from a finer unit. The `VCU 21F2` check
+    needs an external anchor (`CLU` odometer).
+- **Not started:** items 10–13, 16, 18–20, 25–29 and 36. Items 7 and 8 are in
+  `plans/2026-11-30-utc-capture-clock.md`, and item 16 follows them.
 
 ## Relation to earlier plans
 
