@@ -90,8 +90,16 @@ def best_anchors(
     anchors: dict[str, PreparedSeries],
     tol: float,
     min_n: int,
+    *,
+    anchor_units: dict[str, str | None] | None = None,
+    unit_candidates: list | None = None,
 ) -> dict[str, AnchorHit | None]:
-    """The strongest anchor of every target series, with its linear fit and unit guess."""
+    """The strongest anchor of every target series, with its linear fit and unit guess.
+
+    ``anchor_units`` maps an anchor label to its declared unit, and ``unit_candidates`` is the
+    profile's scaling list (see :func:`canair.analysis.physical.unit_guess.resolve_unit_candidates`).
+    Both only sharpen the unit guess.
+    """
     hits: dict[str, AnchorHit | None] = {}
     for name, partner in best_partners(targets, anchors, tol, min_n).items():
         if partner is None:
@@ -101,7 +109,9 @@ def best_anchors(
         xs, ys, n = join_prepared(anchors[label], targets[name], tol_s=tol)
         fit = linear_fit(xs, ys)
         m, c = (fit[0], fit[1]) if fit else (None, None)
-        hits[name] = AnchorHit(label, r, n, m, c, sniff_unit(xs, ys))
+        hits[name] = AnchorHit(
+            label, r, n, m, c, sniff_unit(xs, ys, (anchor_units or {}).get(label), unit_candidates)
+        )
     return hits
 
 

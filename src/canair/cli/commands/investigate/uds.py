@@ -26,6 +26,7 @@ from canair.analysis.cross_signal import (
 from canair.analysis.cross_signal import byte_state_buckets as _byte_state_buckets
 from canair.analysis.fill import forced_hold_warning
 from canair.analysis.physical.bands import resolve_physical_bands
+from canair.analysis.physical.unit_guess import resolve_unit_candidates
 from canair.analysis.triage import detect_words, triage_byte
 from canair.captures.keepmode import scope_is_keep_changes, scope_is_keep_unique
 from canair.captures.store import load_all_captures
@@ -217,6 +218,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
 
     # Anchor signals: every param on the OTHER co-polled ECU/PIDs in scope.
     anchors: dict[str, list] = {}
+    anchor_units: dict[str, str | None] = {}
     fills = fill_summaries([lp], fill, args.join_tol)
     other_specs = [
         s
@@ -245,7 +247,10 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
             if not alp.captures:
                 continue
             aparams = ecu_index.get(aecu, {}).get("pids", {}).get(apid, {}).get("parameters", {})
-            anchors.update(build_param_series(alp, aparams, fill=fill))
+            built = build_param_series(alp, aparams, fill=fill)
+            anchors.update(built)
+            for name in built:
+                anchor_units[name] = aparams.get(name.rsplit(":", 1)[1], {}).get("unit")
         # Anchors are the *joined* side, so a run-length anchor is exactly what
         # filling recovers: it can now reach every target instant instead of only
         # the few where it happened to be re-polled.
@@ -264,6 +269,8 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
         anchors_prepared,
         args.join_tol,
         args.min_n,
+        anchor_units=anchor_units,
+        unit_candidates=resolve_unit_candidates(effective_meta(active())),
     )
 
     reports: list[_ByteReport] = []
