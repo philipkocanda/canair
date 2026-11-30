@@ -243,12 +243,15 @@ def print_stats_table(
             continue
         s = compute_stats(values)
         unit = parameters[name].get("unit", "")
+        bounds = {"min": parameters[name].get("min"), "max": parameters[name].get("max")}
+        warn = check_range(s["min"], bounds) or check_range(s["max"], bounds)
+        warn_str = f"  {ansi.YELLOW}{glyphs.WARN} {warn}{ansi.RESET}" if warn else ""
         print(
             f"    {mark} {ansi.BOLD}{name}{ansi.RESET}{try_tag} {ansi.DIM}[{unit}]{ansi.RESET}  "
             f"n={s['n']} distinct={s['distinct']}  "
             f"min={_fmt_num(s['min'])} max={_fmt_num(s['max'])} "
             f"mean={_fmt_num(s['mean'])} median={_fmt_num(s['median'])} "
-            f"stdev={_fmt_num(s['stdev'])}"
+            f"stdev={_fmt_num(s['stdev'])}{warn_str}"
         )
         if 1 < s["distinct"] <= 8:
             counts = {}
