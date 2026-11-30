@@ -217,3 +217,18 @@ class TestHasScopeFilter:
     )
     def test_each_scope_flag_counts(self, scope):
         assert has_scope_filter(_args("BMS:2102", *scope))
+
+
+class TestConvertToUtc:
+    def test_a_zone_selects_the_mode(self):
+        assert _resolve("--convert-to-utc", "Europe/Amsterdam") == "convert_to_utc"
+
+    def test_a_bare_flag_selects_the_mode_with_this_machines_zone(self):
+        args = _args("--convert-to-utc")
+        assert args.convert_to_utc == ""
+        assert resolve_mode(args, build_query(args.query)) == "convert_to_utc"
+
+    def test_it_takes_no_scope_filter(self):
+        result = _resolve("--convert-to-utc", "Europe/Amsterdam", "--date", "2026-10-25")
+        assert isinstance(result, ModeError)
+        assert "no scope filter" in result.message

@@ -1,8 +1,10 @@
 # Capture clock: a UTC session start plus an offset per row
 
-Status: **stages 1 and 2 built** (2026-11-30), see "Built". Stages 3 and 4 are open. Design note for
-items 7 and 8 of `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It
-changes the capture format and what several commands print, so it is user-facing.
+Status: **stages 1 and 2 built, and the code of stage 3** (2026-11-30), see "Built". The bundled
+profiles are not converted yet: a person approves that run, see "Stage 3: the migration mode".
+Stage 4 is open. Design note for items 7 and 8 of
+`plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It changes the
+capture format and what several commands print, so it is user-facing.
 
 Related: `plans/2026-11-30-analysis-speed-and-memory.md`. Its groups 1 to 4 are built and
 rewrote the loader this plan builds on. Its item 9 is built inside stage 1. See "Order against
@@ -158,8 +160,112 @@ Differences from the design:
 Not verified: a `monitor --save` recording (the TUI) on the emulator, a recording that crosses
 a real clock change on a real machine, and an older canair reading a new session (Compatibility).
 
-What is next: stage 3 (the migration mode, the `validate` rules for legacy sessions, the legacy
-note in analysis, then the bundled profiles), and decisions 4 and 5, which stay open.
+What is next: converting the bundled profiles (stage 3, last step), and decisions 4 and 5, which
+stay open.
+
+### Stage 3: the migration mode
+
+The code is built. No file under `profiles/` has been converted: every run below on a bundled
+profile was `--dry-run`. The mode ran for real only on throwaway copies in the temporary
+directory.
+
+What is in the tree:
+
+- **The mode** is `canair captures uds --convert-to-utc [ZONE]`, in `cli/commands/captures/
+  convert_to_utc.py` (command) and `convert_to_utc_render.py` (report, `--json`). A bare flag
+  means this machine's zone, which the user confirms (`--yes` answers; a dry run does not ask).
+  It takes no scope filter, refuses while orphaned journals exist (`--recover` first), refuses a
+  read-only layer, and takes the write lock to apply. A file that changed after the plan is
+  refused. `--json` carries the plan: counts, `left_legacy`, `moved`, the files, rows, bytes,
+  warnings and problems.
+- **The library** is three modules in `captures/`: `utc_assess` (decide), `utc_session`
+  (convert one session, and recompute every instant a second way), `utc_store` (plan a
+  directory, place sessions, check, write). `clock.day_shape` and `clock.utc_offset_s` give the
+  repeated and skipped minutes of a day in a zone. `io.write_capture_text` and
+  `io.remove_capture_file` are the write seam.
+- **`validate captures`** warns once per profile with the count of legacy timed sessions and
+  the command, and names each one that spans a repeated hour in this machine's zone. It prints
+  nothing on a converted profile. The warning is not in the footer count of per-file warnings.
+- **The legacy note** is `dates.note_legacy_sessions`, called by `filter_by_date_range`. It
+  prints once per process, on stderr, when the scope holds legacy sessions. The golden harness
+  strips that line, so the goldens do not change when a profile is converted.
+- **Tests:** `tests/captures/test_utc_conversion.py` (one session, the repeated hour, the store,
+  and the real `2026-10-25.json` sessions 0 and 2 on a copy), `tests/cli/commands/
+  test_convert_to_utc.py`, `tests/validation/test_legacy_clock_report.py`,
+  `tests/captures/test_legacy_note.py`, and a converted session across the repeated hour in
+  `tests/integration/test_utc_analysis_zone.py` (`align`, `correlate` and `hunt` byte-identical
+  under two `TZ` values).
+
+Rules beyond the Migration section, for cases it leaves open:
+
+- **A backward step is the clock change only if** the day is the zone's change day, both rows
+  lie in the repeated hour, and the step is larger than 300 s. Smaller steps are the jitter of a
+  merged recording (session 0 has five, up to 48 s). Exactly one such step decides the passes.
+  The rows must then stay in time order within 300 s, or the session stays legacy (a straggler of
+  the first pass stored after the step).
+- **A session in one pass of the repeated hour with no step** converts only when the converted
+  sessions before and after it in its file leave one pass possible. That covers "wholly inside
+  one with no timed neighbour" and also a session that starts or ends inside the hour.
+- **A span, link event or actuation in the repeated hour of a session with a clock change**
+  leaves the session legacy: spans are stored sorted by local time, so their order says nothing.
+  No bundled session has one.
+- **A time finer than a millisecond, a time that is not a time of day and a time in a skipped
+  hour** leave the session legacy. None exists in the bundled corpus.
+- **An untimed session that moves with the session before it takes the new file's date**, because
+  `validate captures` requires a session's date to equal its file's name. The Migration section
+  says it "keeps its date". No bundled profile has one.
+- **Placement:** a moved session goes into the destination file after the last session that
+  starts no later than it, so the file stays in recording order.
+
+Choices made while building:
+
+- **Structure ceiling, approved:** `deferred_internal_imports` went from 86 to 87. The mode's
+  modules load inside `run` (one `# deferred:` import in `uds.py`), so `parser_build_modules`
+  stays 659. Hoisting an existing deferred import as an offset broke `hatch_build.py`'s
+  standard-library-only load of `install/build_info.py`, so I reverted it.
+- The recorded zone is a plain `str` in the command and a `ZoneInfo` in the library. It appears
+  in the report only.
+
+#### Dry-run report (2026-11-30, zone `Europe/Amsterdam`, all `--dry-run`)
+
+Run on the tree of this commit. `Europe/Amsterdam` is the zone the plan names for the Ioniq. It
+is an assumption for the other profiles: the corpus has one recorder, but I did not check who
+recorded the Kona, Leaf, Ioniq 5 or XPeng files.
+
+| Profile | Sessions converted | Left legacy | Untimed (kept) | Files rewritten / created / removed | Rows before and after | Size |
+|---|---|---|---|---|---|---|
+| `hyundai-ioniq-ae-ev` | 252 | 0 | 186 | 51 / 0 / 0 | 502,287 and 502,287 | 29.8 MB to 28.4 MB (-4.8%) |
+| `hyundai-kona-os-ev` | 8 | 0 | 0 | 1 / 3 / 3 | 5,844 and 5,844 | 0.6 MB to 0.6 MB (-4.8%) |
+| `nissan-leaf-ze1-ev` | 3 | 0 | 2 | 1 / 0 / 0 | 114 and 114 | 19,888 to 18,891 bytes (-5.0%) |
+| `xpeng-g6-f30-ev` | 3 | 0 | 0 | 1 / 0 / 0 | 12 and 12 | 3,559 to 3,552 bytes (-0.2%) |
+| `hyundai-ioniq-5-ne-ev` | 1 | 0 | 0 | 1 / 0 / 0 | 1 and 1 | 378 to 412 bytes (+9.0%) |
+| `kia-niro-de-ev` | none | none | none | no capture files | none | none |
+
+- **Ioniq, sessions that move (11):** `2026-10-25.json` session 0 (48,696 rows) to
+  `2026-10-24.json`, and `2026-11-08.json` sessions 0 to 9 (2 rows each) to `2026-11-07.json`.
+  Session 0 starts at `2026-10-24T22:00:09.017Z`. Its one clock-change step (02:59:53.910 to
+  02:00:00.271) becomes a gap of 6.361 s. Session 2 of `2026-10-25.json` (the layout grouped by
+  PID, with a step from 12:21:37 back to 10:49:32) converts with no repeated hour involved.
+- **Kona:** five sessions move to the previous day (`2022-12-07`, `2022-12-10` and
+  `2023-01-12` files), which empties three files and creates three. Sessions that start between
+  00:00 and 02:00 local move, so the zone matters: confirm it before a real run.
+- **Warnings:** the Ioniq has 5,246 rows stored to the second, which keep whole seconds. The
+  Ioniq 5 profile has 1. No other warning, and every check passed in every run. The corpus has
+  grown since the plan's numbers: 438 sessions (252 timed, 186 untimed) and 502,287 rows, against
+  436, 250 and 498,822 on 2026-11-29. The 5% estimate holds: -4.8%.
+- **Checks, on a throwaway copy of the Ioniq profile after a real conversion** (never on
+  `profiles/`): `validate captures` reports all 54 files valid and no legacy warning;
+  `captures uds --summary` prints the same text as before (438 sessions); `decode BMS 2101 --param
+  OPERATING_TIME` has 90 down-steps in time order before and none after; `investigate uds BMS
+  2101 --counters` lists 4 accumulator lines instead of 3; `--counters --date 2026-10-25` reports
+  5 sessions under `TZ=UTC` and `TZ=America/New_York`; `investigate --counters`, `correlate`,
+  `hunt` and `align` with `--since`/`--until` in UTC print byte-identical `--json` under those two
+  settings.
+- **Not verified:** a real run on the bundled profiles (waits for approval); a layered profile's
+  overlay; a crash between two file writes (it would leave a legacy and a converted copy of one
+  moved session, and a second run would convert the legacy copy again); the Kona, Leaf, Ioniq 5
+  and XPeng zones; "five accumulators" of the Verification section (the counters list shows 4
+  lines on the converted copy and 3 before, I did not map them to the five the plan names).
 
 ## Problem (measured 2026-11-30)
 
@@ -478,7 +584,8 @@ Each stage leaves the tree working and is one reviewable change.
 
 1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). **Done**, `db315787`.
 2. **Stage 1 of this plan, with speed item 9 inside it.** **Done**, see "Built".
-3. **Stages 2 and 3.** Stage 2 is **done**, see "Built". Stage 3 is next.
+3. **Stages 2 and 3.** Stage 2 is **done**. The code of stage 3 is **done**, see "Built". Its
+   last step, converting the bundled profiles with the mode, waits for approval.
 4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
    settles, because a session can then run past the date of its file.
 5. **Speed item 13** (`math.sumprod`), as its own commit. It is decided, and it waits for this

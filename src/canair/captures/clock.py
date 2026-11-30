@@ -45,15 +45,18 @@ import re
 import time as _time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from functools import lru_cache
 from typing import Any
 
 __all__ = [
     "DAY_MS",
     "UTC",
+    "DayShape",
     "SessionClock",
     "as_epoch_s",
     "as_instant",
+    "day_shape",
     "format_start",
     "legacy_clock",
     "microsecond_epoch",
@@ -64,6 +67,7 @@ __all__ = [
     "seconds_between",
     "session_clock",
     "utc_clock",
+    "utc_offset_s",
     "wall_seconds_between",
     "wall_shifted_epoch",
 ]
@@ -378,6 +382,60 @@ def wall_shifted_epoch(epoch_s: float, shift: timedelta) -> float:
     """
     wall = datetime.fromtimestamp(epoch_s, UTC).astimezone().replace(tzinfo=None)
     return as_epoch_s(wall + shift)
+
+
+@dataclass(frozen=True, slots=True)
+class DayShape:
+    """The minutes of one local day that a clock change repeats or skips, in a zone.
+
+    Each is a set of minutes since local midnight. A local time in ``repeated`` happens twice
+    (an autumn change), and one in ``skipped`` never happens (a spring change). Both are empty
+    on an ordinary day.
+    """
+
+    repeated: frozenset[int] = frozenset()
+    skipped: frozenset[int] = frozenset()
+
+    @property
+    def changes(self) -> bool:
+        """Whether the day holds a clock change."""
+        return bool(self.repeated or self.skipped)
+
+
+_PLAIN_DAY = DayShape()
+
+
+def utc_offset_s(day: date, minute: int, fold: int = 0, zone: tzinfo | None = None) -> int:
+    """Seconds that local ``minute`` of ``day`` is ahead of UTC, in ``zone`` (None: this machine).
+
+    ``fold`` picks the pass of a repeated minute (0 is the first), and is ignored elsewhere. A
+    skipped minute reads with the offset in force before the change on pass 0.
+    """
+    local = datetime.combine(day, time(minute // 60, minute % 60)).replace(fold=fold)
+    offset = (
+        local.astimezone().utcoffset() if zone is None else local.replace(tzinfo=zone).utcoffset()
+    )
+    return int(offset.total_seconds()) if offset is not None else 0
+
+
+def day_shape(day: date, zone: tzinfo | None = None) -> DayShape:
+    """The repeated and skipped minutes of ``day`` in ``zone`` (None: this machine's zone)."""
+    return _day_shape(day, zone, _time.tzname if zone is None else None)
+
+
+@lru_cache(maxsize=1024)
+def _day_shape(day: date, zone: tzinfo | None, _machine: tuple[str, str] | None) -> DayShape:
+    ends = {utc_offset_s(day, m, 0, zone) for m in (0, 12 * 60, 23 * 60 + 59)}
+    if len(ends) == 1:
+        return _PLAIN_DAY
+    repeated, skipped = set(), set()
+    for minute in range(24 * 60):
+        first, second = utc_offset_s(day, minute, 0, zone), utc_offset_s(day, minute, 1, zone)
+        if first > second:
+            repeated.add(minute)
+        elif first < second:
+            skipped.add(minute)
+    return DayShape(frozenset(repeated), frozenset(skipped))
 
 
 def legacy_clock(day: date | None) -> SessionClock:

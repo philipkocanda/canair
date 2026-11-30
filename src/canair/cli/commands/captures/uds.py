@@ -33,7 +33,7 @@ from .delete import cmd_delete
 from .diff import cmd_diff
 from .listing import cmd_latest, cmd_list
 from .maint import cmd_recover
-from .mode_select import Mode, ModeError, resolve_mode
+from .mode_select import SYSTEM_ZONE, Mode, ModeError, resolve_mode
 from .query import build_query
 from .session_fields import cmd_set_notes, cmd_set_transport, cmd_set_variant, known_transports
 from .sessions import cmd_sessions, cmd_summary
@@ -162,6 +162,21 @@ def _add_uds_parser(kinds) -> argparse.ArgumentParser:
         "previews with --dry-run, confirms unless --yes.",
     )
 
+    standalone.add_argument(
+        "--convert-to-utc",
+        nargs="?",
+        const=SYSTEM_ZONE,
+        default=None,
+        metavar="ZONE",
+        dest="convert_to_utc",
+        help="Convert the profile's legacy sessions (a local date and times of day, no zone) "
+        "to the UTC clock: a start and an offset per time. ZONE is the time zone the "
+        "recordings were made in (e.g. Europe/Amsterdam); it is not stored. Without it, this "
+        "machine's zone, confirmed unless --yes. A repeated hour is resolved from stored "
+        "order only on the zone's change day; a session it cannot decide stays legacy and is "
+        "reported. Takes no scope filter. Previews with --dry-run; confirms unless --yes.",
+    )
+
     parser.add_argument(
         "--discard",
         action="store_true",
@@ -189,16 +204,16 @@ def _add_uds_parser(kinds) -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="With --delete/--backfill-states/--backfill-state-spans and the --set-* "
-        "editors: preview the changes, write nothing",
+        help="With --delete/--backfill-states/--backfill-state-spans/--convert-to-utc and "
+        "the --set-* editors: preview the changes, write nothing",
     )
 
     parser.add_argument(
         "--yes",
         "-y",
         action="store_true",
-        help="With --delete/--backfill-states/--backfill-state-spans and the --set-* "
-        "editors: skip the confirmation prompt (scripting)",
+        help="With --delete/--backfill-states/--backfill-state-spans/--convert-to-utc and "
+        "the --set-* editors: skip the confirmation prompt (scripting)",
     )
 
     parser.add_argument(
@@ -420,6 +435,19 @@ def run(args) -> int:
     # before the store is loaded and ignores every scope flag.
     if mode == "recover":
         return cmd_recover(args.dir, discard=args.discard)
+
+    # --convert-to-utc plans the whole directory from its files, so it loads no entries.
+    if mode == "convert_to_utc":
+        # deferred: used by this mode only; the mode's modules stay out of the parser build
+        from .convert_to_utc import cmd_convert_to_utc
+
+        return cmd_convert_to_utc(
+            args.dir,
+            args.convert_to_utc,
+            dry_run=args.dry_run,
+            assume_yes=args.yes,
+            as_json=args.json,
+        )
 
     # Resolve date scoping (--date is shorthand for an equal since/until pair).
     since, until, err = resolve_scope_bounds(args)

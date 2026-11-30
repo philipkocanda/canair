@@ -21,6 +21,7 @@ Rules the views and modes keep:
 * A mutating mode never touches a base layer of a layered profile (``session_gate.refuse_write``),
   and ``--delete`` refuses to run bare. ``--set-state``, ``--set-notes``, ``--set-transport`` and
   ``--set-variant`` require a scope filter, so none can relabel the whole history by accident.
+  ``--convert-to-utc`` is the opposite: it converts the whole profile and refuses a scope filter.
 * ``--backfill-states`` fills unset states and only reports contradicted ones unless
   ``--overwrite``. ``--dry-run`` previews every mutation.
 

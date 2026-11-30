@@ -14,6 +14,7 @@ autumn clock change) carries its UTC offset, so the two passes can be told apart
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import overload
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -30,6 +31,7 @@ __all__ = [
     "in_display_zone",
     "iso_utc",
     "set_display_zone",
+    "system_zone_name",
     "wall_epoch",
 ]
 
@@ -53,6 +55,25 @@ def set_display_zone(name: str | None) -> None:
             _zone = ZoneInfo(text)
         except (ZoneInfoNotFoundError, ValueError) as e:
             raise ValueError(f"unknown time zone {text!r}") from e
+
+
+def system_zone_name() -> str | None:
+    """The zone name of this machine (``Europe/Amsterdam``), or None when it cannot be told.
+
+    Read from ``TZ`` and then from where ``/etc/localtime`` points. A name the zone database
+    does not know is skipped.
+    """
+    candidates = [os.environ.get("TZ", "").lstrip(":")]
+    _, _, linked = os.path.realpath("/etc/localtime").partition("zoneinfo/")
+    candidates.append(linked)
+    for name in candidates:
+        try:
+            if name:
+                ZoneInfo(name)
+                return name
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+    return None
 
 
 def display_zone() -> tzinfo | None:

@@ -54,6 +54,26 @@ def _print_tags(report: CapturesReport) -> None:
         )
 
 
+def _print_legacy(report: CapturesReport) -> None:
+    """Say once how many timed sessions are on the legacy clock, and how to convert them."""
+    legacy = report.legacy
+    if not legacy.sessions:
+        return
+    messages.warning(
+        f"{legacy.sessions} timed session(s) are on the legacy clock (a local date and times "
+        "with no zone): joins read them in this machine's zone. Convert them with "
+        "`canair captures uds --convert-to-utc ZONE`, ZONE being where they were recorded"
+    )
+    if legacy.repeated_hour:
+        shown = ", ".join(legacy.repeated_hour[:_MAX_GROUP_LOCATIONS])
+        extra = len(legacy.repeated_hour) - _MAX_GROUP_LOCATIONS
+        tail = f", … (+{extra} more)" if extra > 0 else ""
+        messages.warning(
+            f"{len(legacy.repeated_hour)} of them span an hour this machine's zone repeats, "
+            f"where a join pairs samples an hour apart: {shown}{tail}"
+        )
+
+
 def _print_untimed(report: CapturesReport) -> None:
     """The untimed-payload footer. Writes carry a timestamp now, so the count only ever falls.
 
@@ -100,6 +120,7 @@ def run_captures(
         _print_grouped(found.warnings, found.name)
 
     _print_tags(report)
+    _print_legacy(report)
     if report.total_warnings:
         print(
             f"\n{report.total_warnings} warning(s) — see `canair validate states` / "

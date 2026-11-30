@@ -22,7 +22,7 @@ from canair.captures.clock import as_epoch_s, as_instant, parse_day, session_clo
 from canair.captures.store import load_all_captures
 from canair.profile.model import Profile
 from canair.render import messages
-from canair.render.clock import display_zone, format_epoch, wall_epoch
+from canair.render.clock import display_zone, format_epoch, system_zone_name, wall_epoch
 from canair.states.selectors import state_matcher, unknown_state_tokens
 from canair.states.vocabulary import allowed_states
 
@@ -45,6 +45,7 @@ __all__ = [
     "entry_time_text",
     "filter_by_date_range",
     "filter_by_text",
+    "note_legacy_sessions",
     "resolve_date_bounds",
     "resolve_scope_bounds",
     "time_text",
@@ -264,6 +265,7 @@ def filter_by_date_range[Row: Mapping[str, Any]](
     and is dropped.
     """
     if since is None and until is None:
+        note_legacy_sessions(entries)
         return entries
 
     lo = bound_epoch(since)[0] if since is not None else None
@@ -283,7 +285,36 @@ def filter_by_date_range[Row: Mapping[str, Any]](
         if hi is not None and at > hi:
             continue
         out.append(e)
+    note_legacy_sessions(out)
     return out
+
+
+_noted_legacy: list[int] = []
+
+
+def note_legacy_sessions(entries: Sequence[Mapping[str, Any]]) -> None:
+    """Say once per process when the scope holds sessions on the legacy clock.
+
+    A legacy session stores a local date and times with no zone, so a join reads them in this
+    machine's zone, and an hour that zone repeats reads as its first pass. The UTC sessions
+    have no such dependency.
+    """
+    if _noted_legacy:
+        return
+    legacy = {
+        _session_key(e)
+        for e in entries
+        if not e.get("session_start") and e.get("epoch_s") is not None
+    }
+    if not legacy:
+        return
+    _noted_legacy.append(len(legacy))
+    zone = system_zone_name() or "local time"
+    messages.note(
+        f"{len(legacy)} legacy capture session(s) in scope store local times with no zone: "
+        f"joins read them in this machine's zone ({zone}). Convert them with "
+        "`canair captures uds --convert-to-utc ZONE`."
+    )
 
 
 def filter_by_text[Row: Mapping[str, Any]](

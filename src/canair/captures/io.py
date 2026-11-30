@@ -261,10 +261,16 @@ def dump_capture_file(path: Path, data: Any) -> None:
 
     The text (:func:`capture_text`) stays git-diffable and readable for review
     (the tree is public); insertion order is preserved (no ``sort_keys``) so the
-    builder's field grouping and diffs stay stable. Written via a temp file +
-    ``os.replace`` so a crash never leaves a half-written file.
+    builder's field grouping and diffs stay stable.
     """
-    text = capture_text(data)
+    write_capture_text(path, capture_text(data))
+
+
+def write_capture_text(path: Path, text: str) -> None:
+    """Write capture-file ``text`` (from :func:`capture_text`) to ``path``, atomically.
+
+    Written via a temp file + ``os.replace`` so a crash never leaves a half-written file.
+    """
     json.loads(text)  # never replace a readable file with text that does not parse
     if path.is_symlink():
         path = path.resolve()
@@ -282,6 +288,11 @@ def dump_capture_file(path: Path, data: Any) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def remove_capture_file(path: Path) -> None:
+    """Delete a capture file that holds no session any more."""
+    path.unlink(missing_ok=True)
 
 
 # -- journal files and write locking -------------------------------------------------

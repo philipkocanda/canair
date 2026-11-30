@@ -10,7 +10,13 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
 from canair.captures import io as capture_io
-from canair.captures.clock import parse_start, session_clock, utc_clock
+from canair.captures.clock import (
+    day_shape,
+    parse_day,
+    parse_start,
+    session_clock,
+    utc_clock,
+)
 from canair.captures.payload_corpus import load_payload_corpus
 from canair.captures.sensitive_purge import sensitive_findings
 from canair.ecus.registry import SENTINELS, build_rx_index, parse_ecu_ref
@@ -27,7 +33,7 @@ from ._common import CAPTURES_SCHEMA_FILE, DEPRECATED_FIELDS
 from .capture_schema import CaptureSchemaChecker
 from .link_events import link_event_warnings
 from .misfiled import misfile_warnings
-from .report import CapturesReport, CaptureWarning, FileFindings
+from .report import CapturesReport, CaptureWarning, FileFindings, LegacyClockReport
 from .unsplit import unsplit_batch_warnings
 from .variant_tags import variant_tag_report
 
@@ -225,7 +231,41 @@ def _check_captures(
 
     report.tags = variant_tag_report(files, prof, max_untagged)
     report.total_warnings += report.tags.warnings
+    report.legacy = legacy_clock_report(files)
     return report
+
+
+def legacy_clock_report(files: list[Path]) -> LegacyClockReport:
+    """The timed sessions still on the legacy clock, and those across a repeated hour.
+
+    A legacy session stores local times with no zone, so a join reads them in the reading
+    machine's zone, and an hour that zone repeats reads as its first pass. The sessions that
+    span such an hour are the ones whose joins can be wrong.
+    """
+    count = 0
+    repeated: list[str] = []
+    for path in files:
+        for si, session in capture_io.load_sessions(path):
+            if session.get("start") is not None:
+                continue
+            clock = session_clock(session)
+            minutes = {
+                int(offset) // 60_000
+                for cap in capture_io.session_captures(session, path, si)
+                if (offset := clock.row(cap)[0]) is not None
+            }
+            if not minutes:
+                continue
+            count += 1
+            day = parse_day(session.get("date"))
+            if day is not None and minutes & day_shape(day).repeated:
+                repeated.append(f"{path.name}[{si}]")
+    return LegacyClockReport(count, tuple(repeated))
+
+
+def session_captures_of(session: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """A session's captures that are objects (a malformed one is the schema check's finding)."""
+    return [c for c in session.get("captures") or [] if isinstance(c, Mapping)]
 
 
 def _capture_state_warnings(

@@ -26,14 +26,16 @@ change keeps:
   fields from it, so every new session is on the UTC clock. Code outside this package
   and ``states`` does not read a ``time``, ``at`` or ``until`` field
   (``scripts/check/capture_clock.py`` counts the reads). Design:
-  ``plans/2026-11-30-utc-capture-clock.md``.
+  ``plans/2026-11-30-utc-capture-clock.md``. ``utc_store`` converts a directory of legacy
+  sessions (``canair captures uds --convert-to-utc ZONE``): it plans every session, checks the
+  plan and writes only then, never splits a session and never stores the zone.
 * Same-day recordings from two machines union-merge through the git merge driver (``merge``).
   Git never loads a driver from a tracked file, so each clone runs
   ``canair captures merge-driver --install`` once.
 
 Belongs: capture files and entries: building (``build``), saving (``save``, ``oneshot``), editing
 (``session_edit``), format, store, layers, journal, merge, grouping, timelines, the session clock
-(``clock``).
+(``clock``), converting legacy sessions (``utc_assess``, ``utc_session``, ``utc_store``).
 Not here: other computing over captures (``analysis/``), the DTC log (``dtc/``), flag parsing.
 Imports: the definitions (``states``, ``ecus``, ``variants``, ``profile``, ``privacy``) and below.
 """

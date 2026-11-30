@@ -177,6 +177,45 @@ The scope flags read a typed date or time in the display zone too. `--date 2026-
 day of the display zone, and `--since 2026-10-25T00:00:00Z` (a `Z` at the end) is UTC. A capture
 is in scope by its own instant, so a recording that runs past midnight counts towards both days.
 
+### Converting legacy sessions
+
+A **legacy** session stores a local date and local times with no zone, so a join reads them in
+the zone of the machine that runs it. In the hour that a clock change repeats, it pairs samples
+that are one hour apart. `canair validate captures` warns once with the count of legacy
+sessions, and names those that span a repeated hour in your zone. An analysis command says once
+when its scope holds legacy sessions.
+
+Convert them with the zone the recordings were made in. The zone is never stored:
+
+```bash
+canair --profile my-car captures uds --convert-to-utc Europe/Amsterdam --dry-run   # preview
+canair --profile my-car captures uds --convert-to-utc Europe/Amsterdam             # confirm, write
+```
+
+Without a zone, canair uses this machine's zone and asks you to confirm it (`--yes` answers).
+The mode takes no scope filter. It converts every legacy session of the profile and moves each
+one to the file of its UTC date. What it does:
+
+- A repeated hour is resolved from the stored order of the rows, and only on the day of the
+  clock change in that zone. A backward step on any other day is not a clock change.
+- A session whose order cannot decide the pass stays legacy and is reported with the reason. A
+  session stored grouped by PID that overlaps the repeated hour does, and so does a session that
+  lies wholly inside one pass with no neighbour in its file that fixes it.
+- It never splits a session. A session that crosses UTC midnight stays whole, in the file of its
+  start.
+- A scan or an identity read has no time and stays as it is. When the timed session before it
+  moves to another file, it moves too.
+- A time kept to the second converts to whole seconds. The format does not record that it was
+  coarse.
+- It checks its plan before it writes: the number of rows per session is unchanged, every
+  instant equals the one computed from the legacy fields, and each folded file expands to the
+  same rows. It refuses to write when a check fails.
+
+Recover orphaned journals first (`canair captures uds --recover`). Run it when no other clone
+holds captures that are not merged yet: a legacy copy and a converted copy of one session do not
+pair, so both would be kept. In a layered profile, convert your own layer with the same zone as
+the base.
+
 ## Removing captures
 
 Delete captures with the same query mini-language that you use to view them. Scope the delete

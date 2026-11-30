@@ -36,6 +36,7 @@ Mode = Literal[
     "set_notes",
     "set_transport",
     "set_variant",
+    "convert_to_utc",
     "delete",
     "latest",
     "diff",
@@ -53,17 +54,24 @@ STANDALONE_MODES: tuple[Mode, ...] = (
     "set_notes",
     "set_transport",
     "set_variant",
+    "convert_to_utc",
 )
 
 # How those modes are named back to the user in a rejection message.
 _STANDALONE_LABEL = (
     "--summary/--sessions/--backfill-states/--backfill-state-spans/"
-    "--set-state/--set-notes/--set-transport/--set-variant"
+    "--set-state/--set-notes/--set-transport/--set-variant/--convert-to-utc"
 )
 
 # Value-carrying modes: selected when their value was given at all, even an empty
-# one (``--set-notes ''`` clears the notes).
-_VALUE_MODES: tuple[Mode, ...] = ("set_state", "set_notes", "set_transport", "set_variant")
+# one (``--set-notes ''`` clears the notes; a bare ``--convert-to-utc`` means this machine's zone).
+_VALUE_MODES: tuple[Mode, ...] = (
+    "set_state",
+    "set_notes",
+    "set_transport",
+    "set_variant",
+    "convert_to_utc",
+)
 
 # How each session-metadata editor is named in its scope-filter refusal: the flag,
 # then the rest of the sentence after "selecting which sessions to".
@@ -88,6 +96,9 @@ _SESSION_EDITORS: dict[Mode, tuple[str, str]] = {
         "Refusing to tag every session.",
     ),
 }
+
+# The value of a bare ``--convert-to-utc``: this machine's zone, confirmed with the user.
+SYSTEM_ZONE = ""
 
 # View modifiers on top of a QUERY, in dispatch precedence order.
 VIEW_MODES: tuple[Mode, ...] = ("diff", "step")
@@ -160,6 +171,12 @@ def resolve_mode(args, query: str) -> Mode | ModeError:
     # it belongs with the QUERY modes below, not here.
     standalone = next((m for m in STANDALONE_MODES if _selected(args, m)), None)
     if standalone is not None:
+        if standalone == "convert_to_utc" and has_scope_filter(args):
+            return ModeError(
+                "error: --convert-to-utc converts every legacy session of the profile and takes "
+                "no scope filter (--label/--date/--since/…): a session's place among the others "
+                "of its file decides how it converts"
+            )
         if query:
             return ModeError(f"error: {_STANDALONE_LABEL} do not take a QUERY argument")
         if args.latest:

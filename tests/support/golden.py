@@ -43,6 +43,8 @@ REGEN = os.environ.get("CANAIR_REGEN_GOLDEN") == "1"
 SCOPE_FLAGS = frozenset({"--until", "--date", "--since"})
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# Said once per process, and only while a store holds legacy sessions: not what a golden pins.
+_LEGACY_NOTE_RE = re.compile(r"^.*\d+ legacy capture session\(s\) in scope.*\n", re.MULTILINE)
 
 
 def norm(text: str) -> str:
@@ -54,7 +56,7 @@ def norm(text: str) -> str:
     the goldens immune to git's autocrlf, and keeps them reviewable in a diff (a
     colour change is out of scope here — the screenshot check covers that).
     """
-    return _ANSI_RE.sub("", text).replace("\r\n", "\n")
+    return _LEGACY_NOTE_RE.sub("", _ANSI_RE.sub("", text).replace("\r\n", "\n"))
 
 
 # The zone the legacy captures of the bundled and fixture profiles were recorded in. A legacy

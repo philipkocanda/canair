@@ -48,10 +48,10 @@ usage: canair captures uds [-h] [--diff | --step] [--summary | --sessions |
                            --latest | --recover | --delete |
                            --backfill-states | --backfill-state-spans |
                            --set-state STATES | --set-notes TEXT |
-                           --set-transport NAME | --set-variant ID]
-                           [--discard] [--overwrite] [--cycle-tol SECONDS]
-                           [--dry-run] [--yes] [--all] [--limit N] [--rulers]
-                           [--notation NAME]
+                           --set-transport NAME | --set-variant ID |
+                           --convert-to-utc [ZONE]] [--discard] [--overwrite]
+                           [--cycle-tol SECONDS] [--dry-run] [--yes] [--all]
+                           [--limit N] [--rulers] [--notation NAME]
                            [--view {auto,stacked,signals,changed,interleaved}]
                            [--join-tol SECONDS] [--json] [--since WHEN]
                            [--until WHEN] [--date YYYY-MM-DD] [--today]
@@ -119,6 +119,17 @@ options:
                         scope filter — the global --variant untagged selects
                         every untagged session; previews with --dry-run,
                         confirms unless --yes.
+  --convert-to-utc [ZONE]
+                        Convert the profile's legacy sessions (a local date
+                        and times of day, no zone) to the UTC clock: a start
+                        and an offset per time. ZONE is the time zone the
+                        recordings were made in (e.g. Europe/Amsterdam); it is
+                        not stored. Without it, this machine's zone, confirmed
+                        unless --yes. A repeated hour is resolved from stored
+                        order only on the zone's change day; a session it
+                        cannot decide stays legacy and is reported. Takes no
+                        scope filter. Previews with --dry-run; confirms unless
+                        --yes.
   --discard             With --recover: delete orphaned journals without
                         saving them
   --overwrite           With --backfill-states: also rewrite sessions whose
@@ -129,12 +140,12 @@ options:
   --cycle-tol SECONDS   With --backfill-states/--backfill-state-spans: max
                         timestamp gap grouping captures into one pseudo-cycle
                         for cross-ECU predicates (default 10s)
-  --dry-run             With --delete/--backfill-states/--backfill-state-spans
-                        and the --set-* editors: preview the changes, write
-                        nothing
-  --yes, -y             With --delete/--backfill-states/--backfill-state-spans
-                        and the --set-* editors: skip the confirmation prompt
-                        (scripting)
+  --dry-run             With --delete/--backfill-states/--backfill-state-
+                        spans/--convert-to-utc and the --set-* editors:
+                        preview the changes, write nothing
+  --yes, -y             With --delete/--backfill-states/--backfill-state-
+                        spans/--convert-to-utc and the --set-* editors: skip
+                        the confirmation prompt (scripting)
   --all, -a             For --diff/--step: use every payload instead of
                         unique-only
   --limit, -L N         Default list view: show only the most recent N

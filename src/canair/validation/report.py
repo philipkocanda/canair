@@ -76,6 +76,16 @@ class VariantTagReport:
     """The untagged count grew past ``max_untagged`` on a profile with several variants."""
 
 
+@dataclass(frozen=True)
+class LegacyClockReport:
+    """Which sessions are still on the legacy clock (a local date and times, no zone)."""
+
+    sessions: int = 0
+    """Timed sessions with no ``start``."""
+    repeated_hour: tuple[str, ...] = ()
+    """``file[index]`` of each of them that spans an hour this machine's zone repeats."""
+
+
 @dataclass
 class FileFindings:
     """What ``validate captures`` found in one capture file. Clean files have none."""
@@ -97,6 +107,7 @@ class CapturesReport:
     n_files: int = 0
     files: list[FileFindings] = field(default_factory=list)
     tags: VariantTagReport = field(default_factory=VariantTagReport)
+    legacy: LegacyClockReport = field(default_factory=LegacyClockReport)
     total_errors: int = 0
     total_warnings: int = 0
     total_time_gaps: int = 0

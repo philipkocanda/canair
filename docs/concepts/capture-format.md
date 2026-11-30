@@ -36,7 +36,9 @@ captures:
 - A **legacy** session, recorded before canair 7, has no `start`. Its `date` is the local date
   of the recording machine and each capture has a local `time` of day (`14:02:11.480`), with no
   zone. canair reads it in the zone of the machine that runs the analysis, and a recording that
-  ran past midnight is two sessions. A session never mixes the two forms.
+  ran past midnight is two sessions. A session never mixes the two forms. `canair captures uds
+  --convert-to-utc ZONE` converts a profile's legacy sessions
+  ([Converting legacy sessions](captures-and-states.md#converting-legacy-sessions)).
 
 - **`rx`** is the Controller Area Network (CAN) **response** address as a hex string. It is the
   `rx_id` of the electronic control unit (ECU). If the ECU has no `rx_id`, it is the request TX
