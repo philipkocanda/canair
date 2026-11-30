@@ -152,7 +152,8 @@
         "HVAC_UNKNOWN_B34": "B34",
         "HVAC_UNKNOWN_B14": "B14",
         "HVAC_UNKNOWN_B35": "B35",
-        "HVAC_VEHICLE_SPEED": "B38"
+        "HVAC_VEHICLE_SPEED": "B38",
+        "HVAC_COMPRESSOR_ACTIVE_B42": "B42"
       }
     },
     {
@@ -187,10 +188,10 @@
         "HVAC_AAT_MIRROR_B17": "(B17/2)-40",
         "HVAC_INTERIOR_TEMP_B13": "(B13/2)-40",
         "HVAC_AAT_B15": "(B15/2)-40",
-        "HVAC_A0_UNKNOWN_B47": "B47",
         "HVAC_A0_UNKNOWN_B50": "B50",
         "HVAC_BLOWER_FAN_SPEED": "B18",
-        "HVAC_PRECONDITIONING_ACTIVE": "B41"
+        "HVAC_PRECONDITIONING_ACTIVE": "B41",
+        "HVAC_A0_UNKNOWN_B21": "B21"
       }
     },
     {
@@ -202,7 +203,7 @@
         "HVAC_PTC_POWER_REQUEST": "B42/10",
         "HVAC_COOL_LOAD_B41": "B41",
         "HVAC_PTC_LOAD": "B17",
-        "HVAC_A2_UNKNOWN_B44": "B44"
+        "HVAC_A2_TEMP_B43": "[S43:S44]"
       }
     },
     {
@@ -396,8 +397,6 @@
         "GEAR_SIGNAL_VALID": "B10:5",
         "VCU_APS2_VOLTAGE": "((B15<<8)|B14)/2048",
         "VCU_IGN_ON": "B11:0|B11:1",
-        "VCU_REGEN_PADDLE_MINUS": "B23:0",
-        "VCU_REGEN_PADDLE_PLUS": "B23:1",
         "VCU_GEAR_SHIFTER_FAULT": "B10:4",
         "VCU_START_INPUT": "B11:2",
         "VCU_SBW_PARK_REQUEST": "B26:0+B26:1*2+B26:2*4",

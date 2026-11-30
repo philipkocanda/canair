@@ -224,6 +224,31 @@
       }
     },
     {
+      "pid_init": "ATSH7E4;ATFCSH7E4;",
+      "pid": "21F2",
+      "enabled": true,
+      "period": "300000",
+      "parameters": {
+        "LAST_CYCLE_MIN_CELL_VOLTAGE": "B37/50",
+        "LAST_CYCLE_MAX_CELL_VOLTAGE": "B38/50",
+        "LAST_CYCLE_MAX_PACK_VOLTAGE": "[B43:B44]",
+        "LAST_CYCLE_MIN_PACK_VOLTAGE": "[B45:B46]",
+        "LAST_CYCLE_DURATION": "[B13:B14]",
+        "LAST_CYCLE_MINUTES_SOC_40_50": "B20",
+        "LAST_CYCLE_MINUTES_SOC_50_60": "B21",
+        "LAST_CYCLE_MINUTES_SOC_60_70": "B22",
+        "LAST_CYCLE_MINUTES_SOC_70_80": "B23",
+        "LAST_CYCLE_MINUTES_SOC_80_90": "B25",
+        "LAST_CYCLE_MINUTES_SOC_90_100": "B26",
+        "LAST_CYCLE_SOC_START": "[B109:B110]/10",
+        "LAST_CYCLE_SOC_END": "((B111<<8)|B113)/10",
+        "LAST_CYCLE_ENERGY_DISCHARGED": "[B134:B135]",
+        "LAST_CYCLE_ENERGY_CHARGED": "[B137:B138]",
+        "LAST_CYCLE_MAX_DISCHARGE_POWER": "B49",
+        "LAST_CYCLE_MAX_CHARGE_POWER": "B51"
+      }
+    },
+    {
       "pid_init": "ATSH7C6;ATFCSH7C6;",
       "pid": "22B0023",
       "enabled": true,

@@ -693,7 +693,7 @@
           "expression": "((S20*256)+B19)*1.609344/100",
           "unit": "km/h",
           "class": "speed",
-          "min": 0,
+          "min": -20,
           "max": 250
         },
         {

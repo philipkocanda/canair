@@ -1296,6 +1296,154 @@
       ]
     },
     {
+      "name": "BMS_21F2",
+      "type": "specific",
+      "cmd": "21F2",
+      "init": "ATSH7E4;ATFCSH7E4",
+      "rxheader": "",
+      "group": "default",
+      "period_ms": 300000,
+      "enabled": true,
+      "parameters": [
+        {
+          "name": "LAST_CYCLE_MIN_CELL_VOLTAGE",
+          "expression": "B37/50",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
+        },
+        {
+          "name": "LAST_CYCLE_MAX_CELL_VOLTAGE",
+          "expression": "B38/50",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
+        },
+        {
+          "name": "LAST_CYCLE_MAX_PACK_VOLTAGE",
+          "expression": "[B43:B44]",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 450
+        },
+        {
+          "name": "LAST_CYCLE_MIN_PACK_VOLTAGE",
+          "expression": "[B45:B46]",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 450
+        },
+        {
+          "name": "LAST_CYCLE_DURATION",
+          "expression": "[B13:B14]",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 65535
+        },
+        {
+          "name": "LAST_CYCLE_MINUTES_SOC_40_50",
+          "expression": "B20",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_MINUTES_SOC_50_60",
+          "expression": "B21",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_MINUTES_SOC_60_70",
+          "expression": "B22",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_MINUTES_SOC_70_80",
+          "expression": "B23",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_MINUTES_SOC_80_90",
+          "expression": "B25",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_MINUTES_SOC_90_100",
+          "expression": "B26",
+          "unit": "min",
+          "class": "duration",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_SOC_START",
+          "expression": "[B109:B110]/10",
+          "unit": "%",
+          "class": "",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "LAST_CYCLE_SOC_END",
+          "expression": "((B111<<8)|B113)/10",
+          "unit": "%",
+          "class": "",
+          "min": 0,
+          "max": 100
+        },
+        {
+          "name": "LAST_CYCLE_ENERGY_DISCHARGED",
+          "expression": "[B134:B135]",
+          "unit": "Wh",
+          "class": "energy",
+          "min": 0,
+          "max": 65535
+        },
+        {
+          "name": "LAST_CYCLE_ENERGY_CHARGED",
+          "expression": "[B137:B138]",
+          "unit": "Wh",
+          "class": "energy",
+          "min": 0,
+          "max": 65535
+        },
+        {
+          "name": "LAST_CYCLE_MAX_DISCHARGE_POWER",
+          "expression": "B49",
+          "unit": "kW",
+          "class": "power",
+          "min": 0,
+          "max": 255
+        },
+        {
+          "name": "LAST_CYCLE_MAX_CHARGE_POWER",
+          "expression": "B51",
+          "unit": "kW",
+          "class": "power",
+          "min": 0,
+          "max": 255
+        }
+      ]
+    },
+    {
       "name": "CLU_22B002",
       "type": "specific",
       "cmd": "22B0023",

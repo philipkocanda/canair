@@ -1489,11 +1489,11 @@
         },
         {
           "name": "LAST_CYCLE_DURATION",
-          "expression": "B14",
+          "expression": "[B13:B14]",
           "unit": "min",
           "class": "duration",
           "min": 0,
-          "max": 255
+          "max": 65535
         },
         {
           "name": "LAST_CYCLE_MINUTES_SOC_10_20",
@@ -1600,7 +1600,7 @@
           "max": 65535
         },
         {
-          "name": "LAST_CYCLE_ENERGY_START",
+          "name": "LAST_CYCLE_ENERGY_LEFT_START",
           "expression": "[B123:B124]",
           "unit": "Wh",
           "class": "energy",
@@ -1608,7 +1608,7 @@
           "max": 65535
         },
         {
-          "name": "LAST_CYCLE_ENERGY_END",
+          "name": "LAST_CYCLE_ENERGY_LEFT_END",
           "expression": "[B125:B126]",
           "unit": "Wh",
           "class": "energy",
@@ -1632,8 +1632,8 @@
           "max": 255
         },
         {
-          "name": "LAST_CYCLE_AVG_BATTERY_TEMP",
-          "expression": "B100",
+          "name": "LAST_CYCLE_AVG_INLET_TEMP",
+          "expression": "S100",
           "unit": "\u00b0C",
           "class": "temperature",
           "min": -40,
@@ -1739,8 +1739,8 @@
           "expression": "(B12+S13*256)",
           "unit": "",
           "class": "",
-          "min": -10000,
-          "max": 10000
+          "min": -32768,
+          "max": 32767
         },
         {
           "name": "EPS_MDPS_ASSIST",
@@ -1755,8 +1755,8 @@
           "expression": "S7",
           "unit": "",
           "class": "",
-          "min": -40,
-          "max": 40
+          "min": -128,
+          "max": 127
         },
         {
           "name": "EPS_SPEED_BAND",
@@ -1764,7 +1764,7 @@
           "unit": "",
           "class": "",
           "min": 0,
-          "max": 3
+          "max": 4
         },
         {
           "name": "EPS_STEERING_ANGLE",
@@ -1997,6 +1997,14 @@
           "class": "speed",
           "min": 0,
           "max": 255
+        },
+        {
+          "name": "HVAC_COMPRESSOR_ACTIVE_B42",
+          "expression": "B42",
+          "unit": "",
+          "class": "",
+          "min": 0,
+          "max": 1
         }
       ]
     },
@@ -2167,14 +2175,6 @@
           "max": 87.5
         },
         {
-          "name": "HVAC_A0_UNKNOWN_B47",
-          "expression": "B47",
-          "unit": "",
-          "class": "",
-          "min": 0,
-          "max": 255
-        },
-        {
           "name": "HVAC_A0_UNKNOWN_B50",
           "expression": "B50",
           "unit": "",
@@ -2196,7 +2196,15 @@
           "unit": "",
           "class": "",
           "min": 0,
-          "max": 1
+          "max": 2
+        },
+        {
+          "name": "HVAC_A0_UNKNOWN_B21",
+          "expression": "B21",
+          "unit": "",
+          "class": "",
+          "min": 0,
+          "max": 96
         }
       ]
     },
@@ -2235,12 +2243,12 @@
           "max": 15
         },
         {
-          "name": "HVAC_A2_UNKNOWN_B44",
-          "expression": "B44",
-          "unit": "",
-          "class": "",
-          "min": 0,
-          "max": 255
+          "name": "HVAC_A2_TEMP_B43",
+          "expression": "[S43:S44]",
+          "unit": "\u00b0C",
+          "class": "temperature",
+          "min": -40,
+          "max": 90
         }
       ]
     },
@@ -3075,7 +3083,7 @@
           "expression": "((S20*256)+B19)*1.609344/100",
           "unit": "km/h",
           "class": "speed",
-          "min": 0,
+          "min": -20,
           "max": 250
         },
         {
@@ -3213,18 +3221,6 @@
           "class": "",
           "min": 0,
           "max": 1
-        },
-        {
-          "name": "VCU_REGEN_PADDLE_MINUS",
-          "expression": "B23:0",
-          "unit": "",
-          "class": ""
-        },
-        {
-          "name": "VCU_REGEN_PADDLE_PLUS",
-          "expression": "B23:1",
-          "unit": "",
-          "class": ""
         },
         {
           "name": "VCU_GEAR_SHIFTER_FAULT",
