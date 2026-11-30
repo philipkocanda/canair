@@ -53,6 +53,7 @@ git falls back to normal markers and a human decides. Both sides making the
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass, field
@@ -79,6 +80,16 @@ def session_key(session: Any) -> str:
     copy differs here but shares its :func:`session_anchor`.
     """
     return json.dumps(session, sort_keys=True, ensure_ascii=False)
+
+
+def session_digest(session: Any) -> bytes:
+    """A fixed-size stand-in for :func:`session_key`, for a set or dict that outlives it.
+
+    Two sessions share a digest exactly when they share a key (the 16-byte BLAKE2b
+    collision odds are negligible), but a collection of digests holds 16 bytes per session
+    where a collection of keys holds the session's whole JSON text.
+    """
+    return hashlib.blake2b(session_key(session).encode(), digest_size=16).digest()
 
 
 def session_anchor(session: Any) -> str | None:

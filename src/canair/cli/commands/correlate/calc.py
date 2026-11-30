@@ -47,7 +47,7 @@ def _parse_gate(expr: str):
     return signal or None, _GATE_OPS[m.group(2)], float(m.group(3)), expr.strip()
 
 
-def _apply_gate(ref_series, gate_expr, tol, *, since, until, state, label):
+def _apply_gate(ref_series, gate_expr, tol, *, since, until, state, label, entries=None):
     """Filter ``ref_series`` to the points where the gate predicate holds.
 
     An omitted signal gates on the reference's own value; a named
@@ -59,7 +59,13 @@ def _apply_gate(ref_series, gate_expr, tol, *, since, until, state, label):
     if signal is None:
         return [tp for tp in ref_series if op_fn(tp.value, value)]
     gate_series, _ = load_ref(
-        signal, since=since, until=until, state=state, label=label, profile=active()
+        signal,
+        since=since,
+        until=until,
+        state=state,
+        label=label,
+        entries=entries,
+        profile=active(),
     )
     _, cols = align_many(ref_series, {"g": gate_series}, tol_s=tol)
     ref_sorted = sorted(ref_series, key=lambda tp: tp.dt)

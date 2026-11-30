@@ -59,7 +59,7 @@ def weak_correlation_hint(best_r: float | None, best_label: str | None, min_r: f
     )
 
 
-def _print_overlap(specs, since, until, state, label, tol, min_n, as_json) -> int:
+def _print_overlap(specs, since, until, state, label, tol, min_n, as_json, entries=None) -> int:
     """Report which ECU:PID pairs share time-aligned samples (and how many).
 
     The "which reference can I actually use here?" index — answers the repeated
@@ -67,7 +67,7 @@ def _print_overlap(specs, since, until, state, label, tol, min_n, as_json) -> in
     ``--against`` anchor. Overlap ``n`` is the nearest-join count within ``tol``.
     """
     loaded = load_signal_captures(
-        specs, since=since, until=until, state=state, label=label, profile=active()
+        specs, since=since, until=until, state=state, label=label, entries=entries, profile=active()
     )
     stamps: dict[str, list] = {}
     for (ecu, pid), lp in loaded.items():
@@ -147,7 +147,7 @@ def _mirror_header(args) -> str:
     return f"{what} {pct}, ≤{args.join_tol:g}s join, n≥{args.min_n}"
 
 
-def _print_cross_mirrors(specs, since, until, args, notation=ByteNotation.WICAN) -> int:
+def _print_cross_mirrors(specs, since, until, entries, args, notation=ByteNotation.WICAN) -> int:
     """Report byte/bit positions mirrored across co-polled ECU/PIDs (time-aligned).
 
     The cross-ECU companion to ``decode --find-mirrors`` (single-PID). Builds a
@@ -166,6 +166,7 @@ def _print_cross_mirrors(specs, since, until, args, notation=ByteNotation.WICAN)
         until=until,
         state=args.state,
         label=args.label,
+        entries=entries,
         one_revision="correlate",
         profile=active(),
     )

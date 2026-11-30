@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from canair.core import yaml_io
 from canair.profile.model import Profile
 from canair.states.implies import (
@@ -13,6 +15,17 @@ from canair.states.implies import (
 from canair.states.predicates import StatePredicateError, StateRule, compile_predicate
 from canair.states.tokens import ALL_STATE, POWER_STATES, unquoted_boolean_error
 
+# Compiled vocabularies by file, with the stamp of the bytes they were built from. One analysis
+# run asks for the vocabulary once per row it filters or labels, and parsing the file costs
+# milliseconds each time. The stamp drops a stale entry when anything rewrites the file; an
+# editor also clears the cache, since two writes within one timestamp tick can share a stamp.
+_loaded: dict[Path, tuple[tuple[int, int, int], list[StateRule]]] = {}
+
+
+def clear_states_cache() -> None:
+    """Drop every compiled vocabulary. Call after writing a ``vehicle_states.yaml``."""
+    _loaded.clear()
+
 
 def load_states(profile: Profile) -> list[StateRule]:
     """Load and compile the profile's vehicle_states.yaml. Returns [] when absent.
@@ -21,8 +34,18 @@ def load_states(profile: Profile) -> list[StateRule]:
     the ``implies:`` hierarchy contains a cycle.
     """
     path = profile.states_file
-    if not path.exists():
+    try:
+        stat = path.stat()
+    except OSError:
         return []
+    stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+    cached = _loaded.get(path)
+    if cached is None or cached[0] != stamp:
+        cached = _loaded[path] = (stamp, _compile_states(path))
+    return list(cached[1])
+
+
+def _compile_states(path: Path) -> list[StateRule]:
     data = yaml_io.safe_load(path.read_text()) or {}
     rules: list[StateRule] = []
     for entry in data.get("states", []) or []:

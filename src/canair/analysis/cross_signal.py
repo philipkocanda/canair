@@ -37,6 +37,7 @@ from canair.analysis.fill import FillPolicy
 from canair.analysis.physical.default_bands import DEFAULT_PHYSICAL_BANDS
 from canair.analysis.physical.unit_guess import sniff_unit, unit_dimension
 from canair.analysis.stats import correlation, linear_fit, partial_correlation, pearson
+from canair.captures.types import CaptureEntry
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.expression.inspect_bytes import (
     INSPECT_TYPES,
@@ -282,8 +283,9 @@ def discriminability(groups: dict[str, list[float]], *, min_group_n: int = 2) ->
     all_vals = [v for vals in pops for v in vals]
     n = len(all_vals)
     grand = sum(all_vals) / n
-    between = sum(len(vals) * (sum(vals) / len(vals) - grand) ** 2 for vals in pops)
-    within = sum((v - sum(vals) / len(vals)) ** 2 for vals in pops for v in vals)
+    means = [sum(vals) / len(vals) for vals in pops]
+    between = sum(len(vals) * (m - grand) ** 2 for vals, m in zip(pops, means, strict=True))
+    within = sum((v - m) ** 2 for vals, m in zip(pops, means, strict=True) for v in vals)
     df_between = len(pops) - 1
     df_within = n - len(pops)
     if df_between <= 0 or df_within <= 0:
@@ -651,15 +653,15 @@ def load_ref(
     state: str | Sequence[str] | None = None,
     label: str | None = None,
     fill: FillPolicy | None = None,
+    entries: list[CaptureEntry] | None = None,
     profile: Profile,
 ) -> tuple[list[TimePoint], str]:
     """Load an ``ECU:PID:PARAM|EXPR`` reference series (shared by hunt/correlate).
 
     Raises ``ValueError`` with a clean message when the reference can't be built.
     ``fill`` stamps the samples with their validity windows, so a run-length
-    reference can still be joined onto instants it has no sample at.
+    reference can still be joined onto instants it has no sample at. ``entries`` reuses a read.
     """
-
     sref = SignalRef.parse(ref_spec)
     loaded = load_signal_captures(
         [(sref.ecu, sref.pid)],
@@ -667,6 +669,7 @@ def load_ref(
         until=until,
         state=state,
         label=label,
+        entries=entries,
         profile=profile,
     )
     lp = loaded[(sref.ecu.upper(), sref.pid.upper())]
@@ -675,10 +678,8 @@ def load_ref(
             f"no timed captures for reference {sref.ecu}:{sref.pid} in scope"
             + (f" ({lp.n_no_time} untimed skipped)" if lp.n_no_time else "")
         )
-    params: dict = {}
     ecu_pids = build_ecu_index(load_pids(profile=profile)).get(sref.ecu.upper(), {}).get("pids", {})
-    if sref.pid.upper() in ecu_pids:
-        params = ecu_pids[sref.pid.upper()].get("parameters", {})
+    params = ecu_pids.get(sref.pid.upper(), {}).get("parameters", {})
     series = extract_series(lp, sref.name_or_expr, parameters=params, fill=fill)
     if not series:
         raise ValueError(f"reference {sref.label} decoded no numeric values in scope")
@@ -692,7 +693,6 @@ def ref_unit_for(ref_spec: str, *, profile: Profile) -> str | None:
     Returns None for an expression reference (no named param) or when anything
     can't be resolved — the sniffer treats None as "don't gate".
     """
-
     try:
         sref = SignalRef.parse(ref_spec)
         ecu_pids = (

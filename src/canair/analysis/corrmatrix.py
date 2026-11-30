@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import operator
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -158,22 +159,23 @@ def _sub_stats(
     sub = [values[k] for k in idx]
     if ranked:
         sub = rank(sub)
-    if not all(math.isfinite(v) for v in sub):
+    if not all(map(math.isfinite, sub)):
         return None
     mean = sum(sub) / len(sub)
     dev = [v - mean for v in sub]
     try:
         # `d ** 2`, not `d * d`: libm's pow is not bit-identical to a multiply for
         # every input, and this must reproduce stats.pearson exactly.
-        ss = math.fsum(d**2 for d in dev)
+        ss = math.fsum(map(pow, dev, itertools.repeat(2)))
     except (OverflowError, ValueError):
         return None
     if ss == 0:
         return None
     if not lag1:
         return _SubStats(dev, ss)
-    rho = math.fsum(a * b for a, b in itertools.pairwise(dev)) / ss
-    return _SubStats(dev, ss, rho, 1 + sum(a != b for a, b in itertools.pairwise(dev)))
+    lagged = dev[1:]
+    rho = math.fsum(map(operator.mul, dev, lagged)) / ss
+    return _SubStats(dev, ss, rho, 1 + sum(map(operator.ne, dev, lagged)))
 
 
 def _pairs_between(
@@ -345,7 +347,7 @@ def _rank_bucket_pair(
             if sb is None:
                 continue
             try:
-                cov = math.fsum(da * db for da, db in zip(sa.dev, sb.dev, strict=True))
+                cov = math.fsum(map(operator.mul, sa.dev, sb.dev))
                 r = cov / (sa.ss**0.5 * sb.ss**0.5)
             except (OverflowError, ValueError):
                 continue
@@ -395,8 +397,9 @@ def best_partners(
     """
     found: dict[str, list[Partner]] = {t: [] for t in targets}
     order = {label: i for i, label in enumerate(anchors)}
+    target_buckets = _bucket(targets)
     for a_clock, a_names in _bucket(anchors).items():
-        for t_clock, t_names in _bucket(targets).items():
+        for t_clock, t_names in target_buckets.items():
             if timestamps_disjoint(a_clock.ts, t_clock.ts, tol_s):
                 continue
             ref_idx, cand_idx = join_indices(a_clock.ts, t_clock.ts, tol_s, t_clock.hold)
@@ -417,7 +420,7 @@ def best_partners(
                     continue
                 for t, sb in live:
                     try:
-                        cov = math.fsum(da * db for da, db in zip(sa.dev, sb.dev, strict=True))
+                        cov = math.fsum(map(operator.mul, sa.dev, sb.dev))
                         r = cov / (sa.ss**0.5 * sb.ss**0.5)
                     except (OverflowError, ValueError):
                         continue

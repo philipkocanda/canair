@@ -23,7 +23,13 @@ from datetime import date, datetime
 from functools import cached_property
 from pathlib import Path
 
-from canair.analysis.fill import FillPolicy, SessionKey, hold_until_vector, session_end_times
+from canair.analysis.fill import (
+    FillPolicy,
+    SessionKey,
+    hold_until_vector,
+    load_with_session_ends,
+    session_end_times,
+)
 from canair.captures.dates import entry_datetime, filter_by_date_range, filter_by_text
 from canair.captures.store import load_all_captures
 from canair.captures.types import CaptureEntry
@@ -321,9 +327,7 @@ def discover_signal_specs(
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
 
-    q = None
-    if query:
-        q = parse_query(query)
+    q = parse_query(query) if query else None
 
     specs: set[tuple[str, str]] = set()
     for e in entries:
@@ -369,26 +373,22 @@ def load_signal_captures(
     whole scope, which is what lets a PID's final run be closed at the moment its
     *session* stopped recording rather than at its own last capture.
     """
-    wanted = {(e.upper(), str(p).upper()) for e, p in specs}
-    result: dict[tuple[str, str], LoadedPid] = {}
-
-    entries = load_all_captures(captures_dir, profile=profile) if entries is None else entries
+    keys = [(e.upper(), str(p).upper()) for e, p in specs]
+    wanted = set(keys)
+    ends = None
+    if entries is None:  # read only the wanted PIDs; the loader reports where each session ends
+        entries, ends = load_with_session_ends(captures_dir, wanted, profile=profile)
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
     if one_revision:
         require_one_revision(entries, {e for e, _ in wanted}, one_revision)
-    session_ends = session_end_times(entries)
-
-    for e, p in specs:
-        key = (e.upper(), str(p).upper())
-        result[key] = LoadedPid(key[0], key[1], session_ends=session_ends)
+    session_ends = session_end_times(entries) if ends is None else ends
+    result = {k: LoadedPid(*k, session_ends=session_ends) for k in keys}
 
     for e in entries:
         key = (str(e.get("ecu", "")).upper(), str(e.get("pid", "")).upper())
-        if key not in wanted:
-            continue
-        if not e.get("payload"):
-            continue  # scan/probe/identity capture — not a time series
+        if key not in wanted or not e.get("payload"):
+            continue  # another PID, or a scan/probe/identity capture (not a time series)
         lp = result[key]
         if entry_datetime(e) is None:
             lp.n_no_time += 1

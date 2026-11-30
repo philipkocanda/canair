@@ -1,8 +1,9 @@
 # Analysis commands: processor time and memory
 
-Status: **proposed** (2026-11-30). Written from a profiling pass over the offline analysis
-commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was
-sent to the car. The reason for the pass: the commands run slowly on less powerful hardware.
+Status: **in progress** (2026-11-30): groups 1 to 3 are built, see "Built". Written from a
+profiling pass over the offline analysis commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only.
+No profile data changed and nothing was sent to the car. The reason for the pass: the commands run
+slowly on less powerful hardware.
 
 **Result.** The cost sits in three places, and none of them needs a new dependency.
 
@@ -16,6 +17,39 @@ sent to the car. The reason for the pass: the commands run slowly on less powerf
 Items 1 to 5 below keep every report byte-identical and cut the processor time of the heaviest
 commands by 30 to 55%. The later items cut the memory. The order to build them in is in
 "Recommended order and grouping".
+
+## Built
+
+Groups 1 to 3 (items 1 to 6, 8 and 14) are in the tree. The `--json` reports of `investigate BMS
+2101`, `investigate BMS 2101 --bits`, `investigate BMS` and `correlate`, and the text of
+`captures uds --summary` and `decode BMS 2101`, are byte-identical to the unchanged tree with
+`--until 2026-11-29`. `load_all_captures()` returns 499,903 equal rows in the same key order.
+
+| Command | Before | After groups 1 to 3 |
+|---|---|---|
+| `decode BMS 2101` | 4.8 s, 921 MB | 3.0 s, 386 MB |
+| `captures uds --summary` | 4.6 s, 932 MB | 3.6 s, 725 MB |
+| `investigate uds BMS` (sweep) | 18.0 s, 1,020 MB | 9.6 s, 819 MB |
+
+Choices made while building:
+
+- **Item 5, shared values.** The rows of one session share lists and dicts (decision 2: shared
+  lists, not tuples, so rows stay equal to the old ones). The rows of one state span share one
+  state list (`states/spans.py::state_resolver`, which holds the ladder that
+  `resolve_capture_states` had in `captures/store.py`).
+  `tests/contracts/test_shared_row_values.py` fails on a call that changes one in place.
+- **Item 14, the cache key.** `load_states` keys its cache on the file path and the file's
+  modification time, size and inode, so any writer drops a stale entry. The states editor also
+  clears it, because two writes in one timestamp tick can share a stamp.
+- **Item 4, `load_ref`.** It takes `entries=`, so `--against`, `--control`, `--gate` and
+  `investigate --independent-of` reuse the rows of the run. Moving it to a module of its own
+  would have raised the parser-build module ceiling, so it stays in `analysis/cross_signal.py`.
+- **Item 6, session ends.** `load_all_captures(pairs=..., on_session=...)` skips the rows of other
+  PIDs. `analysis/fill.py::load_with_session_ends` reports each session's last instant over all
+  its PIDs from the same read. The end is now the end of the whole session, not of the rows left
+  after `--since`, `--state` or `--label`. A run can then close later than before, but never
+  inside the scope, so no join changes. Two other effects: the note on hidden sensitive captures
+  counts the rows asked for, and `require_one_revision` sees only sessions that hold a wanted PID.
 
 ## Measured (2026-11-30)
 

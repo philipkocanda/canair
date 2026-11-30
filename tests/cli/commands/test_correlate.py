@@ -37,29 +37,27 @@ def _write(tmp_path, keep_mode="unique"):
     (tmp_path / "2026-07-24.json").write_text(json.dumps(doc))
 
 
-def _run(tmp_path, monkeypatch, argv):
-    import canair.analysis.align as align
+def _redirect_store(tmp_path, monkeypatch, specs):
+    """Point `correlate`'s one store read at the fixture, and its scope discovery at ``specs``.
 
-    orig = align.load_signal_captures
+    `run` reads the store once and hands the rows to every loader, so redirecting that
+    one read redirects them all. Left alone it would read the *active profile's* whole
+    capture corpus: slow, and the assertions would then pass on real data instead of
+    the fixture.
+    """
+    from canair.captures.store import load_all_captures
 
-    def scoped(s, **kw):
-        return orig(
-            s, captures_dir=tmp_path, **{k: v for k, v in kw.items() if k != "captures_dir"}
-        )
-
-    # Every module that imports the loader must be redirected. `from ... import
-    # load_signal_captures` binds the name in the importer, so patching
-    # canair.analysis.align (its definition) would not reach any of them. Two modules
-    # import it: `series` builds the ranked series, and `render` re-loads for the
-    # mirror/overlap views. Missing one leaves those views reading the *active
-    # profile's* whole capture corpus — slow, and the assertions then pass on real
-    # data instead of the fixture.
-    monkeypatch.setattr("canair.cli.commands.correlate.series.load_signal_captures", scoped)
-    monkeypatch.setattr("canair.cli.commands.correlate.render.load_signal_captures", scoped)
     monkeypatch.setattr(
-        "canair.cli.commands.correlate.uds.discover_signal_specs",
-        lambda *a, **k: [("IGPM", "22BC03"), ("IGPM", "22BC05")],
+        "canair.cli.commands.correlate.uds.load_all_captures",
+        lambda **kw: load_all_captures(tmp_path, profile=kw["profile"]),
     )
+    monkeypatch.setattr(
+        "canair.cli.commands.correlate.uds.discover_signal_specs", lambda *a, **k: specs
+    )
+
+
+def _run(tmp_path, monkeypatch, argv):
+    _redirect_store(tmp_path, monkeypatch, [("IGPM", "22BC03"), ("IGPM", "22BC05")])
     p = correlate.add_parser(argparse.ArgumentParser().add_subparsers())
     args = p.parse_args(["uds", *argv])
     return args.func(args)
@@ -196,19 +194,7 @@ class TestControl:
         return x, zc
 
     def _run_obc(self, tmp_path, monkeypatch, argv):
-        import canair.analysis.align as align
-
-        orig = align.load_signal_captures
-        scoped = lambda s, **kw: orig(  # noqa: E731
-            s, captures_dir=tmp_path, **{k: v for k, v in kw.items() if k != "captures_dir"}
-        )
-        # See _run above: both importers of the loader must be redirected.
-        monkeypatch.setattr("canair.cli.commands.correlate.series.load_signal_captures", scoped)
-        monkeypatch.setattr("canair.cli.commands.correlate.render.load_signal_captures", scoped)
-        monkeypatch.setattr(
-            "canair.cli.commands.correlate.uds.discover_signal_specs",
-            lambda *a, **k: [("OBC", "2101")],
-        )
+        _redirect_store(tmp_path, monkeypatch, [("OBC", "2101")])
         p = correlate.add_parser(argparse.ArgumentParser().add_subparsers())
         args = p.parse_args(["uds", *argv])
         return args.func(args)
@@ -368,3 +354,42 @@ class TestWeakCorrelationHint:
 
         assert weak_correlation_hint(None, None, min_r=0.6) is None
         assert weak_correlation_hint(0.0, None, min_r=0.6) is None
+
+
+class TestOneRead:
+    """Every loader of one `correlate` run draws on the same rows, so the store is read once."""
+
+    def _count_reads(self, tmp_path, monkeypatch):
+        from canair.captures import io as capture_io
+
+        parsed = []
+        real = capture_io.load_sessions
+
+        def counting(path, *a, **k):
+            parsed.append(path)
+            return real(path, *a, **k)
+
+        monkeypatch.setattr(capture_io, "load_sessions", counting)
+        return parsed
+
+    def test_a_ranking_run_parses_each_file_once(self, tmp_path, monkeypatch, capsys):
+        _write(tmp_path)
+        parsed = self._count_reads(tmp_path, monkeypatch)
+        _run(tmp_path, monkeypatch, ["IGPM", "--bytes", "--min-n", "3", "--json"])
+        assert len(parsed) == 1
+
+    def test_a_reference_run_parses_each_file_once(self, tmp_path, monkeypatch, capsys):
+        _write(tmp_path)
+        parsed = self._count_reads(tmp_path, monkeypatch)
+        _run(
+            tmp_path,
+            monkeypatch,
+            ["IGPM", "--against", "IGPM:22BC03:B10", "--bytes", "--min-n", "3", "--json"],
+        )
+        assert len(parsed) == 1
+
+    def test_the_mirror_view_parses_each_file_once(self, tmp_path, monkeypatch, capsys):
+        _write(tmp_path)
+        parsed = self._count_reads(tmp_path, monkeypatch)
+        _run(tmp_path, monkeypatch, ["IGPM", "--find-mirrors", "--bits", "--min-n", "3", "--json"])
+        assert len(parsed) == 1

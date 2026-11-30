@@ -36,6 +36,7 @@ from canair.core.edit_errors import EditError
 from canair.core.yaml_rt import detect_sequence_indent, dump, round_trip_yaml
 from canair.dtc.log import log_file as dtc_log_file
 from canair.states.tokens import ALL_STATE, needs_yaml_quotes
+from canair.states.vocabulary import clear_states_cache
 from canair.validation.pids import validate_pids_file
 from canair.yaml_edit.doc import load_doc
 from canair.yaml_edit.states import STATES, find_state, normalize_name, rename_state
@@ -259,6 +260,7 @@ def apply_state_rename(plan: StateRenamePlan, *, profile: Profile) -> None:
     except Exception:
         for path, text in originals.items():
             write_atomic(path, text)
+        clear_states_cache()
         clear_cache()
         raise
     clear_cache()

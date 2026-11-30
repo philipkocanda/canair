@@ -40,10 +40,10 @@ def _fill_json(policy: FillPolicy, fills) -> dict:
     }
 
 
-def _scope_keep_flags(specs, since, until, state, label) -> tuple[bool, bool]:
+def _scope_keep_flags(specs, since, until, state, label, entries) -> tuple[bool, bool]:
     """(has keep:unique, has keep:changes) across the captures in scope."""
     loaded = load_signal_captures(
-        specs, since=since, until=until, state=state, label=label, profile=active()
+        specs, since=since, until=until, state=state, label=label, entries=entries, profile=active()
     )
     has_unique = any(scope_is_keep_unique(lp.captures) for lp in loaded.values())
     has_changes = any(scope_is_keep_changes(lp.captures) for lp in loaded.values())
@@ -51,7 +51,7 @@ def _scope_keep_flags(specs, since, until, state, label) -> tuple[bool, bool]:
 
 
 def _gather_series(
-    specs, since, until, state, label, want_bytes, want_bits=False, fill=None, tol_s=0.0
+    specs, since, until, state, label, entries, want_bytes, want_bits=False, fill=None, tol_s=0.0
 ):
     """Build all signal series (params + optionally varying bytes/bits) for specs.
 
@@ -68,6 +68,7 @@ def _gather_series(
         until=until,
         state=state,
         label=label,
+        entries=entries,
         one_revision="correlate" if want_bytes or want_bits else None,
         profile=active(),
     )

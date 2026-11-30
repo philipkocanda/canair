@@ -215,6 +215,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
                     state=args.state,
                     label=args.label,
                     fill=fill,
+                    entries=entries,
                     profile=active(),
                 )
         except ValueError as e:

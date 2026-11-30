@@ -27,7 +27,7 @@ This module is a **pure leaf**: no capture-model, profile or numpy imports, so t
 raw-CAN broadcast domain can reuse it unchanged (same discipline as
 :mod:`canair.analysis.counters`). Building spans from stored captures is
 :mod:`canair.captures.state_inference`'s job; resolving a capture *through* them is
-:mod:`canair.captures.store`'s.
+:func:`state_resolver`'s, and :mod:`canair.captures.store` puts the answer on each row.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from canair.states.tokens import state_tokens
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 
 class StateSpan(TypedDict):
@@ -112,6 +112,33 @@ def span_keys(spans: Sequence[Mapping[str, Any]]) -> list[float]:
     return [parse_time_key(s.get("at")) or 0.0 for s in spans]
 
 
+def span_index(
+    spans: Sequence[Mapping[str, Any]],
+    when: Any,
+    keys: Sequence[float] | None = None,
+) -> int | None:
+    """The position of the span holding at ``when``, or None when the timeline cannot answer.
+
+    None for an absent/unparseable ``when``, for empty ``spans``, and for a time *before*
+    the first span. A caller that resolves many captures against one session can key a
+    cache on the position and build each span's state list once.
+    """
+    if not spans:
+        return None
+    key = parse_time_key(when)
+    if key is None:
+        return None
+    if keys is None:
+        keys = span_keys(spans)
+    idx = bisect_right(keys, key) - 1
+    return idx if idx >= 0 else None
+
+
+def span_states(span: Mapping[str, Any]) -> list[str]:
+    """The states of one span, as a fresh list of strings."""
+    return [str(s) for s in state_tokens(span.get("states"))]
+
+
 def states_at(
     spans: Sequence[Mapping[str, Any]],
     when: Any,
@@ -126,17 +153,60 @@ def states_at(
     Pass ``keys`` from :func:`span_keys` when resolving many captures against the
     same session.
     """
-    if not spans:
-        return None
-    key = parse_time_key(when)
-    if key is None:
-        return None
-    if keys is None:
+    idx = span_index(spans, when, keys)
+    return None if idx is None else span_states(spans[idx])
+
+
+def state_resolver(
+    session_states: Sequence[str],
+    spans: Sequence[Mapping[str, Any]],
+    keys: Sequence[float] | None = None,
+) -> Callable[[Any], tuple[list[str], bool]]:
+    """A function from a capture's time to its states, as ``(states, resolved)``.
+
+    The single seam that makes every state-aware analysis command temporally
+    correct without changing any of them. A session's ``vehicle_states`` is a
+    union over the whole recording, so using it per capture reports a drive's
+    bytes as charging data; spans narrow it to the instant. The ladder:
+
+    1. Spans cover this capture's timestamp → exact. An **empty** result is exact
+       too ("nothing matched here"), so it is returned rather than falling
+       through as if the lookup had missed.
+    2. The session has at most one state → the union already *is* the per-capture
+       truth. Exact.
+    3. Otherwise (multi-state with no spans, or an untimed capture) → the union,
+       flagged ``resolved=False``. The imprecision is reported, never assumed
+       away: see :func:`unresolved_state_summary`.
+
+    Each distinct answer is built once, so the captures of one span share one list.
+    Callers must not change it in place.
+    """
+    if spans and keys is None:
         keys = span_keys(spans)
-    idx = bisect_right(keys, key) - 1
-    if idx < 0:
-        return None
-    return [str(s) for s in state_tokens(spans[idx].get("states"))]
+    union = [str(s) for s in session_states]
+    fallback = (union, len(union) <= 1)
+    by_span: dict[int, tuple[list[str], bool]] = {}
+
+    def resolve(when: Any) -> tuple[list[str], bool]:
+        idx = span_index(spans, when, keys)
+        if idx is None:
+            return fallback
+        answer = by_span.get(idx)
+        if answer is None:
+            answer = by_span[idx] = (span_states(spans[idx]), True)
+        return answer
+
+    return resolve
+
+
+def resolve_capture_states(
+    session_states: Sequence[str],
+    spans: Sequence[Mapping[str, Any]],
+    keys: Sequence[float] | None,
+    when: Any,
+) -> tuple[list[str], bool]:
+    """One capture's states, as ``(states, resolved)`` (see :func:`state_resolver`)."""
+    return state_resolver(session_states, spans, keys)(when)
 
 
 def span_state_union(spans: Sequence[Mapping[str, Any]]) -> set[str]:

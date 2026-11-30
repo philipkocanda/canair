@@ -35,6 +35,7 @@ from canair.analysis.cross_signal import (
 from canair.analysis.fill import FILL_HOLD, FORCED_HOLD_WARNING, JoinTiming, join_timing
 from canair.analysis.stats import categorical_method_nudge, partial_correlation
 from canair.captures.keepmode import CHANGES_BANNER
+from canair.captures.store import load_all_captures
 from canair.cli.args.join import fill_policy_from_args, fill_summary_line, timing_note
 from canair.cli.args.notation import resolve_notation
 from canair.cli.args.scope import resolve_scope_bounds
@@ -73,8 +74,16 @@ def run(args) -> int:
         return 2
 
     notation = resolve_notation(args.notation)
+    # Read the store once: scope discovery and every series draw on the same rows.
+    entries = load_all_captures(profile=active())
     specs = discover_signal_specs(
-        args.query, since=since, until=until, state=args.state, label=args.label, profile=active()
+        args.query,
+        since=since,
+        until=until,
+        state=args.state,
+        label=args.label,
+        entries=entries,
+        profile=active(),
     )
 
     if not specs:
@@ -84,13 +93,23 @@ def run(args) -> int:
 
     if args.overlap:
         return _print_overlap(
-            specs, since, until, args.state, args.label, args.join_tol, args.min_n, args.json
+            specs,
+            since,
+            until,
+            args.state,
+            args.label,
+            args.join_tol,
+            args.min_n,
+            args.json,
+            entries,
         )
 
     if args.find_mirrors:
-        return _print_cross_mirrors(specs, since, until, args, notation)
+        return _print_cross_mirrors(specs, since, until, entries, args, notation)
 
-    keep_unique, keep_changes = _scope_keep_flags(specs, since, until, args.state, args.label)
+    keep_unique, keep_changes = _scope_keep_flags(
+        specs, since, until, args.state, args.label, entries
+    )
     fill = fill_policy_from_args(args)
     if keep_unique and fill.mode == FILL_HOLD:
         warn_analysis(FORCED_HOLD_WARNING)
@@ -124,6 +143,7 @@ def run(args) -> int:
         until,
         args.state,
         args.label,
+        entries,
         args.bytes,
         args.bits,
         fill,
@@ -158,6 +178,7 @@ def run(args) -> int:
                     state=args.state,
                     label=args.label,
                     fill=fill,
+                    entries=entries,
                     profile=active(),
                 )
         except ValueError as e:
@@ -177,6 +198,7 @@ def run(args) -> int:
                     until=until,
                     state=args.state,
                     label=args.label,
+                    entries=entries,
                 )
             except ValueError as e:
                 messages.error(f"--gate: {e}")
@@ -229,6 +251,7 @@ def run(args) -> int:
                         state=args.state,
                         label=args.label,
                         fill=fill,
+                        entries=entries,
                         profile=active(),
                     )
             except ValueError as e:

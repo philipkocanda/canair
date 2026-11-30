@@ -21,7 +21,7 @@ layer: see :mod:`canair.cli.commands.captures.query`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -37,7 +37,7 @@ from canair.ecus.revisions import determined_revisions
 from canair.privacy import sensitive
 from canair.profile.model import Profile, ProfileError
 from canair.render import messages
-from canair.states.spans import span_keys, states_at
+from canair.states.spans import state_resolver
 from canair.states.tokens import state_tokens
 from canair.uds.support_map import map_byte_indices
 from canair.variants import VariantsError, load_variants
@@ -114,36 +114,6 @@ def session_spans(session: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [s for s in spans if isinstance(s, Mapping)]
 
 
-def resolve_capture_states(
-    session_states: Sequence[str],
-    spans: Sequence[Mapping[str, Any]],
-    keys: Sequence[float] | None,
-    when: Any,
-) -> tuple[list[str], bool]:
-    """One capture's states, as ``(states, resolved)``.
-
-    The single seam that makes every state-aware analysis command temporally
-    correct without changing any of them. A session's ``vehicle_states`` is a
-    union over the whole recording, so using it per capture reports a drive's
-    bytes as charging data; spans narrow it to the instant. The ladder:
-
-    1. Spans cover this capture's timestamp → exact. An **empty** result is exact
-       too ("nothing matched here"), so it is returned rather than falling
-       through as if the lookup had missed.
-    2. The session has at most one state → the union already *is* the per-capture
-       truth. Exact.
-    3. Otherwise (multi-state with no spans, or an untimed capture) → the union,
-       flagged ``resolved=False``. The imprecision is reported, never assumed
-       away: see :func:`unresolved_state_summary`.
-    """
-    if spans:
-        at = states_at(spans, when, keys)
-        if at is not None:
-            return at, True
-    states = [str(s) for s in session_states]
-    return states, len(states) <= 1
-
-
 def unresolved_state_summary(entries: Sequence[CaptureEntry]) -> tuple[int, int]:
     """``(captures, sessions)`` whose states could not be resolved to an instant.
 
@@ -174,6 +144,7 @@ def flatten_session(
     session: Mapping[str, Any],
     rx_index: dict[int, str] | None = None,
     *,
+    pairs: Collection[tuple[str, str]] | None = None,
     profile: Profile,
 ) -> list[CaptureEntry]:
     """Flatten one session into per-capture entries, resolving each row's states.
@@ -183,6 +154,10 @@ def flatten_session(
     without paying for the whole store.
 
     Takes the file's ``path`` so each row carries the display ``file`` and the ``_path``.
+
+    ``pairs`` (upper-case ``(ECU, PID)``) builds a row only for a capture of one of them. A
+    skipped capture still counts: ``_capture_idx`` is the capture's position in the whole
+    session, so a row names the same capture with or without the filter.
     """
     rx_index = rx_index if rx_index is not None else _rx_index(profile=profile)
     date = session.get("date", "")
@@ -190,19 +165,33 @@ def flatten_session(
     version = session.get("version", "")
     vehicle_states = state_tokens(session.get("vehicle_states"))
     spans = session_spans(session)
-    keys = span_keys(spans) if spans else None
+    resolve_states = state_resolver(vehicle_states, spans)
     session_notes = session.get("notes", "")
     keep_mode = session.get("keep_mode", "")
     transport = session.get("transport", "")
     quality = session.get("quality") or None
     link_events, actuations = session_link_events(session), session_actuations(session)
+    # Everything below is the session's, not the capture's: built once, and shared by its rows.
+    session_states = list(vehicle_states)
+    session_variant = str(session.get("variant") or "")
+    session_revs = variant_tags.session_revisions(session)
+    ecu_names: dict[str, str] = {}
+    pids = {pid for _ecu, pid in pairs} if pairs is not None else None
 
     captures = capture_io.session_captures(session, path, session_idx)
+    path_str = str(path)
     entries: list[CaptureEntry] = []
     for c_idx, cap in enumerate(captures):
+        if pids is not None and str(cap.get("pid", "")).upper() not in pids:
+            continue
         raw_ecu = capture_io.capture_rx(cap)
+        if raw_ecu and raw_ecu not in ecu_names:
+            ecu_names[raw_ecu] = ecu_name_from_ref(raw_ecu, rx_index, profile=profile)
+        ecu = ecu_names.get(raw_ecu, "")
+        if pairs is not None and (ecu.upper(), str(cap.get("pid", "")).upper()) not in pairs:
+            continue
         cap_time = cap.get("time", "")
-        states, resolved = resolve_capture_states(vehicle_states, spans, keys, cap_time)
+        states, resolved = resolve_states(cap_time)
         entries.append(
             {
                 "file": path.name,
@@ -210,17 +199,17 @@ def flatten_session(
                 "session_label": label,
                 "session_version": version,
                 "vehicle_states": states,
-                "session_states": list(vehicle_states),
+                "session_states": session_states,
                 "states_resolved": resolved,
                 "session_notes": session_notes,
-                "session_variant": str(session.get("variant") or ""),
-                "session_revisions": variant_tags.session_revisions(session),
+                "session_variant": session_variant,
+                "session_revisions": session_revs,
                 "keep_mode": keep_mode,
                 "transport": transport,
                 "quality": quality,
                 "session_link_events": link_events,
                 "session_actuations": actuations,
-                "ecu": ecu_name_from_ref(raw_ecu, rx_index, profile=profile) if raw_ecu else "",
+                "ecu": ecu,
                 "ecu_addr": raw_ecu,
                 "pid": cap.get("pid", ""),
                 "payload": cap.get("payload"),
@@ -229,7 +218,7 @@ def flatten_session(
                 "notes": cap.get("notes", ""),
                 "time": cap_time,
                 "label": cap.get("label", ""),
-                "_path": str(path),
+                "_path": path_str,
                 "_session_idx": session_idx,
                 "_capture_idx": c_idx,
             }
@@ -263,7 +252,13 @@ def entry_path(
     return capture_io.resolve_captures_dir(captures_dir, profile=profile) / entry["file"]
 
 
-def load_all_captures(captures_dir: Path | None = None, *, profile: Profile) -> list[CaptureEntry]:
+def load_all_captures(
+    captures_dir: Path | None = None,
+    *,
+    pairs: Collection[tuple[str, str]] | None = None,
+    on_session: Callable[[Path, int, Mapping[str, Any]], None] | None = None,
+    profile: Profile,
+) -> list[CaptureEntry]:
     """Load all capture files and return a flat list of (session, capture) tuples.
 
     Each entry is a dict with keys:
@@ -273,7 +268,7 @@ def load_all_captures(captures_dir: Path | None = None, *, profile: Profile) -> 
         time, label
 
     ``vehicle_states`` is the capture's states **resolved to its own timestamp**
-    through the session's ``state_spans`` (:func:`resolve_capture_states`), which
+    through the session's ``state_spans`` (:func:`canair.states.spans.state_resolver`), which
     is what makes ``--state CHARGING`` mean "sampled while charging" rather than
     "from a session that charged at some point". ``session_states`` keeps the
     session-level union for session views, and ``states_resolved`` is False when
@@ -293,13 +288,18 @@ def load_all_captures(captures_dir: Path | None = None, *, profile: Profile) -> 
     flattened from the file it actually lives in, so the locators stay true to disk
     and a mutation reopens the right file. A session present in both layers (a
     ``git pull`` bringing home what you already had) is kept once, keyed by content
-    via :func:`captures_merge.session_key`, and the base copy wins. A session the
+    via :func:`captures_merge.session_digest`, and the base copy wins. A session the
     user *edited* in their layer (same :func:`captures_merge.session_anchor`,
     different content) supersedes the base's original instead: the overlay is the
     only layer an edit can reach, so its copy is the current one. Either way every
     recording is counted once.
+
+    ``pairs`` (``(ECU, PID)``, any case) builds a row only for a capture of one of them: a view
+    of one PID needs no more. ``on_session(path, index, session)`` sees every session kept, with
+    all its captures, before any row is dropped. The sensitive-PID note counts the rows asked for.
     """
     rx_index = _rx_index(profile)
+    wanted = {(e.upper(), p.upper()) for e, p in pairs} if pairs is not None else None
     layers = capture_io.resolve_capture_layers(captures_dir, profile=profile)
     scope, several = _variant_scope(profile) if captures_dir is None else (SCOPE_ALL, False)
     resolved = _revision_scope(profile) if captures_dir is None else {}
@@ -327,15 +327,19 @@ def load_all_captures(captures_dir: Path | None = None, *, profile: Profile) -> 
     superseded = (superseded - set(twins.values())) | set(twins)
 
     entries: list[CaptureEntry] = []
-    seen: set[str] = set()
+    seen: set[bytes] = set()
     for n, (_li, fpath, s_idx, session) in enumerate(stored):
         if n in superseded:
             continue
-        key = captures_merge.session_key(session)
+        key = captures_merge.session_digest(session)
         if key in seen:
             continue
         seen.add(key)
-        entries.extend(flatten_session(fpath, s_idx, session, rx_index, profile=profile))
+        if on_session is not None:
+            on_session(fpath, s_idx, session)
+        entries.extend(
+            flatten_session(fpath, s_idx, session, rx_index, pairs=wanted, profile=profile)
+        )
     entries = _hide_sensitive(entries, captures_dir, profile)
     if len(layers) > 1:
         # Within one store, file order already is chronological; across layers it
@@ -410,16 +414,16 @@ def _note_untagged(count: int, scope: str | None) -> None:
 
 def _untagged_twins(stored: Sequence[tuple[int, Path, int, Any]]) -> dict[int, int]:
     """``untagged position -> tagged position`` for every untagged copy of a tagged session."""
-    tagged: dict[str, int] = {}
+    tagged: dict[bytes, int] = {}
     for n, (_li, _f, _s, session) in enumerate(stored):
         if variant_tags.session_variant(session):
-            tagged.setdefault(captures_merge.session_key(variant_tags.strip_tag(session)), n)
+            tagged.setdefault(captures_merge.session_digest(variant_tags.strip_tag(session)), n)
     if not tagged:
         return {}
     out: dict[int, int] = {}
     for n, (_li, _f, _s, session) in enumerate(stored):
         if variant_tags.session_variant(session) is None:
-            twin = tagged.get(captures_merge.session_key(session))
+            twin = tagged.get(captures_merge.session_digest(session))
             if twin is not None:
                 out[n] = twin
     return out
@@ -434,11 +438,11 @@ def _superseded_by_a_later_layer(stored: Sequence[tuple[int, Path, int, Any]]) -
     by_layer: dict[int, list[int]] = {}
     for n, (li, _f, _s, _session) in enumerate(stored):
         by_layer.setdefault(li, []).append(n)
-    anchors: dict[int, dict[str, str]] = {}  # layer -> unique anchor -> content key
+    anchors: dict[int, dict[str, bytes]] = {}  # layer -> unique anchor -> content digest
     for li, positions in by_layer.items():
         sessions = [stored[n][3] for n in positions]
         anchors[li] = {
-            a: captures_merge.session_key(sessions[i])
+            a: captures_merge.session_digest(sessions[i])
             for a, i in captures_merge.unique_anchors(sessions).items()
         }
     out: set[int] = set()
@@ -466,11 +470,7 @@ def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
     ``keep_mode``. Captures with no payload are skipped.
     """
     entries: list[dict] = []
-    for e in load_all_captures(profile=profile):
-        if str(e.get("ecu", "")).upper() != ecu.upper():
-            continue
-        if str(e.get("pid", "")).upper() != pid.upper():
-            continue
+    for e in load_all_captures(pairs=[(ecu, pid)], profile=profile):
         if not e.get("payload"):
             continue
         entries.append(

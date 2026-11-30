@@ -30,15 +30,19 @@ beyond the capture row helpers, so any layer may depend on it.
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
-from typing import Literal, get_args
+from pathlib import Path
+from typing import Any, Literal, get_args
 
+from canair.captures import io as capture_io
 from canair.captures.dates import entry_date, entry_datetime
 from canair.captures.keepmode import KEEP_CHANGES, KEEP_UNIQUE, scope_is_keep_unique
 from canair.captures.link_events import gap_intervals
+from canair.captures.store import load_all_captures
 from canair.captures.types import CaptureEntry
+from canair.profile.model import Profile
 
 __all__ = [
     "FILL_AUTO",
@@ -52,6 +56,7 @@ __all__ = [
     "forced_hold_warning",
     "format_hold_duration",
     "hold_until_vector",
+    "load_with_session_ends",
     "next_gap_starts",
     "parse_fill_mode",
     "session_end_times",
@@ -145,6 +150,31 @@ def session_end_times(entries: Iterable[CaptureEntry]) -> dict[SessionKey, datet
         if prev is None or dt > prev:
             ends[key] = dt
     return ends
+
+
+def load_with_session_ends(
+    captures_dir: Path | None, pairs: Iterable[tuple[str, str]], *, profile: Profile
+) -> tuple[list[CaptureEntry], dict[SessionKey, datetime]]:
+    """The rows of ``pairs`` and, from the same read, where every session ends.
+
+    :func:`session_end_times` over the rows of a few PIDs would close each run at that
+    PID's own last capture, which is too early (see there). The loader drops every other
+    row, so it reports each session's last timestamp while it still holds them: over the
+    whole session, whatever the scope filters later keep. A filtered scope can only close
+    a run later than before, and never inside the scope, so no join changes.
+    """
+    ends: dict[SessionKey, datetime] = {}
+
+    def note_end(path: Path, index: int, session: Mapping[str, Any]) -> None:
+        date = session.get("date", "")
+        captures = capture_io.session_captures(session, path, index)
+        times = (entry_datetime({"date": date, "time": c.get("time", "")}) for c in captures)
+        last = max((dt for dt in times if dt is not None), default=None)
+        if last is not None:
+            ends[(path.name, index)] = last
+
+    rows = load_all_captures(captures_dir, pairs=list(pairs), on_session=note_end, profile=profile)
+    return rows, ends
 
 
 def hold_until_vector(

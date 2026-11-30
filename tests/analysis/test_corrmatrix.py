@@ -14,7 +14,9 @@ obviously correct rather than fast.
 
 from __future__ import annotations
 
+import itertools
 import math
+import random
 from datetime import datetime, timedelta
 
 import pytest
@@ -27,12 +29,14 @@ from canair.analysis.align import (
 )
 from canair.analysis.corrmatrix import (
     CorrHit,
+    Partner,
     _same_pid,
+    best_partners,
     colinear_clusters,
     correlate_matrix,
     signal_group_key,
 )
-from canair.analysis.stats import correlation
+from canair.analysis.stats import correlation, effective_n, pearson, r_lower_bound
 
 
 def _tp(sec: float, val: float) -> TimePoint:
@@ -412,3 +416,90 @@ class TestColinearClusters:
         from canair.analysis.corrmatrix import CLUSTER_THRESHOLD
 
         assert CLUSTER_THRESHOLD == 0.995
+
+
+# ---------------------------------------------------------------------------
+# best_partners against one join and one pearson per (anchor, target) pair.
+# ---------------------------------------------------------------------------
+def _lag1(values: list[float]) -> tuple[float, int]:
+    """Lag-1 autocorrelation and the number of constant stretches of a joined series."""
+    mean = sum(values) / len(values)
+    dev = [v - mean for v in values]
+    ss = math.fsum(d**2 for d in dev)
+    rho = math.fsum(a * b for a, b in itertools.pairwise(dev)) / ss
+    return rho, 1 + sum(a != b for a, b in itertools.pairwise(dev))
+
+
+def _naive_best_partners(targets, anchors, tol_s, min_n, top):
+    out: dict[str, list[Partner]] = {}
+    for t, pt in targets.items():
+        found = []
+        for rank_, (a, pa) in enumerate(anchors.items()):
+            xs, ys, n = join_prepared(pa, pt, tol_s)
+            if n < max(min_n, 2):
+                continue
+            r = pearson(xs, ys)
+            if r is None:
+                continue
+            (rho_x, runs_x), (rho_y, runs_y) = _lag1(xs), _lag1(ys)
+            n_eff = min(effective_n(n, rho_x, rho_y), runs_x, runs_y)
+            score = r_lower_bound(r, n_eff)
+            if score > 0:
+                found.append((score, rank_, Partner(a, r, n, n_eff, score)))
+        found.sort(key=lambda f: (-f[0], f[1]))
+        out[t] = [p for _s, _r, p in found[:top]]
+    return out
+
+
+def _partner_corpus() -> tuple[dict, dict]:
+    """Noisy, weakly autocorrelated signals: ramps would all score zero evidence."""
+    rng = random.Random(11)
+    base = [rng.gauss(0.0, 1.0) for _ in range(300)]
+    clocks = {
+        "even": [float(i) for i in range(300)],
+        "skew": [i + 0.3 for i in range(300)],
+        "sparse": [i * 2.0 for i in range(150)],
+    }
+
+    def mk(clock: str, gain: float, hold: bool = False) -> list[TimePoint]:
+        pts = []
+        for k, sec in enumerate(clocks[clock]):
+            val = gain * base[min(k, 299)] + rng.gauss(0.0, 0.4)
+            until = None
+            if hold:
+                until = datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec + 1.5)
+            pts.append(
+                TimePoint(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val, until)
+            )
+        return pts
+
+    anchors = {
+        "MCU:2102:A": mk("even", 1.0),
+        "MCU:2102:B": mk("even", -2.0),
+        "ESC:22C101:A": mk("skew", 1.0),
+        "OBC:2101:A": mk("sparse", 1.0),
+    }
+    targets = {
+        "BMS:2101:T1": mk("even", 1.5),
+        "BMS:2101:T2": mk("skew", -1.0),
+        "BMS:2101:T3": mk("sparse", 0.5),
+        "BMS:2101:HELD": mk("sparse", 1.0, hold=True),
+        "BMS:2101:FLAT": [TimePoint(tp.dt, 3.0) for tp in mk("even", 1.0)],
+    }
+    return (
+        {n: prepare_series(p) for n, p in anchors.items()},
+        {n: prepare_series(p) for n, p in targets.items()},
+    )
+
+
+class TestBestPartners:
+    """The gate for hoisting the target buckets: same partners as the pair-at-a-time path."""
+
+    @pytest.mark.parametrize("top", [1, 3])
+    @pytest.mark.parametrize("min_n", [5, 100])
+    def test_matches_the_pair_at_a_time_path(self, top, min_n):
+        anchors, targets = _partner_corpus()
+        got = best_partners(targets, anchors, 1.0, min_n, top)
+        want = _naive_best_partners(targets, anchors, 1.0, min_n, top)
+        assert any(want.values())  # the corpus must give the comparison something to compare
+        assert got == want

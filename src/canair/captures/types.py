@@ -202,7 +202,7 @@ class CaptureEntry(TypedDict):
 
     **States are resolved per row, not copied from the session.** ``vehicle_states``
     is what held at *this capture's* timestamp, resolved through the session's
-    ``state_spans`` by :func:`canair.captures.store.resolve_capture_states`;
+    ``state_spans`` by :func:`canair.states.spans.state_resolver`;
     ``session_states`` keeps the session-level union (what a session view wants);
     and ``states_resolved`` is False when the row had to fall back to that union,
     so the imprecision can be reported rather than assumed away.

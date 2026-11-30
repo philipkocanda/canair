@@ -20,12 +20,11 @@ from canair.captures.store import (
     decoded_preview,
     entry_path,
     load_all_captures,
-    resolve_capture_states,
     resolve_pid_defs,
     unresolved_state_summary,
 )
 from canair.cli.profile_context import active
-from canair.states.spans import span_keys
+from canair.states.spans import resolve_capture_states, span_keys
 
 CANLIB = Path(__file__).resolve().parents[2] / "src" / "canair"
 
@@ -289,7 +288,7 @@ class TestPerCaptureStateResolution:
     `monitor --save` across a drive -> charge -> drive trip is tagged both and
     filtering it by either used to return the other's captures. `state_spans`
     narrows each row to its own instant; these cover the three-case ladder in
-    :func:`canair.captures.store.resolve_capture_states`.
+    :func:`canair.states.spans.state_resolver`.
     """
 
     def _seed_trip(self, tmp_path, *, spans: bool = True):

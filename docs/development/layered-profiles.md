@@ -88,8 +88,9 @@ and `capture_layers`.
 - `captures/io.py::resolve_capture_layers` is the read seam. `captures/store.py::load_all_captures`
   iterates it.
 
-    - `load_all_captures` dedupes sessions across layers by `captures/merge.py::session_key`. The
-      base wins, and a session that was contributed and then pulled stays read-only.
+    - `load_all_captures` dedupes sessions across layers by content, the `session_digest` of
+      `captures/merge.py::session_key`. The base wins, and a session that was contributed and then
+      pulled stays read-only.
     - It lets an overlay copy **supersede** the base when the copy shares the `session_anchor` of a
       base session but not its content. canair never counts an edited copy twice.
     - It sorts chronologically **only when layered**, so single-layer results stay byte-identical.

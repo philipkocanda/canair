@@ -25,6 +25,7 @@ from canair.core.paths import schema_modeline
 from canair.states.implies import exclusion_conflicts, implication_cycle, parse_implies
 from canair.states.predicates import StateRule, compile_predicate
 from canair.states.tokens import ALL_STATE, unquoted_boolean_error
+from canair.states.vocabulary import clear_states_cache
 
 from .doc import Target, edit_doc
 from .ruamel_ops import insert_item_before_last, place_in_order, remove_item
@@ -196,6 +197,7 @@ STATES = Target(
     kind=CommentedSeq,
     check=_check,
     header=schema_modeline("vehicle_states") + "\n",
+    after_write=clear_states_cache,
 )
 
 

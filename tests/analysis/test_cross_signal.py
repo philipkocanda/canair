@@ -161,6 +161,54 @@ class TestDiscriminability:
         assert f is not None and f > 10 and f != float("inf")
 
 
+class TestDiscriminabilityScaling:
+    @staticmethod
+    def _reference(groups, min_group_n=2):
+        """The formula as it stood when it recomputed each group mean per value."""
+        pops = [v for v in groups.values() if len(v) >= max(2, min_group_n)]
+        if len(pops) < 2:
+            return None
+        all_vals = [x for v in pops for x in v]
+        n = len(all_vals)
+        grand = sum(all_vals) / n
+        between = sum(len(v) * (sum(v) / len(v) - grand) ** 2 for v in pops)
+        within = sum((x - sum(v) / len(v)) ** 2 for v in pops for x in v)
+        df_between, df_within = len(pops) - 1, n - len(pops)
+        if df_between <= 0 or df_within <= 0:
+            return None
+        msb, msw = between / df_between, within / df_within
+        if msw == 0:
+            scale = (sum((x - grand) ** 2 for x in all_vals) / n) or 1.0
+            return None if msb <= 0 else msb / scale * n
+        return msb / msw
+
+    def test_matches_the_per_value_mean_formula(self):
+        import random
+
+        rng = random.Random(7)
+        for _ in range(50):
+            groups = {
+                f"s{k}": [
+                    rng.gauss(rng.uniform(0, 5), rng.uniform(0.1, 3))
+                    for _ in range(rng.randint(1, 40))
+                ]
+                for k in range(rng.randint(1, 6))
+            }
+            floor = rng.choice([2, 3, 5])
+            assert cross_signal.discriminability(groups, min_group_n=floor) == self._reference(
+                groups, floor
+            )
+
+    def test_large_group_is_not_quadratic(self):
+        import time
+
+        groups = {k: [float(i % 17) + k for i in range(7000)] for k in range(3)}
+        start = time.perf_counter()
+        cross_signal.discriminability(groups)
+        # 21,000 values: the per-value mean took seconds; one mean per group takes milliseconds.
+        assert time.perf_counter() - start < 1.0
+
+
 class TestSniffUnit:
     def test_mph_scaling(self):
         # candidate = speed / 1.609 (MPH), so slope ≈ 0.6214
@@ -1044,3 +1092,27 @@ class TestPromotePciGuard:
         msg = str(exc.value)
         assert "B8" in msg  # the framing byte it spans
         assert "shift composition" in msg  # the actionable alternative
+
+
+class TestLoadRefEntries:
+    def test_given_rows_are_used_instead_of_a_second_read(self, monkeypatch):
+        from canair.analysis import align
+
+        def refuse(*a, **k):
+            raise AssertionError("the store was read again")
+
+        monkeypatch.setattr(align, "load_all_captures", refuse)
+        rows = [
+            {
+                "ecu": "BMS",
+                "pid": "2101",
+                "payload": f"6101{i:02X}",
+                "date": "2026-01-01",
+                "time": f"10:00:{i:02d}",
+                "vehicle_states": [],
+            }
+            for i in range(5)
+        ]
+        series, label = cross_signal.load_ref("BMS:2101:B3", entries=rows, profile=active())
+        assert label == "BMS:2101:B3"
+        assert [tp.value for tp in series] == [0.0, 1.0, 2.0, 3.0, 4.0]
