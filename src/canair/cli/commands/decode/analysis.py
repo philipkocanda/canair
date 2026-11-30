@@ -30,6 +30,9 @@ from .format import _mark_for
 if TYPE_CHECKING:
     from canair.analysis.align import TimePoint
 
+# The per-bucket means printed on one signal's line; the rest are counted, not listed.
+MAX_BUCKETS_SHOWN = 6
+
 
 def print_discriminate(
     all_results: list[dict],
@@ -156,7 +159,12 @@ def print_discriminate(
             else ansi.DIM
         )
         fstr = "∞" if score == float("inf") else f"{score:.1f}"
-        means = "  ".join(f"{g}={sum(v) / len(v):.1f}" for g, v in groups.items() if v)
+        filled = [(g, v) for g, v in groups.items() if v]
+        # The buckets with the most samples say the most; a long tail would run past the line.
+        shown = sorted(filled, key=lambda gv: -len(gv[1]))[:MAX_BUCKETS_SHOWN]
+        means = "  ".join(f"{g}={sum(v) / len(v):.1f}" for g, v in shown)
+        if len(filled) > len(shown):
+            means += f"  (+{len(filled) - len(shown)} more buckets)"
         print(
             f"    {mark} {disp}{try_tag}  {color}F={fstr}{ansi.RESET}  {ansi.DIM}{means}{ansi.RESET}"
         )

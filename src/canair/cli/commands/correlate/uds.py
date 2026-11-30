@@ -77,6 +77,11 @@ def run(args) -> int:
         args.query, since=since, until=until, state=args.state, label=args.label, profile=active()
     )
 
+    if not specs:
+        what = f"matches {args.query!r}" if args.query else "is a timed capture"
+        messages.error(f"no ECU/PID {what} in scope")
+        return 1
+
     if args.overlap:
         return _print_overlap(
             specs, since, until, args.state, args.label, args.join_tol, args.min_n, args.json
@@ -346,7 +351,7 @@ def run(args) -> int:
             t = timings.get(name)
             when = timing_note(n, t.n_held, t.median_dt_s) if t else ""
             print(
-                f"    {_color_r(r)}  {relabel_signal(name, notation, payload_lens=plens)}  "
+                f"    {_color_r(r, args.method)}  {relabel_signal(name, notation, payload_lens=plens)}  "
                 f"{ansi.DIM}n={n}{when}{ansi.RESET}{lag_str}"
             )
         if not rows:
@@ -440,7 +445,7 @@ def run(args) -> int:
         )
     for h in remaining:
         print(
-            f"    {_color_r(h.r)}  {relabel_signal(h.a, notation, payload_lens=plens)}  "
+            f"    {_color_r(h.r, args.method)}  {relabel_signal(h.a, notation, payload_lens=plens)}  "
             f"{ansi.DIM}⟷{ansi.RESET}  {relabel_signal(h.b, notation, payload_lens=plens)}  "
             f"{ansi.DIM}n={h.n}{ansi.RESET}"
         )

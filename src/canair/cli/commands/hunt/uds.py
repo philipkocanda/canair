@@ -29,7 +29,7 @@ from canair.analysis.fill import (
     join_timing,
 )
 from canair.analysis.physical.unit_guess import resolve_unit_candidates
-from canair.analysis.stats import categorical_method_nudge
+from canair.analysis.stats import categorical_method_nudge, format_coefficient
 from canair.cli.args.join import (
     fill_policy_from_args,
     fill_summaries,
@@ -246,7 +246,7 @@ def run(args) -> int:
             h, notation, sub_bytes, longest_payload_len(getattr(lp, "captures", None))
         )
         print(
-            f"    {color}r={h.r:+.3f}{ansi.RESET}  {ansi.BOLD}{label}{ansi.RESET} "
+            f"    {color}{format_coefficient(h.r, args.method)}{ansi.RESET}  {ansi.BOLD}{label}{ansi.RESET} "
             f"{ansi.DIM}({h.interp}){ansi.RESET}  fit y={h.slope:.4f}·x{h.intercept:+.2f} "
             f"{ansi.DIM}resid={h.resid:.2f} n={h.n}{ansi.RESET}{unit}"
         )

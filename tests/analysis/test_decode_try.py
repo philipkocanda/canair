@@ -273,6 +273,19 @@ class TestDiscriminate:
         assert "Discriminability by state" in out
         assert "CHARGING=20" in out and "DRIVING=91" in out
 
+    def test_discriminate_lists_the_largest_buckets_and_counts_the_rest(self, capsys):
+        states = [f"state{i}" for i in range(9)]
+        results = [
+            {"capture": {"vehicle_states": [st]}, "decoded": {"T": {"value": float(i * 10 + k)}}}
+            for i, st in enumerate(states)
+            for k in range(i + 2)  # the later states have more samples
+        ]
+        analysis.print_discriminate(results, ["T"], {}, set(), "state")
+        out = capsys.readouterr().out
+        assert "STATE8=" in out and "STATE3=" in out
+        assert "STATE0=" not in out
+        assert "(+3 more buckets)" in out
+
     def test_discriminate_bytes_surfaces_state_byte(self, capsys):
         # T1.1: a raw byte that is state-dependent (and near-binary: 2 distinct
         # values) should be ranked WITHOUT any --try. Payload 62 B0 04 <d0> <d1>

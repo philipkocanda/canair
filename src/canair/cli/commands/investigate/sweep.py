@@ -43,6 +43,9 @@ from .counters import (
     warn_scoped_counters,
 )
 
+# The physical scan keeps its best 12 hits by default; the sweep counts them all.
+ALL_HITS = 1_000_000
+
 
 def run_sweep(specs: list[tuple[str, str]], args, since, until, fill, entries) -> int:
     """Sweep every matching captured PID and print a ranked summary."""
@@ -191,7 +194,7 @@ def _pid_summary(lp: LoadedPid, params_def: dict, args, fill) -> dict | None:
             best_f = float("inf")
 
     bands = resolve_physical_bands(effective_meta(active()), grid_region=resolve_grid_region())
-    n_physical = len(physical_scan(lp, bands=bands))
+    n_physical = len(physical_scan(lp, bands=bands, top=ALL_HITS))
     return {
         "varying": n_varying,
         "unmapped": n_unmapped,

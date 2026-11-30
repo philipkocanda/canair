@@ -226,3 +226,13 @@ class TestEdgeAgreement:
         assert (
             stats.edge_agreement(self.TS, [float(i % 3) for i in range(12)], [0.0, 1.0] * 6) is None
         )
+
+
+class TestFormatCoefficient:
+    def test_a_correlation_keeps_its_sign(self):
+        assert stats.format_coefficient(-0.5) == "r=-0.500"
+        assert stats.format_coefficient(0.9123, "spearman") == "r=+0.912"
+
+    def test_a_categorical_coefficient_is_unsigned_and_named(self):
+        assert stats.format_coefficient(1.0, "cramers_v") == "V=1.000"
+        assert stats.format_coefficient(0.25, "mutual_info") == "MI=0.250"

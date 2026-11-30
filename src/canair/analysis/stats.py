@@ -17,6 +17,16 @@ CORRELATION_METHODS = ("pearson", "spearman")
 CATEGORICAL_METHODS = ("cramers_v", "mutual_info")
 
 
+# What a categorical method's coefficient is called. It is unsigned, so it is never ``r``.
+CATEGORICAL_NAMES = {"cramers_v": "V", "mutual_info": "MI"}
+
+
+def format_coefficient(value: float, method: str = "pearson") -> str:
+    """``r=+0.912``, or ``V=0.912`` / ``MI=0.912`` for a categorical method (no sign)."""
+    name = CATEGORICAL_NAMES.get(method)
+    return f"{name}={value:.3f}" if name else f"r={value:+.3f}"
+
+
 def categorical_method_nudge(method: str) -> str:
     """A one-line nudge to switch a numeric method to a categorical one.
 

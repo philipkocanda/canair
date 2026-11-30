@@ -24,6 +24,7 @@ from canair.analysis.align import (
 )
 from canair.analysis.cross_signal import build_bit_series, build_byte_series, build_param_series
 from canair.analysis.mirrors import EDGE_SHARE_LOW, find_series_mirrors
+from canair.analysis.stats import format_coefficient
 from canair.captures.dates import entry_datetime
 from canair.cli.args.join import fill_policy_from_args
 from canair.cli.profile_context import active
@@ -32,9 +33,9 @@ from canair.expression.notation import ByteNotation, relabel_signal
 from canair.render import ansi, messages
 
 
-def _color_r(r: float) -> str:
+def _color_r(r: float, method: str = "pearson") -> str:
     c = ansi.GREEN if abs(r) >= 0.7 else ansi.YELLOW if abs(r) >= 0.3 else ansi.DIM
-    return f"{c}r={r:+.3f}{ansi.RESET}"
+    return f"{c}{format_coefficient(r, method)}{ansi.RESET}"
 
 
 def weak_correlation_hint(best_r: float | None, best_label: str | None, min_r: float) -> str | None:
