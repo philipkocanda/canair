@@ -1495,7 +1495,8 @@ Defined: 21F2 `VCU_21F2_SUPPLY_VOLTAGE` and `VCU_21F2_SHARE_MODEm_REGENr`.
 - How the VCU asks the BMS to close the main relay and the IGPM to close IG3, for a top-up or a
   remote climate session. Pass 4 named the power states (section 20.1) but found no contactor
   command (20.2).
-- The charge-control state machine (`0x40006D2A`) and the names of the climate-request outputs.
+- The charge-control chart's state names and the names of the climate-request outputs. Its `21F2`
+  entry-counter logic is traced in section 27.8, but the raw chart states remain unnamed.
 - Pass 4 traced the DTC table (section 21) and the IOControl ids (section 3.2).
 
 ## 14. Fourth pass: the platform, the image and its persistence
@@ -2706,10 +2707,20 @@ exceeded the chart ends with reason 2. The index rule was not checked.
 | B38/B39 | newest history efficiency, m/kWh (6,371-10,144 seen = 9.9-15.7 kWh/100 km) |
 | B41-B44 | newest history distance, units of ≈ 1 mm (20-119 km seen) |
 | B45-B71 | the drive-mode × regen time shares (section 13.4) |
-| B73/B74 | lifetime count of entries into chart state `0x0A`; 91 in all 202 replies |
-| B75/B76 | lifetime count of entries into states `0x06`/`0x0B` (the profile's `EVENT_COUNT`) |
+| B73/B74 | persistent count of entries into chart state `0x0A`; 91 in all 202 replies |
+| B75/B76 | persistent merged count of entries into chart state `0x06` or `0x0B` |
 | B77-B94 | constant 0 |
 | B95-B99 | calibration tag `6000` |
+
+`FUN_0020A2D4` increments the B75/B76 count once per transition into `0x06` or `0x0B`; it is not
+a count of unique charge sessions. The charge chart reaches these states through different paths.
+Every `0x0B` entry branch requires OBC `0x57F` byte 5 bit 7 (`0x400053D5`, OBC `0x40003916`); the
+OBC firmware generates that flag with a timer, but its semantic name is unknown. This is not the
+OBC's explicit AC-charging bit, byte 5 bit 6. The VCU output mapper collapses `0x06` and `0x0B`
+into one class, and the `21F2` count cannot tell them apart. A separate `0x0C` entry counter exists
+internally but is not exported in `21F2`. The observed rises around AC charges and plugged-in
+preconditioning fit chart activity, but do not prove the count means completed charges. B73/B74's
+constant 91 is only an inherited baseline; no evidence identifies it as a DC-charge total.
 
 **Climate scale correction (2026-11-30).** `FUN_001B88DC` and `FUN_001B8BF4` extract each 10-bit
 field and multiply by 10 before storing it as watts in `DAT_40005050` and `DAT_4000504A`.

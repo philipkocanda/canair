@@ -564,13 +564,14 @@ VCU:
           expression: ((B76<<8)|B75)
           min: "0"
           max: "65535"
-          source: canair 21F2 vs BMS:2101 charge flags 2026-10-21
+          source: VCU firmware FUN_0020A2D4/FUN_00204028; stored-capture correlation
           notes: >-
-            Event counter, 16-bit little-endian. Only rises, flat within a cycle. Values: 784 on
-            2026-07-22, 847 on 2026-10-19, 857 on 2026-10-30, 891 on 2026-11-28, 892 on 2026-11-29.
-            Earlier increments followed ended AC charges or plugged-in preconditioning; DC charges,
-            drives, parked days and a 12 V top-up did not change it. On 2026-11-29, it read 891
-            during charging at 07:54 (52.3% SOC), then 892 at 12:09 after the charge (94.2% SOC).
+            Persistent 16-bit count of entries into VCU charge-control chart state 0x06 or 0x0B
+            (FUN_0020A2D4), not unique charge sessions. The state labels remain unknown. Every 0x0B
+            entry path depends on OBC1 0x57F byte 5 bit 7, distinct from the explicit AC-charging
+            bit at byte 5 bit 6. Values rose 784 to 893; increments were observed after some AC
+            charges or plugged-in preconditioning, but not in checked DC-charge, driving, parked-day
+            or 12 V top-up cases. The correlations do not establish completed-charge meaning.
         VCU_ODOMETER:
           expression: (B14 | (B15 << 8) | (B17 << 16) | (B18 << 24)) / 256
           unit: km
@@ -854,12 +855,12 @@ VCU:
           expression: ((B74<<8)|B73)
           min: "0"
           max: "65535"
-          source: VCU firmware FUN_0020A2D4; research/VCU_FIRMWARE_FINDINGS.md §27.8
+          source: VCU firmware FUN_0020A2D4/FUN_00204028; stored-capture check
           verified: false
           notes: >-
-            Lifetime count of entries into chart state 0x0A. The firmware increments this counter on
-            transitions into that state; all 202 stored replies read 91, the inherited persistent
-            baseline. The chart state meaning is not established.
+            Persistent 16-bit count of entries into charge-control chart state 0x0A. It reads 91 in
+            all 202 stored replies (inherited base); the state meaning is unknown. No evidence
+            identifies this as a DC-charge count.
           ship: false
         VCU_21F2_FLAGS:
           expression: B9
@@ -1530,17 +1531,21 @@ VCU:
       created: "2026-10-20"
       updated: "2026-11-30"
       result: >-
-        Event count remains unidentified; the counter sweep’s B73:B75 window combines adjacent
-        fields and is not a new 24-bit counter.
+        Firmware confirms B75:B76 is a persistent 16-bit count of transitions into charge-control
+        chart state 0x06 or 0x0B. It is not a proven completed-charge count; the state labels remain
+        unknown.
       notes: >-
-        Find what VCU_21F2_EVENT_COUNT counts: candidates include AC charge sessions, scheduled
-        preconditioning, and scheduled-charge starts. The 2026-10-21 12 V top-up and the two parked
-        days before it left the count unchanged. investigate VCU 21F2 --counters flags [B73:B75] at
-        5,963,792->5,963,901 (+109), but this is not a 24-bit counter: B73:B74 is the profile
-        constant 91 (B73=0x5B, B74=0), and B75 is the low byte of VCU_21F2_EVENT_COUNT. The
-        composite 0x5B0010->0x5B007D is monotonic only because B75 advanced 0x10->0x7D without
-        wrapping. The event count itself is B75:B76 (784-893). Keep the meaning open; test
-        before/after one AC charge, one DC charge, and one scheduled preconditioning.
+        Offline trace of FUN_0020A2D4: the B75:B76 count increments once on each entry into state
+        0x06 or 0x0B, added to a persistent baseline. The count is not deduplicated by charge
+        session. Every code path assigning 0x0B requires OBC1 0x57F byte 5 bit 7 (0x400053D5 / OBC
+        0x40003916), a timed OBC flag distinct from OBC_AC_CHARGING at byte 5 bit 6; the flag and
+        chart-state labels remain unnamed. FUN_0020A444 groups states 0x06 and 0x0B into one status
+        class. FUN_0020A2D4 also counts entries into 0x0A at B73:B74 and into 0x0C internally; the
+        latter is not exported in 21F2. The B73:B75 sweep 0x5B0010->0x5B007D combines adjacent
+        fields: B73:B74 is the separate 91 baseline, and the event count is B75:B76 (784->893).
+        Stored captures show increments around some AC charges and plugged-in preconditioning, but
+        not checked DC charges, driving, parked days or a 12 V top-up. These correlations do not
+        establish a completed-charge count.
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending
