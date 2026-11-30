@@ -72,7 +72,8 @@ and so on. canair slots `repeat_ms` repeats back among the rows of the other PID
 Folding is **lossless**. Every command loads the file with each repeat expanded back into its own
 capture, in the original order, so nothing downstream knows about it. canair folds only what it
 can restore exactly. A capture with `elapsed_ms` or a note therefore stays a row of its own. So
-does a capture with an untimed or non-standard `time`.
+does an untimed capture, and a legacy capture with a non-standard `time`. On a session with a
+`start`, a run folds across midnight too: an offset (`t_ms`) has no end of day.
 
 Every write uses this form. `canair captures compact` rewrites the files that nothing has touched
 since (the bundled Ioniq's largest day went from 9.0 MB to 2.0 MB). Read the files through canair.

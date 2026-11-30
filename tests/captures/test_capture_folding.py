@@ -159,6 +159,55 @@ class TestFold:
         assert_lossless(rows)
 
 
+def tcap(pid: str, payload: str, t_ms: int | None, rx: str = "0x7EC", **extra) -> dict:
+    """A capture of a session on the UTC clock."""
+    row: dict = {"rx": rx, "pid": pid, "payload": payload}
+    if t_ms is not None:
+        row["t_ms"] = t_ms
+    row.update(extra)
+    return row
+
+
+class TestFoldOffsets:
+    def test_interleaved_offsets_fold_by_time(self):
+        rows = [
+            tcap("2101", "AA", 0),
+            tcap("2102", "BB", 100),
+            tcap("2101", "AA", 5_000),
+            tcap("2102", "BC", 5_100),
+            tcap("2101", "AA", 10_000),
+        ]
+        folded = assert_lossless(rows)
+        assert folded[0][MERGED_FIELD] == [5000, 5000]
+        assert [r["payload"] for r in folded] == ["AA", "BB", "BC"]
+
+    def test_a_run_folds_past_a_day(self):
+        day = 86_400_000
+        rows = [tcap("2101", "AA", day - 1_000), tcap("2101", "AA", day + 1_000)]
+        folded = assert_lossless(rows)
+        assert folded == [{**rows[0], INLINE_FIELD: [2_000]}]
+
+    def test_a_negative_or_float_offset_is_not_folded(self):
+        rows = [tcap("2101", "AA", 0), {**tcap("2101", "AA", None), "t_ms": 1.5}]
+        assert fold_captures(rows) == rows
+
+    @pytest.mark.parametrize("seed", range(200))
+    def test_random_sessions_round_trip(self, seed):
+        rnd = random.Random(seed)
+        pids = [f"21{i:02d}" for i in range(rnd.randint(1, 5))]
+        ms = rnd.randint(0, 100_000_000)
+        rows = []
+        for _ in range(rnd.randint(0, 60)):
+            ms = max(0, ms + rnd.choice([0, 0, 1, 250, 1000, -5000, 40_000_000]))
+            row = tcap(rnd.choice(pids), rnd.choice(["AA", "AA", "AA", "BB"]), ms)
+            if rnd.random() < 0.05:
+                row.pop("t_ms")
+            rows.append(row)
+        if rnd.random() < 0.5:  # a session stored grouped by PID
+            rows.sort(key=lambda r: r["pid"])
+        assert_lossless(rows)
+
+
 class TestExpand:
     def test_rows_without_gaps_pass_through(self):
         rows = [cap("2101", "AA", "10:00:00.000")]
@@ -174,8 +223,20 @@ class TestExpand:
             {**cap("2101", "AA", "23:59:59.000"), INLINE_FIELD: [2000]},
             {**cap("2101", "AA", "10:00:00"), INLINE_FIELD: [1500]},
             {**cap("2101", "AA", "10:00:00.000"), INLINE_FIELD: [1], MERGED_FIELD: [1]},
+            {**tcap("2101", "AA", 1_000), INLINE_FIELD: [-2_000]},
+            {**tcap("2101", "AA", 1_000), MERGED_FIELD: [0.5]},
         ],
-        ids=["not-a-list", "float", "bool", "untimed", "past-midnight", "precision", "both"],
+        ids=[
+            "not-a-list",
+            "float",
+            "bool",
+            "untimed",
+            "past-midnight",
+            "precision",
+            "both",
+            "before-start",
+            "offset-float",
+        ],
     )
     def test_malformed_gaps_raise(self, row):
         with pytest.raises(CaptureFormatError):

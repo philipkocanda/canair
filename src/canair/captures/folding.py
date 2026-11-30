@@ -2,7 +2,8 @@
 
 A keep-all recording stores every poll, and a stationary signal answers with the
 same payload poll after poll, so most rows of a long session differ from an earlier
-row only in their ``time``. On disk such a row is **folded** into the previous
+row only in their time (``t_ms``, or a legacy ``time``). On disk such a row is **folded**
+into the previous
 stored row for the same ``(rx, pid)``: it becomes one entry of that row's gap list,
 the milliseconds since the previous poll of the run. Loading **expands** every fold
 back into its own row, so folding is purely an encoding: nothing above
@@ -26,9 +27,11 @@ is guaranteed to put it back where it was, so ``expand_captures(fold_captures(ro
 that would not survive it is stored unfolded.
 
 What may be folded: a row identical to its run's first row in every field and
-field order except ``time``, whose time is in the canonical ``HH:MM:SS.mmm`` or
-``HH:MM:SS`` form at the same precision as the run's first row. Anything else
-(no ``time``, ``elapsed_ms``, a note, a scan) starts a new stored row.
+field order except its time. On a UTC session the time is ``t_ms``, an offset with no
+upper limit. On a legacy session it is ``time``, in the canonical ``HH:MM:SS.mmm`` or
+``HH:MM:SS`` form at the same precision as the run's first row, and a repeat must land
+inside the day. Anything else (no time, ``elapsed_ms``, a note, a scan) starts a new
+stored row.
 """
 
 from __future__ import annotations
@@ -49,13 +52,25 @@ _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.(\d{3}))?$")
 
 _Key = tuple[float, int, int]
 
+# How a row stores its time: ``t_ms`` (a UTC session), or a legacy ``time`` with or
+# without milliseconds.
+_OFFSET, _HMS_MS, _HMS = "t_ms", "hms_ms", "hms"
+
 
 class CaptureFormatError(ValueError):
     """A capture file's repeat encoding is malformed and cannot be expanded."""
 
 
-def _parse_ms(time: object) -> tuple[int, bool] | None:
-    """``(milliseconds since midnight, has_ms)`` for a canonical time, else None."""
+def _parse_ms(row: Mapping[str, Any]) -> tuple[int, str] | None:
+    """``(milliseconds on the session clock, form)`` of a row's time, else None.
+
+    A row with ``t_ms`` is on the UTC clock. A legacy row's canonical ``time`` reads as the
+    milliseconds since midnight.
+    """
+    offset = row.get("t_ms")
+    if offset is not None:
+        return (offset, _OFFSET) if type(offset) is int and offset >= 0 else None
+    time = row.get("time")
     if not isinstance(time, str):
         return None
     m = _TIME_RE.match(time)
@@ -63,23 +78,25 @@ def _parse_ms(time: object) -> tuple[int, bool] | None:
         return None
     h, mi, s, frac = m.groups()
     ms = ((int(h) * 60 + int(mi)) * 60 + int(s)) * 1000 + (int(frac) if frac else 0)
-    return ms, frac is not None
+    return ms, _HMS_MS if frac is not None else _HMS
 
 
-def _format_ms(ms: int, has_ms: bool) -> str | None:
-    """The canonical time string for ``ms``, or None when it cannot be written."""
-    if not 0 <= ms < 86_400_000 or (not has_ms and ms % 1000):
+def _at(row: Mapping[str, Any], ms: int, form: str) -> dict | None:
+    """``row`` with its time set to ``ms`` in ``form``, or None when it cannot be written."""
+    if form == _OFFSET:
+        return {**row, "t_ms": ms} if ms >= 0 else None
+    if not 0 <= ms < 86_400_000 or (form == _HMS and ms % 1000):
         return None
     s, frac = divmod(ms, 1000)
     m, s = divmod(s, 60)
     h, m = divmod(m, 60)
     base = f"{h:02d}:{m:02d}:{s:02d}"
-    return f"{base}.{frac:03d}" if has_ms else base
+    return {**row, "time": f"{base}.{frac:03d}" if form == _HMS_MS else base}
 
 
 def _sort_time(row: Mapping[str, Any]) -> float:
     """The time a stored row sorts at during expansion; untimed rows sort last."""
-    parsed = _parse_ms(row.get("time"))
+    parsed = _parse_ms(row)
     return math.inf if parsed is None else parsed[0]
 
 
@@ -95,8 +112,11 @@ def _exact(value: Any) -> Any:
 
 
 def _shape(row: Mapping[str, Any]) -> tuple:
-    """Everything a repeat must share with its run's first row: all fields but ``time``."""
-    return tuple((k, _exact(v)) for k, v in row.items() if k != "time")
+    """Everything a repeat must share with its run's first row: all fields but its time."""
+    return tuple((k, _exact(v)) for k, v in row.items() if k not in _TIME_FIELDS)
+
+
+_TIME_FIELDS = frozenset({"time", "t_ms"})
 
 
 def _run_key(row: Mapping[str, Any]) -> tuple:
@@ -105,23 +125,24 @@ def _run_key(row: Mapping[str, Any]) -> tuple:
 
 def _repeats(j: int, row: dict, field: str, gaps: object) -> list[tuple[int, dict]]:
     """The ``(absolute ms, row)`` repeats a stored row's gap list encodes."""
-    parsed = _parse_ms(row.get("time"))
+    parsed = _parse_ms(row)
     if parsed is None or not isinstance(gaps, list):
         raise CaptureFormatError(
-            f"capture {j}: {field} needs a list and a canonical HH:MM:SS[.mmm] time"
+            f"capture {j}: {field} needs a list and a t_ms or a canonical HH:MM:SS[.mmm] time"
         )
-    at, has_ms = parsed
+    at, form = parsed
     out = []
     for k, gap in enumerate(gaps):
         if not isinstance(gap, int) or isinstance(gap, bool):
             raise CaptureFormatError(f"capture {j}: {field}[{k}] is not an integer")
         at += gap
-        time = _format_ms(at, has_ms)
-        if time is None:
+        repeat = _at(row, at, form)
+        if repeat is None:
             raise CaptureFormatError(
-                f"capture {j}: {field}[{k}] lands outside the day or the time's precision"
+                f"capture {j}: {field}[{k}] lands outside the day, the time's precision or "
+                "before the session's start"
             )
-        out.append((at, {**row, "time": time}))
+        out.append((at, repeat))
     return out
 
 
@@ -182,7 +203,7 @@ class _Folder:
         if h is None:
             return False
         first = self.stored[h]
-        parsed, head = _parse_ms(row.get("time")), _parse_ms(first.get("time"))
+        parsed, head = _parse_ms(row), _parse_ms(first)
         if parsed is None or head is None or parsed[1] != head[1]:
             return False
         if _shape(row) != _shape(first):
@@ -227,7 +248,7 @@ class _Folder:
         self.stored.append(row)
         self.gaps.append([])
         self.inline.append(False)
-        parsed = _parse_ms(row.get("time"))
+        parsed = _parse_ms(row)
         self.last_ms.append(parsed[0] if parsed else 0)
         self.open[_run_key(row)] = idx
         self.tail = idx
