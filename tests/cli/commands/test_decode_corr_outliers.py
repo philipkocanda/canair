@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 from datetime import datetime
 from types import SimpleNamespace
@@ -189,3 +190,33 @@ def test_outliers_without_corr_is_refused():
         corr = None
 
     assert check_modifier_flags(Args()) == "--outliers requires --corr"
+
+
+def test_a_transformed_reference_has_no_absolute_error():
+    rows = _rows(
+        _results(10.0, 20.0, 30.0, 40.0), _reference(10.0, 20.0, 30.0, 40.0), transform="delta"
+    )
+    assert rows[0].fit is not None and rows[0].abs_error is None and not rows[0].same_unit
+
+
+def test_no_fit_and_no_shared_unit_lists_no_outliers():
+    rows = corr_rows(
+        _results(10.0, 20.0, 30.0),
+        ["SOC"],
+        PARAMS,
+        "REF",
+        ref_unit="V",
+        cross_ref_series=_reference(1.0, 2.0, 3.0),
+        tol_s=1.0,
+        method="cramers_v",
+        with_outliers=True,
+    )
+    assert rows[0].fit is None and rows[0].outliers() == []
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "two"])
+def test_outliers_needs_a_positive_count(bad):
+    from canair.cli.commands.decode.parser import _positive_count
+
+    with pytest.raises(argparse.ArgumentTypeError):
+        _positive_count(bad)

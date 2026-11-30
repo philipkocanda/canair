@@ -426,23 +426,26 @@ class TestFindMirrors:
         assert not self._pairs(calc.find_mirrors(results, min_fraction=1.0))
 
 
-class TestScaleCheck:
+class TestFitAndError:
     XS: ClassVar[list[float]] = [float(v) for v in range(0, 3000, 100)]
 
     def test_a_right_expression_has_slope_one_and_no_error(self):
-        note = analysis.scale_check(self.XS, list(self.XS), "rpm", "rpm", "pearson")
-        assert "fit y=1.0000·x+0.00" in note
-        assert "|y-x| mean 0 max 0" in note
+        fit, error = calc.fit_and_error(self.XS, list(self.XS), same_unit=True, method="pearson")
+        assert fit == pytest.approx((1.0, 0.0)) and error == (0.0, 0.0)
 
     def test_a_wrong_divisor_has_the_same_r_but_a_visible_error(self):
         ys = [x * 64 / 60 for x in self.XS]  # /60 where /64 was right
-        note = analysis.scale_check(self.XS, ys, "rpm", "rpm", "pearson")
-        assert "fit y=1.0667·x+0.00" in note
-        assert "|y-x| mean" in note and "mean 0 " not in note
+        fit, error = calc.fit_and_error(self.XS, ys, same_unit=True, method="pearson")
+        assert fit is not None and round(fit[0], 4) == 1.0667
+        assert error is not None and error[0] > 0
 
-    def test_no_error_is_printed_across_units(self):
-        note = analysis.scale_check(self.XS, [x / 100 for x in self.XS], "rpm", "V", "pearson")
-        assert "fit y=0.0100" in note and "|y-x|" not in note
+    def test_no_error_across_units(self):
+        ys = [x / 100 for x in self.XS]
+        fit, error = calc.fit_and_error(self.XS, ys, same_unit=False, method="pearson")
+        assert fit is not None and round(fit[0], 4) == 0.01 and error is None
 
     def test_a_categorical_method_has_no_fit(self):
-        assert analysis.scale_check(self.XS, list(self.XS), "rpm", "rpm", "cramers_v") == ""
+        assert calc.fit_and_error(self.XS, self.XS, same_unit=True, method="cramers_v") == (
+            None,
+            None,
+        )

@@ -50,8 +50,9 @@ canair align BMS:2101:SOC_BMS BMS:2101:BMS_MAIN_RELAY --since … --until … --
 Limits to keep in mind (`plans/2026-11-30-analysis-window-checks.md`):
 
 - `r` near 1 does not prove agreement. Read the `|y-x|` figure and `--outliers` before you write
-  a count into a note. `--outliers` pairs each read of the PID with the reference as it stood
-  then, so a reference that has not caught up shows as a pair with a large `Δt`.
+  a count into a note. `--outliers` pairs each read of the PID with the reference value that
+  `--fill` carries forward, so a reference that has not caught up shows as a pair with a large
+  `Δt`. Keep the default `--fill auto`: `--fill none` hides that pair.
 - A frozen record is read many times: `n` counts reads, not records. Count the records from
   step 1.
 - `--stats` means are sample means, not time-weighted, and a `keep:changes` row count measures

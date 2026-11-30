@@ -292,8 +292,11 @@ class CorrRow:
         """The runs of equal pairs: error ``|y-x|`` in one unit, else the distance from the fit.
 
         Against another PID the pairs are the signal's own reads, each with the reference as it
-        stood then, where ``pairs`` has the reference's rows (the join that ``r`` is on).
+        stood then, where ``pairs`` has the reference's rows (the join that ``r`` is on). Empty
+        when there is neither a shared unit nor a fit to measure the distance from.
         """
+        if not self.same_unit and self.fit is None:
+            return []
         pairs = self.pairs if self.outlier_pairs is None else self.outlier_pairs
         return outlier_runs(pairs, fit=None if self.same_unit else self.fit)
 
@@ -357,6 +360,7 @@ def corr_rows(
     A ``cross_ref_series`` (from another ECU/PID) is joined by nearest timestamp within
     ``tol_s``. Without one, ``ref`` names a signal of this PID and the pairs share a payload.
     ``ref_unit`` is the unit of the reference: the error is computed for a signal that has it too.
+    A ``transform`` other than ``raw`` takes the reference out of its unit, so it has no error.
     ``with_outliers`` joins a cross-signal reference a second time, for :meth:`CorrRow.outliers`.
     """
     cross = cross_ref_series is not None
@@ -377,7 +381,7 @@ def corr_rows(
             held = None
         xs, ys = [p.x for p in pairs], [p.y for p in pairs]
         unit = (parameters.get(name) or {}).get("unit")
-        same_unit = bool(ref_unit) and ref_unit == unit
+        same_unit = bool(ref_unit) and ref_unit == unit and not transform
         fit, abs_error = fit_and_error(xs, ys, same_unit=same_unit, method=method)
         rows.append(
             CorrRow(name, pairs, correlation(xs, ys, method), fit, abs_error, same_unit, held)

@@ -79,11 +79,13 @@ options:
   --outliers [N]        With --corr: for each signal, list the N pairs
                         (default 5) where it disagrees most with the
                         reference, with the time of the read and both values.
-                        Each read of this PID is paired with the reference as
-                        it stood then, a carried-forward value included (Δt is
-                        the age of that value). The error is |y-x| for two
-                        signals in one unit, else the distance from the fitted
-                        line. Reads that repeat one pair count as one
+                        Each read of this PID is paired with the nearest
+                        reference sample within --join-tol, or with the value
+                        --fill carries forward (Δt is the age of that value),
+                        so a reference that has not caught up shows. The error
+                        is |y-x| for two signals in one unit, else the
+                        distance from the fitted line. Reads that repeat one
+                        pair count as one
   --corr-transform MODE
                         Transform the --corr reference before pairing
                         (raw/delta/abs/cumsum/normalize/smooth) — e.g. --corr-

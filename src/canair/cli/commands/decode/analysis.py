@@ -24,7 +24,7 @@ from canair.render.clock import format_epoch
 from canair.states.selectors import state_bucket_key
 from canair.states.vocabulary import load_states
 
-from .calc import CorrRow, corr_rows, find_mirrors, fit_and_error
+from .calc import CorrRow, corr_rows, find_mirrors
 from .format import _mark_for
 
 if TYPE_CHECKING:
@@ -209,21 +209,6 @@ def _fit_note(fit: tuple[float, float] | None, abs_error: tuple[float, float] | 
     if abs_error is not None:
         note += f" |y-x| mean {abs_error[0]:.2g} max {abs_error[1]:.2g}"
     return note
-
-
-def scale_check(
-    xs: list[float], ys: list[float], ref_unit: str | None, unit: str | None, method: str
-) -> str:
-    """The fit and error note of two value lists, as a ``--corr`` row prints it.
-
-    ``r`` does not change with scale or offset, so it cannot tell ``/64`` from ``/60``. The fit
-    and the absolute error can: against a reference in the same unit, a right expression has
-    slope 1, intercept 0 and a small error.
-    """
-    fit, abs_error = fit_and_error(
-        xs, ys, same_unit=bool(ref_unit) and ref_unit == unit, method=method
-    )
-    return _fit_note(fit, abs_error)
 
 
 def print_correlations(

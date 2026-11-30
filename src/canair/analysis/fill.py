@@ -23,6 +23,10 @@ session identity, the session's end, its disconnects) is decided here, once, whi
 capture rows are still adjacent; :mod:`canair.analysis.align` stays pure mechanism and never
 learns what a keep mode is.
 
+It also holds what a report says about a join's rows once they exist: the time offsets
+(:class:`JoinTiming`) and the runs of pairs that disagree most (:class:`JoinedPair`,
+:func:`outlier_runs`, used by ``decode --corr --outliers``).
+
 Pure inspection over already-loaded capture entries: no I/O, and no canair imports
 beyond the capture row helpers, so any layer may depend on it.
 """

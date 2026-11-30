@@ -99,6 +99,12 @@ after stage 3, or on top of the instants.
   lists 2026-08-08 11:41:08 (95.2 against 40.5, error 54.7, Δt 1957 s), then 2026-11-28, 11-27 and
   11-26. The `|y-x|` figure of the row is from the reference's rows, so it does not include the
   54.7. That is the case for reading `--outliers` as well.
+- **Limits.** The stale-reference pair shows only when `--fill` carries the reference forward
+  (the default `auto` does for a `keep:changes` session). With `--fill none` the 2026-08-08 pair
+  has no reference sample within `--join-tol` and is not listed. A `--corr-transform` other than
+  `raw` takes the reference out of its unit, so the row then has no `|y-x|` and `--outliers`
+  measures the distance from the fit. Without a shared unit and without a fit (a categorical
+  `--method`), `--outliers` lists nothing.
 
 ## What worked
 

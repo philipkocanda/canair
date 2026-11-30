@@ -24,6 +24,17 @@ ALIASES = ["dec"]
 # How many disagreements ``--outliers`` lists when it is given no count.
 DEFAULT_OUTLIERS = 5
 
+
+def _positive_count(value: str) -> int:
+    try:
+        count = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a whole number, got {value!r}") from None
+    if count < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, got {count}")
+    return count
+
+
 # The ``--help`` epilog: the worked examples, lifted verbatim from the package
 # docstring this was extracted from (where it was reached as
 # ``__doc__.split("Examples:")[1]``), so ``--help`` stays byte-identical. Held as
@@ -140,16 +151,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--outliers",
-        type=int,
+        type=_positive_count,
         nargs="?",
         const=DEFAULT_OUTLIERS,
         metavar="N",
         help="With --corr: for each signal, list the N pairs (default "
         f"{DEFAULT_OUTLIERS}) where it disagrees most with the reference, with the time of the "
-        "read and both values. Each read of this PID is paired with the reference as it stood "
-        "then, a carried-forward value included (Δt is the age of that value). The error is "
-        "|y-x| for two signals in one unit, else the distance from the fitted line. Reads that "
-        "repeat one pair count as one",
+        "read and both values. Each read of this PID is paired with the nearest reference "
+        "sample within --join-tol, or with the value --fill carries forward (Δt is the age of "
+        "that value), so a reference that has not caught up shows. The error is |y-x| for two "
+        "signals in one unit, else the distance from the fitted line. Reads that repeat one "
+        "pair count as one",
     )
     add_join_args(parser)
     add_mirror_args(parser)
