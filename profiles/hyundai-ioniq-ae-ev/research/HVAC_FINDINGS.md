@@ -159,7 +159,9 @@ one byte, 5 V over 255 counts (0.0196 V per count), in the same order as the dea
 | Auto defogging (defrost door) | **inverted**: closed (vent, bi-level) 4.7, floor 4.1, mix 3.7, open (defrost) 1.7 V | 4.6 at face and legs, 4.1 legs, 3.7 legs and windshield (2026-07-26); 1.72 V open in preconditioning runs | B35 |
 
 - The mode, passenger-mode and intake doors are verified. The temperature and defrost doors are
-  not, because no capture narrates both ends or the front defrost button.
+  not fully verified. The 2026-07-30 capture narrates the front button, but does not isolate the
+  defrost door's end positions or the ADS on/off setting. `2201A0` B35 is a mode/defrost-state
+  candidate (section 9).
 - Error detection on all five: under 0.1 V or over 4.9 V. A door that does not reach its target in
   10 s is a motor-lock fault. End-stop bands: temperature and mode doors 0.1-0.5 V and 4.5-4.9 V,
   the defrost door open at 0.1-1.9 V and closed at 4.5-4.9 V.
@@ -379,6 +381,7 @@ and refrigerant-line temperatures. Do not drive the compressor or the PTC from a
 | Which duct sensor is vent and which is floor? | A mode cycle at fixed temperature door and blower; the vent sensor should see the conditioned air first in vent mode |
 | Which refrigerant sensor is RTS 1? | B10 reaches 79 C in heat-pump runs and B11 only 45.5 C, which fits RTS 1 on the hot side; the manual's heat-pump layout image (shop manual page 0639) shows the positions |
 | What are 2201A0 B5, B9 and B11 (the "door targets")? | They move with `HVAC_HEAT_DEMAND` and the vent mode at session-dependent offsets; hold each vent direction 30 s at a fixed set point |
+| What is 2201A0 B35? | `0xFF` coincides with windshield-defrost outputs; `0xFD` with vent while driving. Narrate a 3 s front-defroster hold and ADS indicator change with 220100/2201A0 and IGPM:22BC03 co-polled to separate the mode state from button/ADS and rear-defogger state |
 | What is 2201A0 B50? | It is 0 with the blower off and 0-255 otherwise; log it at each fan level with the blower on |
 | What are 2201A1 B45:B46 and B49? | B45:B46 reads 300 in heating and 200-280 under A/C; B49 0-16 in heating and up to 50 under A/C |
 | What is `[B28:B29]` of 2201A1? | It is linear in ambient temperature in READY; compare it with the compressor's own protection state |

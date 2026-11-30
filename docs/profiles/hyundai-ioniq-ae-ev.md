@@ -109,9 +109,10 @@ no button or LED meaning is confirmed.
 
 `2201A0` B53 is a coarse airflow-mode code candidate (10/20), strongly associated with the
 `220100` mode-door feedback but not a one-to-one code for every outlet combination. B49 and B35,
-along with B25 and B58:B59, are unverified control-state leads; the saved tests do not establish
-them as button, LED or auto-defog status. B35=0xFF followed a noted front-button press, but also
-appears in heating and preconditioning captures.
+along with B25 and B58:B59, are unverified control-state leads. B35=0xFF repeatedly coincides with
+the windshield-defrost actuator positions, while 0xFD appeared with the vent position during a
+drive. The low B35 codes are not mapped one-to-one, and 0xFF appears in both manual-front and
+preconditioning/heating contexts; it is not yet a confirmed button or ADS indicator.
 
 `2201A1` carries unverified compressor candidates: commanded and measured speed, a state code (no
 HV, standby, running) and a temperature. `220100` B42 tracks compressor-power presence during both
