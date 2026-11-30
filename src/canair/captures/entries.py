@@ -12,27 +12,29 @@ from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
 from canair.captures.actuations import Actuation
+from canair.captures.clock import SessionClock
 from canair.captures.dates import entry_epoch, entry_offset
 from canair.captures.keepmode import EntryKeepMode
-from canair.captures.link_events import LinkEvent
+from canair.captures.link_events import LinkEvent, event_ms
 from canair.captures.store import decoded_preview, entry_path
 from canair.captures.types import CaptureEntry, Quality
 from canair.profile.model import Profile
-from canair.render.clock import format_epoch
+from canair.render.clock import format_epoch, iso_utc
 
 
 def entry_to_dict(e: Mapping[str, Any], *, decoded: bool = True, profile: Profile) -> dict:
     """Serialize a capture entry to a clean, JSON-ready dict.
 
     Includes the regenerated ``decoded`` preview (param -> formatted value) when
-    ``decoded`` is set and a PID definition exists.
+    ``decoded`` is set and a PID definition exists. ``timestamp`` is the capture's instant
+    in ISO 8601 UTC (``null`` when untimed); ``file`` names the capture file it is in.
     """
     d = {
         "ecu": e.get("ecu"),
         "ecu_addr": e.get("ecu_addr"),
         "pid": str(e["pid"]) if e.get("pid") is not None else None,
-        "date": e.get("date"),
-        "time": e.get("time") or None,
+        "timestamp": iso_utc(entry_epoch(e)),
+        "file": e.get("file") or None,
         "vehicle_states": e.get("vehicle_states") or None,
         "label": e.get("label") or e.get("session_label") or None,
         "notes": (str(e["notes"]).strip() or None) if e.get("notes") else None,
@@ -43,6 +45,23 @@ def entry_to_dict(e: Mapping[str, Any], *, decoded: bool = True, profile: Profil
     if decoded:
         d["decoded"] = decoded_preview(e, profile=profile)
     return d
+
+
+_TIME_FIELDS = frozenset({"at", "until", "at_ms", "until_ms", "at_s", "until_s"})
+
+
+def timed_json(item: Mapping[str, Any], clock: SessionClock) -> dict:
+    """A loaded link event, actuation or gap as ``--json`` carries it.
+
+    Its own fields, with its times as ``timestamp`` and (for an interval) ``until_timestamp``:
+    ISO 8601 UTC, whatever form the session stores.
+    """
+    out = {k: v for k, v in item.items() if k not in _TIME_FIELDS}
+    out["timestamp"] = iso_utc(clock.epoch_s(event_ms(item)))
+    until = event_ms(item, "until")
+    if until is not None:
+        out["until_timestamp"] = iso_utc(clock.epoch_s(until))
+    return out
 
 
 def is_hex_payload(payload) -> bool:

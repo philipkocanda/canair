@@ -35,7 +35,7 @@ from canair.core.prompt import confirm
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.install.build_info import full_version
 from canair.render import messages
-from canair.render.clock import format_epoch
+from canair.render.clock import iso_utc
 from canair.states.predicates import StatePredicateError
 from canair.states.tokens import join_states, parse_states
 from canair.states.vocabulary import load_states
@@ -154,7 +154,7 @@ def cmd_backfill_state_spans(
                 "session_idx": g["session_idx"],
                 "date": g["date"],
                 "label": g["label"],
-                "times": [format_epoch(t, "%H:%M:%S.%f")[:-3] for t in g["epochs"]],
+                "timestamps": [iso_utc(t) for t in g["epochs"]],
                 "recorded": recorded,
                 "verdict": verdict,
                 "n_spans": len(spans),

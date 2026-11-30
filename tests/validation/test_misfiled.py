@@ -123,7 +123,7 @@ def _capture_file(tmp_path, misfiled: bool):
 def test_validate_warning_names_both_ecus_and_the_capture(tmp_path):
     path = _capture_file(tmp_path, misfiled=True)
     [warning] = misfile_warnings([path], NAMES, profile=active())[path]
-    assert warning.location == "sessions[0].captures[29] (MCU 21F2 @ 10:07:16)"
+    assert warning.location == "sessions[0].captures[29] (MCU 21F2 @ 10:07:16.000)"
     assert "86 bytes like VCU's 21F2 replies (9 captures), not MCU's usual 67" in warning.message
     assert "byte-identical" in warning.message
     assert "misfiled under MCU" in warning.message

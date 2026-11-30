@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 
+from canair.captures.clock import utc_text
+from canair.captures.dates import entry_epoch
 from canair.captures.store import decoded_preview, load_all_captures
 from canair.captures.types import CaptureEntry
 from canair.ecus.pid_status import pid_status
@@ -226,14 +228,12 @@ def pids_latest_records(ecu_def: dict | None, ecu_name: str, *, profile: Profile
             "status": status,
             "n_params": n_params,
             "values": None,
-            "date": None,
-            "time": None,
+            "timestamp": None,
             "vehicle_states": None,
         }
         if cap is not None:
             rec["values"] = decoded_preview(cap, profile=profile) or {}
-            rec["date"] = cap.get("date")
-            rec["time"] = cap.get("time")
+            rec["timestamp"] = utc_text(entry_epoch(cap))
             rec["vehicle_states"] = list(cap.get("vehicle_states") or [])
         out.append(rec)
     out.sort(key=lambda r: str(r["pid"]))

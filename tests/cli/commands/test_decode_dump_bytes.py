@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 
 from canair.cli.commands.decode import dump
 from canair.expression.notation import ByteNotation
+from tests.support.clock import local_iso
 
 
 def _result(payload: str, date: str = "2026-07-22", time: str = "09:00:00.000") -> dict:
@@ -43,7 +44,7 @@ class TestDumpBytesCSV:
         out = _dump([_result("6101ABCD")])
         lines = out.strip().splitlines()
         header = lines[0].split(",")
-        assert header[:3] == ["time", "ecu", "pid"]
+        assert header[:3] == ["timestamp", "ecu", "pid"]
         # PCI byte B0 is skipped by default; data columns present.
         assert "B0" not in header
         assert "B3" in header
@@ -61,10 +62,8 @@ class TestDumpBytesCSV:
     def test_uses_entry_datetime_when_timed(self):
         out = _dump([_result("6101ABCD", time="09:06:37.007")])
         row = out.strip().splitlines()[1]
-        # CSV time is the absolute wall clock, space-separated (no ISO 'T') so it
-        # joins with an `align --csv` dump without reformatting.
-        assert row.startswith("2026-07-22 09:06:37.007000")
-        assert "T" not in row.split(",")[0]
+        # CSV time is the UTC instant, as an `align --csv` dump carries it.
+        assert row.split(",")[0] == local_iso("2026-07-22 09:06:37.007")
 
     def test_ragged_rows_pad_blank(self):
         # A shorter capture leaves trailing cells blank rather than erroring.
@@ -101,14 +100,12 @@ class TestDumpBytesJSON:
         # ISO-TP labels use the i-prefix, never WiCAN Bnn.
         assert all(not c.startswith("B") for c in doc["columns"])
 
-    def test_time_is_time_only_no_iso_t(self):
-        # JSON time harmonized with decode/align --json: time-only HH:MM:SS.ffffff,
-        # with the date as a separate field, no ISO 'T'.
+    def test_a_row_carries_one_utc_timestamp(self):
+        # Harmonized with decode/align --json: one ISO 8601 UTC timestamp per row.
         out = _dump([_result("6101ABCD", time="09:06:37.007")], as_json=True)
         row = json.loads(out)["rows"][0]
-        assert row["time"] == "09:06:37.007000"
-        assert row["date"] == "2026-07-22"
-        assert "T" not in row["time"]
+        assert row["timestamp"] == local_iso("2026-07-22 09:06:37.007")
+        assert "date" not in row and "time" not in row
 
 
 class TestDumpBytesSigned:

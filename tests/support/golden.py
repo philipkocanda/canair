@@ -23,6 +23,9 @@ from __future__ import annotations
 
 import os
 import re
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -54,12 +57,35 @@ def norm(text: str) -> str:
     return _ANSI_RE.sub("", text).replace("\r\n", "\n")
 
 
-def run_cli(profile: str, argv: list[str], capsys) -> str:
-    """Run one canair command against ``profile``, returning normalised output."""
+# The zone the legacy captures of the bundled and fixture profiles were recorded in. A legacy
+# capture stores local time with no zone and reads in this machine's zone, and ``--json`` and
+# CSV print UTC, so a golden pins the zone too (plans/2026-11-30-utc-capture-clock.md).
+RECORDED_ZONE = "Europe/Amsterdam"
+
+
+@contextmanager
+def recorded_zone() -> Iterator[None]:
+    """Run with the system zone set to :data:`RECORDED_ZONE`."""
+    before = os.environ.get("TZ")
+    os.environ["TZ"] = RECORDED_ZONE
+    time.tzset()
     try:
-        cli.main(["--profile", profile, *argv])
-    except SystemExit:
-        pass  # argparse/verb exit codes are not what we're pinning
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = before
+        time.tzset()
+
+
+def run_cli(profile: str, argv: list[str], capsys) -> str:
+    """Run one canair command against ``profile`` in :data:`RECORDED_ZONE`, normalised."""
+    with recorded_zone():
+        try:
+            cli.main(["--profile", profile, *argv])
+        except SystemExit:
+            pass  # argparse/verb exit codes are not what we're pinning
     cap = capsys.readouterr()
     return norm(cap.out + cap.err)
 

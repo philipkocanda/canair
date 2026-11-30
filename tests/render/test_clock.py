@@ -92,7 +92,7 @@ class TestDisplayZone:
     def test_machine_output_is_utc_whatever_the_zone(self, zone):
         set_display_zone("Asia/Tokyo")
         assert iso_utc(SECOND_PASS) == "2026-10-25T01:30:00.000Z"
-        assert iso_utc(SECOND_PASS.timestamp() + 0.0125) == "2026-10-25T01:30:00.012Z"
+        assert iso_utc(SECOND_PASS.timestamp() + 0.0126) == "2026-10-25T01:30:00.013Z"
         assert iso_utc(display_wall(SECOND_PASS)) == "2026-10-25T01:30:00.000Z"
         assert iso_utc(None) is None
 

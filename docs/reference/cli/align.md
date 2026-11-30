@@ -20,7 +20,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
-  --csv                 Output CSV (time + one column per signal)
+  --csv                 Output CSV (timestamp, ISO 8601 UTC, + one column per
+                        signal)
   --json                Output JSON (list of row objects)
 
 time joining:

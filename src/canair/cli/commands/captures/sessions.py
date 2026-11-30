@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 
 from canair.analysis.fill import format_hold_duration
 from canair.captures.clock import SessionClock, session_clock
-from canair.captures.entries import SessionGroup, group_sessions, session_span
+from canair.captures.entries import SessionGroup, group_sessions, session_span, timed_json
 from canair.captures.inferred_gaps import infer_gaps
 from canair.captures.link_events import (
     BACKOFF,
@@ -30,7 +30,7 @@ from canair.cli.profile_context import active
 from canair.core.terminal import terminal_columns, truncate_text
 from canair.profile.model import ProfileError
 from canair.render import ansi, glyphs, messages
-from canair.render.clock import format_epoch, format_time
+from canair.render.clock import format_time, iso_utc
 from canair.states.tokens import join_states as _join_states
 from canair.variants import VariantsError, load_variants
 
@@ -269,21 +269,16 @@ def cmd_sessions(
                 "keep_mode": s["keep_mode"],
                 "transport": s["transport"],
                 "quality": s["quality"],
-                "link_events": s["link_events"],
-                "actuations": s["actuations"],
+                "link_events": [timed_json(e, _clock(s)) for e in s["link_events"]],
+                "actuations": [timed_json(a, _clock(s)) for a in s["actuations"]],
                 "inferred_gaps": [
-                    {"at": _clock_text(_clock(s), a), "until": _clock_text(_clock(s), b)}
-                    for a, b in _inferred(s)
+                    timed_json({"at_ms": a, "until_ms": b}, _clock(s)) for a, b in _inferred(s)
                 ],
                 "variant": s["variant"] or None,
                 "captures": s["n"],
                 "ecus": list(s["ecus"]),
-                "time_start": format_epoch(min(s["epochs"]), "%H:%M:%S", ms=True)
-                if s["epochs"]
-                else None,
-                "time_end": format_epoch(max(s["epochs"]), "%H:%M:%S", ms=True)
-                if s["epochs"]
-                else None,
+                "first_timestamp": iso_utc(min(s["epochs"])) if s["epochs"] else None,
+                "last_timestamp": iso_utc(max(s["epochs"])) if s["epochs"] else None,
                 "capture_notes": s["cap_notes"],
             }
             for s in sessions

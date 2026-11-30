@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from canair.captures import io as capture_io
+from canair.captures.clock import session_clock
 from canair.ecus.registry import parse_ecu_ref
+from canair.render.clock import format_epoch
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,12 @@ class Locator:
     path: Path
     session: int
     capture: int
-    time: str
+    at: float | None  # the capture's instant, epoch seconds (None when untimed)
+
+    @property
+    def time(self) -> str:
+        """When the capture was taken, in the display zone (``?`` when untimed)."""
+        return format_epoch(self.at, "%H:%M:%S", "?", ms=True)
 
     def describe(self, ecu: str, pid: str) -> str:
         """A warning's location column, e.g. ``sessions[0].captures[29] (MCU 21F2 @ 10:07)``."""
@@ -63,6 +70,7 @@ def load_payload_corpus(files: list[Path]) -> PayloadCorpus:
         for si, session in enumerate(data.get("sessions", []) or []):
             if not isinstance(session, dict):
                 continue
+            clock = session_clock(session)
             for ci, cap in enumerate(session.get("captures", []) or []):
                 if not isinstance(cap, dict):
                     continue
@@ -75,5 +83,5 @@ def load_payload_corpus(files: list[Path]) -> PayloadCorpus:
                 except ValueError:
                     continue  # the non-hex lint reports it
                 samples.append(PayloadSample(len(samples), rx, str(pid), raw))
-                where.append(Locator(path, si, ci, str(cap.get("time", "?"))))
+                where.append(Locator(path, si, ci, clock.row(cap)[1]))
     return PayloadCorpus(samples, where)

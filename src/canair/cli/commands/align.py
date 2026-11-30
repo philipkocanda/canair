@@ -39,7 +39,7 @@ from canair.cli.commands._analysis_warning import warn_analysis
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.render import ansi, messages
-from canair.render.clock import DayMarker, format_wall, in_display_zone
+from canair.render.clock import DayMarker, format_time, in_display_zone, iso_utc
 
 NAME = "align"
 
@@ -74,7 +74,11 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         "reference (sets the row cadence).",
     )
     fmt = parser.add_mutually_exclusive_group()
-    fmt.add_argument("--csv", action="store_true", help="Output CSV (time + one column per signal)")
+    fmt.add_argument(
+        "--csv",
+        action="store_true",
+        help="Output CSV (timestamp, ISO 8601 UTC, + one column per signal)",
+    )
     fmt.add_argument("--json", action="store_true", help="Output JSON (list of row objects)")
     add_join_args(parser)
     add_scope_args(parser)
@@ -243,8 +247,7 @@ def _emit_json(rows, labels) -> None:
     out = []
     for dt, values, filled in rows:
         row = {
-            "date": dt.date().isoformat(),
-            "time": dt.strftime("%H:%M:%S.%f"),
+            "timestamp": iso_utc(dt),
             "values": {lbl: values[lbl] for lbl in labels},
         }
         if filled:
@@ -254,7 +257,7 @@ def _emit_json(rows, labels) -> None:
 
 
 def _emit_csv(rows, labels) -> None:
-    """Numeric interchange: exactly ``time`` + one column per signal, as documented.
+    """Numeric interchange: exactly ``timestamp`` (ISO 8601 UTC) + one column per signal.
 
     Forward-filled values are deliberately *not* marked here — a trailing
     provenance column would break every positional consumer of a shape whose whole
@@ -263,10 +266,10 @@ def _emit_csv(rows, labels) -> None:
     reconstruction never goes unmentioned.
     """
     w = csv.writer(sys.stdout)
-    w.writerow(["time", *labels])
+    w.writerow(["timestamp", *labels])
     for dt, values, _filled in rows:
         cells = ["" if values[lbl] is None else values[lbl] for lbl in labels]
-        w.writerow([dt.strftime("%Y-%m-%d %H:%M:%S.%f"), *cells])
+        w.writerow([iso_utc(dt), *cells])
 
 
 def _fmt_val(v: float | None) -> str:
@@ -303,7 +306,7 @@ def _emit_table(
         print(f"  {ansi.DIM}{h} = {lbl}{ansi.RESET}{note}")
 
     str_rows = [
-        [format_wall(dt, "%H:%M:%S"), *[_fmt_val(values[lbl]) for lbl in labels]]
+        [format_time(dt, "%H:%M:%S"), *[_fmt_val(values[lbl]) for lbl in labels]]
         for dt, values, _filled in rows
     ]
     headers = ["time", *handles]

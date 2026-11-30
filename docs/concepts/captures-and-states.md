@@ -166,6 +166,12 @@ canair config set display.timezone local   # back to the system zone
 - A timeline that covers more than one day (`investigate --events`, the `align` table, the
   `decode` table) prints the date at each change of day.
 
+`--json` and comma-separated values (CSV) output never use the display zone. Each row carries one
+`timestamp`, an ISO 8601 UTC instant with milliseconds and a `Z` (`2026-10-25T01:30:00.000Z`),
+in place of the separate `date` and `time` keys of earlier versions. An interval adds
+`until_timestamp`, and a session `first_timestamp` and `last_timestamp`. Join such output to a
+GPS or meter log on its UTC time directly.
+
 The scope flags read a typed date or time in the display zone too. `--date 2026-10-25` is that
 day of the display zone, and `--since 2026-10-25T00:00:00Z` (a `Z` at the end) is UTC. A capture
 is in scope by its own instant, so a recording that runs past midnight counts towards both days.

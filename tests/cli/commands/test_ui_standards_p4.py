@@ -53,7 +53,7 @@ def _rows() -> list[dict]:
         {
             "verdict": "fill",
             "will_write": True,
-            "times": ["10:00:00"],
+            "timestamps": ["2026-07-22T08:00:00.000Z"],
             "date": "2026-11-05",
             "label": "drive",
             "recorded": [],
@@ -64,7 +64,7 @@ def _rows() -> list[dict]:
         {
             "verdict": "conflict",
             "will_write": False,
-            "times": ["11:00:00"],
+            "timestamps": ["2026-07-22T09:00:00.000Z"],
             "date": "2026-11-05",
             "label": "park",
             "recorded": ["READY"],
@@ -80,7 +80,7 @@ def _span_rows() -> list[dict]:
         {
             "verdict": "spans",
             "will_write": True,
-            "times": ["10:00:00"],
+            "timestamps": ["2026-07-22T08:00:00.000Z"],
             "date": "2026-11-05",
             "label": "drive",
             "recorded": ["READY", "PARKED"],
@@ -92,7 +92,7 @@ def _span_rows() -> list[dict]:
         {
             "verdict": "no-evidence",
             "will_write": False,
-            "times": [],
+            "timestamps": [],
             "date": "2026-11-05",
             "label": "x",
             "recorded": ["ACC", "RUN"],

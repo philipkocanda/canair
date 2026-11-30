@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from canair.captures import layers
-from canair.captures.dates import entry_stamp_text
+from canair.captures.dates import entry_epoch, entry_stamp_text
 from canair.captures.session_edit import delete_capture
 from canair.captures.store import entry_path
 from canair.captures.types import CaptureEntry
@@ -21,6 +21,7 @@ from canair.cli.profile_context import active, dir_profile
 from canair.core.prompt import confirm
 from canair.query import QueryError
 from canair.render import ansi, messages
+from canair.render.clock import iso_utc
 from canair.render.paint import Painter
 
 from .echo import echo_write
@@ -64,8 +65,7 @@ def cmd_delete(
     def _row(e: dict) -> dict:
         return {
             "file": e.get("file"),
-            "date": e.get("date"),
-            "time": e.get("time"),
+            "timestamp": iso_utc(entry_epoch(e)),
             "ecu": e.get("ecu"),
             "ecu_addr": e.get("ecu_addr"),
             "pid": e.get("pid"),

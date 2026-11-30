@@ -32,6 +32,7 @@ from canair.tui.apps.captures_step.model import (
 )
 from canair.tui.apps.captures_step.render import capture_block_text
 from canair.tui.modals import TextPromptModal
+from tests.support.clock import local_iso
 from tests.support.step_model import PARAMS, _entry, _three_pid_entries
 from tests.support.step_model import model as _model
 
@@ -399,7 +400,7 @@ class TestStepModelJson:
         assert len(data["frames"]) == 2
         first = data["frames"][0]
         assert first["frame"] == 1
-        assert first["time"].startswith("2026-08-02 12:00:00")
+        assert first["timestamp"] == local_iso("2026-08-02 12:00:00")
         assert [b["key"] for b in first["blocks"]] == [
             "HVAC:220100",
             "HVAC:2201A0",

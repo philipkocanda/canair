@@ -36,7 +36,7 @@ from canair.captures.session_edit import (
 )
 from canair.cli.profile_context import active
 from canair.render import messages
-from canair.render.clock import format_epoch
+from canair.render.clock import format_iso, iso_utc
 from canair.transport.config import TRANSPORTS
 from canair.variants import load_variants
 
@@ -126,7 +126,7 @@ def cmd_set_field(
             "session_idx": g["session_idx"],
             "date": g["date"],
             "label": g["label"],
-            "times": [format_epoch(t, "%H:%M:%S.%f")[:-3] for t in g["epochs"]],
+            "timestamps": [iso_utc(t) for t in g["epochs"]],
             "recorded": g.get(field.key) or "",
             "new": value,
             "will_write": (g.get(field.key) or "") != value,
@@ -194,7 +194,7 @@ def _print_report(rows: list[dict], key: str, value: str, out: TextIO) -> None:
     print(f"  Setting {target} on {n_write} of {len(rows)} matched session(s):\n", file=out)
     for r in rows:
         mark = "*" if r["will_write"] else " "
-        span = r["times"][0][:8] if r["times"] else "--:--:--"
+        span = format_iso(r["timestamps"][0] if r["timestamps"] else None, "%H:%M:%S", "--:--:--")
         label = (r["label"] or "")[:40]
         note = "" if r["will_write"] else "  (already)"
         print(f"  {mark} {r['date']} {span}  {label}{note}", file=out)

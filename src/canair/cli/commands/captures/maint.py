@@ -27,6 +27,7 @@ from canair.migrations.captures import migrate_dir as migrate_captures
 from canair.migrations.discover import Addressing
 from canair.profile.model import ProfileError
 from canair.render import ansi, glyphs, messages
+from canair.render.clock import iso_utc
 from canair.uds.addressing import resolve_mode, resolve_rx_offset
 
 
@@ -266,7 +267,7 @@ def cmd_split_batched(
             "file": str(s.where.path),
             "session": s.where.session,
             "capture": s.where.capture,
-            "time": s.where.time,
+            "timestamp": iso_utc(s.where.at),
             "ecu": names.get(s.rx, hex(s.rx)),
             "pid": s.pid,
             "split_into": list(s.pids),

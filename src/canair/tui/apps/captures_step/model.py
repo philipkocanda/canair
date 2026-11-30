@@ -52,9 +52,10 @@ from canair.captures.store import (
 from canair.captures.types import CaptureEntry
 from canair.expression.notation import ByteNotation
 from canair.profile.model import Profile
+from canair.render.clock import iso_utc
 from canair.states.tokens import join_states as _join_states
 
-from .gaps import FINDERS, actuations_before, between_lines, frame_pair, gaps_before
+from .gaps import FINDERS, actuations_before, as_json, between_lines, frame_pair, gaps_before
 from .join import JoinFrame, build_join_frames, capture_time
 from .render import (
     capture_block_text,
@@ -774,14 +775,10 @@ class StepModel:
                     else None
                 )
                 blocks.append(block)
-            frame: dict[str, Any] = {
-                "frame": n + 1,
-                "time": anchor.isoformat(sep=" ") if anchor else None,
-                "blocks": blocks,
-            }
+            frame: dict[str, Any] = {"frame": n + 1, "timestamp": iso_utc(anchor), "blocks": blocks}
             for name, find in FINDERS:
                 if found := self.before(n, find):
-                    frame[name] = [dict(x) for x in found]
+                    frame[name] = [as_json(x) for x in found]
             frames.append(frame)
         return {
             "view": self.view,

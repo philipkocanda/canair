@@ -22,6 +22,7 @@ from canair.cli.commands.captures.sessions import _clean, _quality_tag, cmd_sess
 from canair.cli.profile_context import active
 from canair.core.prompt import PromptUnavailable
 from canair.tui.apps.captures_step.join import _nearest_within, build_join_frames
+from tests.support.clock import local_iso
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -274,7 +275,8 @@ class TestCmdSessions:
         s = data[0]
         assert s["captures"] == 2
         assert s["ecus"] == ["MCU", "VCU"]
-        assert s["time_start"] == "16:00:00.000" and s["time_end"] == "16:00:09.000"
+        assert s["first_timestamp"] == local_iso("2026-07-22 16:00:00")
+        assert s["last_timestamp"] == local_iso("2026-07-22 16:00:09")
         assert s["vehicle_states"] == ["driving"] and s["notes"] == "n"
 
     def test_json_empty(self, capsys):

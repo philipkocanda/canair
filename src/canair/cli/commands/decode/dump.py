@@ -13,16 +13,10 @@ import csv
 import json
 import sys
 
-from canair.captures.dates import entry_datetime
+from canair.captures.dates import entry_epoch
 from canair.expression.notation import ByteNotation, ByteRef
-from canair.render.clock import in_display_zone
+from canair.render.clock import iso_utc
 from canair.uds.byteindex import payload_to_wican_bytes, wican_to_isotp
-
-
-def _entry_dt(cap: dict):
-    """A capture's instant in the display zone, or None."""
-    at = entry_datetime(cap)
-    return None if at is None else in_display_zone(at)
 
 
 def _dump_column_label(
@@ -94,21 +88,10 @@ def _dump_bytes(
         _dump_column_label(off, include_pci, notation, sub_bytes, signed=signed) for off in offsets
     ]
 
-    def _row_time(cap: dict, *, full: bool) -> str:
-        """Timestamp for a row, harmonized with ``decode``/``align`` output.
-
-        ``full`` (CSV) → absolute ``YYYY-MM-DD HH:MM:SS.ffffff`` (joinable with an
-        ``align --csv`` dump); otherwise (JSON) → time-only ``HH:MM:SS.ffffff`` to
-        match the ``decode --json`` / ``align --json`` shape (which carry ``date``
-        as a separate field). Neither uses the ISO ``T`` separator, so the two
-        pulls join without reformatting.
-        """
-        dt = _entry_dt(cap)
-        if dt is not None:
-            return dt.strftime("%Y-%m-%d %H:%M:%S.%f") if full else dt.strftime("%H:%M:%S.%f")
-        if full:
-            return f"{cap.get('date', '')} {cap.get('time', '')}".strip()
-        return str(cap.get("time", ""))
+    def _row_time(cap: dict) -> str | None:
+        """A row's instant as ISO 8601 UTC (``2026-10-25T01:30:00.000Z``), joinable with an
+        ``align --csv`` or ``--json`` dump; None when untimed."""
+        return iso_utc(entry_epoch(cap))
 
     if as_json:
         out = {
@@ -120,8 +103,7 @@ def _dump_bytes(
             "offsets": offsets,
             "rows": [
                 {
-                    "time": _row_time(cap, full=False),
-                    "date": str(cap.get("date", "")),
+                    "timestamp": _row_time(cap),
                     "vehicle_states": cap.get("vehicle_states") or [],
                     "bytes": {
                         lbl: _dump_cell(fr, off, signed=signed)
@@ -136,11 +118,11 @@ def _dump_bytes(
         return 0
 
     writer = csv.writer(sys.stdout)
-    writer.writerow(["time", "ecu", "pid", *labels])
+    writer.writerow(["timestamp", "ecu", "pid", *labels])
     for cap, fr in rows:
         writer.writerow(
             [
-                _row_time(cap, full=True),
+                _row_time(cap) or "",
                 ecu_key,
                 pid_key,
                 *[

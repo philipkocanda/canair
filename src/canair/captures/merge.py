@@ -59,6 +59,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from canair.captures.clock import session_clock
 from canair.captures.io import capture_rx
 from canair.variants import tags as variant_tags
 
@@ -154,6 +155,14 @@ def _first_time(session: dict) -> str:
     if isinstance(caps, list) and caps and isinstance(caps[0], dict):
         return str(caps[0].get("time") or "")
     return ""
+
+
+def _first_instant(session: dict) -> float | None:
+    """The instant of a session's first capture, read through its session clock."""
+    caps = session.get("captures")
+    if isinstance(caps, list) and caps and isinstance(caps[0], dict):
+        return session_clock(session).row(caps[0])[1]
+    return None
 
 
 def _sort_key(session: dict) -> tuple[str, str, str, str]:
@@ -296,7 +305,7 @@ class SessionReplacement:
     index: int
     date: str
     label: str
-    time: str
+    first_at: float | None  # the instant of its first capture, epoch seconds
     fields: list[str]
 
 
@@ -370,7 +379,7 @@ def overlay(upstream: Any, source: Any) -> Overlay:
                 index=at,
                 date=str(session.get("date") or ""),
                 label=str(session.get("label") or ""),
-                time=_first_time(session),
+                first_at=_first_instant(session),
                 fields=changed_fields(old, session),
             )
         )

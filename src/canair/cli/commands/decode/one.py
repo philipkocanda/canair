@@ -25,6 +25,7 @@ import sys
 from canair.analysis.align import join_nearest
 from canair.analysis.stats import compute_stats
 from canair.analysis.stats import correlation as _correlation
+from canair.captures.dates import entry_epoch
 from canair.captures.keepmode import CHANGES_BANNER, scope_is_keep_changes, scope_is_keep_unique
 from canair.captures.store import load_pid_captures
 from canair.cli.args.join import fill_policy_from_args
@@ -32,6 +33,7 @@ from canair.cli.args.notation import resolve_notation
 from canair.cli.profile_context import active
 from canair.expression.decoding import decode_payload, ordered_signal_names
 from canair.render import ansi, messages
+from canair.render.clock import iso_utc
 from canair.uds.byteindex import payload_to_wican_bytes
 from canair.uds.layout import subfunction_bytes_for_pid
 from canair.variants.tags import require_one_revision
@@ -220,12 +222,10 @@ def _emit_capture_json(all_results: list[dict], ecu_key, pid_key, json_collect):
     out = []
     for r in all_results:
         entry = {
-            "date": r["capture"]["date"],
+            "timestamp": iso_utc(entry_epoch(r["capture"])),
             "vehicle_states": r["capture"].get("vehicle_states") or [],
             "file": r["capture"]["file"],
         }
-        if r["capture"].get("time"):
-            entry["time"] = r["capture"]["time"]
         entry["parameters"] = {}
         for name, d in r["decoded"].items():
             entry["parameters"][name] = {

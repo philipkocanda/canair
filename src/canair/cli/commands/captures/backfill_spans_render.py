@@ -6,6 +6,7 @@ import sys
 from typing import TextIO
 
 from canair.render import ansi, glyphs
+from canair.render.clock import format_iso
 from canair.render.paint import Painter
 from canair.states.tokens import join_states
 
@@ -43,7 +44,7 @@ def print_span_report(rows: list[dict], *, dry_run: bool, out: TextIO | None = N
     for r in actionable:
         verdict = _VERDICT_LABEL.get(r["verdict"], r["verdict"])
         mark = "*" if r["will_write"] else " "
-        start = r["times"][0][:8] if r["times"] else "--:--:--"
+        start = format_iso(r["timestamps"][0] if r["timestamps"] else None, "%H:%M:%S", "--:--:--")
         label = (r["label"] or "")[:30]
         print(
             f"  {mark} {r['date']} {paint(start, raw.DIM)} "

@@ -4,6 +4,7 @@ import argparse
 import json
 
 from canair.cli.commands import align
+from tests.support.clock import local_iso
 
 
 def _write(tmp_path):
@@ -52,12 +53,12 @@ class TestAlign:
         rc = _run(tmp_path, monkeypatch, ["IGPM:22BC03:B10", "IGPM:22BC05:B10", "--csv"])
         assert rc == 0
         lines = capsys.readouterr().out.strip().splitlines()
-        assert lines[0] == "time,IGPM:22BC03:B10,IGPM:22BC05:B10"
+        assert lines[0] == "timestamp,IGPM:22BC03:B10,IGPM:22BC05:B10"
         # 4 reference rows, both columns populated (co-polled, same timestamps).
         assert len(lines) == 5
         first = lines[1].split(",")
-        # absolute space-separated timestamp (joinable, no ISO 'T')
-        assert first[0].startswith("2026-07-24 09:00:00") and "T" not in first[0]
+        # an absolute UTC instant, joinable with any other UTC log
+        assert first[0] == local_iso("2026-07-24 09:00:00")
         assert first[1] == "10.0"  # reference ramp (raw float, for scripting fidelity)
         assert first[2] == "0.0"  # second signal
 
@@ -68,8 +69,8 @@ class TestAlign:
         rows = json.loads(capsys.readouterr().out)
         assert len(rows) == 4
         r0 = rows[0]
-        assert r0["date"] == "2026-07-24"
-        assert "T" not in r0["time"]  # time-only, matches decode --json
+        assert r0["timestamp"] == local_iso("2026-07-24 09:00:00")
+        assert "date" not in r0 and "time" not in r0
         assert r0["values"]["IGPM:22BC03:B10"] == 10.0
         assert r0["values"]["IGPM:22BC05:B10"] == 0.0
 
@@ -93,7 +94,9 @@ class TestAlign:
         _write(tmp_path)
         rc = _run(tmp_path, monkeypatch, ["IGPM:22BC03:B10 IGPM:22BC05:B10", "--csv"])
         assert rc == 0
-        assert capsys.readouterr().out.splitlines()[0] == "time,IGPM:22BC03:B10,IGPM:22BC05:B10"
+        assert (
+            capsys.readouterr().out.splitlines()[0] == "timestamp,IGPM:22BC03:B10,IGPM:22BC05:B10"
+        )
 
     def test_unknown_signal_errors_cleanly(self, tmp_path, monkeypatch, capsys):
         _write(tmp_path)
@@ -188,7 +191,7 @@ class TestAlignForwardFill:
         _write_run_length(tmp_path)
         assert _run(tmp_path, monkeypatch, ["IGPM:22BC03:B7", "IGPM:22BC05:B7", "--csv"]) == 0
         cap = capsys.readouterr()
-        assert cap.out.splitlines()[0] == "time,IGPM:22BC03:B7,IGPM:22BC05:B7"
+        assert cap.out.splitlines()[0] == "timestamp,IGPM:22BC03:B7,IGPM:22BC05:B7"
         assert "forward-filled" in cap.err
 
     def test_forced_hold_over_unique_data_warns(self, tmp_path, monkeypatch, capsys):

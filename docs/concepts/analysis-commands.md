@@ -108,8 +108,9 @@ flowchart LR
 Both use the *same* nearest-timestamp join, but they differ in what they emit:
 
 - **`align`** emits the **data**: a wide `time × signals` table that you read, regime-split or
-  export (`--csv` joins with a `decode --dump-bytes` comma-separated values (CSV) file, or with
-  an external meter log via `--against-file`). Use it to *see* several signals together, or when
+  export (`--csv` joins with a `decode --dump-bytes` comma-separated values (CSV) file on its
+  `timestamp` column, an ISO 8601 UTC instant, or with an external meter log via
+  `--against-file`). Use it to *see* several signals together, or when
   you would otherwise write a one-off join script.
 - **`correlate` / `hunt`** emit **relationships**: ranked correlation summaries (r, linear fit,
   unit guess). Use them to *quantify* how signals relate.

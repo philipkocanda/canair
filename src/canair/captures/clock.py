@@ -301,6 +301,11 @@ def format_start(epoch_ms: int) -> str:
     return f"{moment:%Y-%m-%dT%H:%M:%S}.{epoch_ms % 1000:03d}Z"
 
 
+def utc_text(epoch_s: float | None) -> str | None:
+    """An instant as ISO 8601 UTC with milliseconds and a ``Z``, the form ``--json`` carries."""
+    return None if epoch_s is None else format_start(_epoch_ms(epoch_s))
+
+
 def parse_start(raw: Any) -> int | None:
     """The epoch millisecond of a stored ``start``, or None when it is not one."""
     if type(raw) is not str or not _START_RE.match(raw):

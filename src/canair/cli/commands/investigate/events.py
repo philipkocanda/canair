@@ -23,7 +23,7 @@ from canair.cli.profile_context import active
 from canair.ecus.registry import build_rx_index, ecu_name_from_ref
 from canair.expression.notation import relabel_signal
 from canair.render import ansi, messages
-from canair.render.clock import DayMarker, display_wall, format_wall
+from canair.render.clock import DayMarker, display_wall, format_wall, iso_utc
 from canair.uds.layout import subfunction_bytes_for_pid
 
 from .render import cap_note, iter_edges, iter_field_edges, print_keep_banner
@@ -54,7 +54,15 @@ def mark_line(when: datetime, ecu: str, entry: Actuation) -> str:
 
 
 def marks_json(marks: Sequence[tuple[datetime, str, Actuation]]) -> list[dict]:
-    return [{"time": when.strftime("%H:%M:%S"), "ecu": ecu, **entry} for when, ecu, entry in marks]
+    """The actuations as ``--json`` carries them, each at its ``timestamp`` (ISO 8601 UTC)."""
+    return [
+        {
+            "timestamp": iso_utc(when),
+            "ecu": ecu,
+            **{k: v for k, v in entry.items() if k not in ("at", "at_ms")},
+        }
+        for when, ecu, entry in marks
+    ]
 
 
 def print_field_events(ecu, pid, lp, args, param: dict) -> None:
@@ -69,7 +77,7 @@ def print_field_events(ecu, pid, lp, args, param: dict) -> None:
                 "keep_changes": scope_is_keep_changes(lp.captures),
                 "events": [
                     {
-                        "time": e[0].strftime("%H:%M:%S"),
+                        "timestamp": iso_utc(e[0]),
                         "before": e[1],
                         "after": e[2],
                         "note": cap_note(e[3]),
@@ -124,7 +132,7 @@ def print_events(ecu, pid, lp, mapped, mapped_bit, args, params_def=None) -> Non
                 "keep_changes": scope_is_keep_changes(lp.captures),
                 "events": [
                     {
-                        "time": e[0].strftime("%H:%M:%S"),
+                        "timestamp": iso_utc(e[0]),
                         "signal": e[1],
                         "before": e[2],
                         "after": e[3],

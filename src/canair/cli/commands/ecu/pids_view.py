@@ -11,6 +11,7 @@ from canair.analysis.ecu_summary import pids_latest_records
 from canair.cli.profile_context import active
 from canair.core.terminal import terminal_columns
 from canair.render import ansi
+from canair.render.clock import format_iso
 from canair.states.tokens import join_states
 
 
@@ -106,7 +107,7 @@ def cmd_pids(info: Mapping[str, Any], tx_id: int, ecu_def: dict | None, as_json:
         ctx = ""
         if r["values"]:
             st = join_states(r["vehicle_states"])
-            when = " ".join(x for x in [r.get("date") or "", r.get("time") or ""] if x).strip()
+            when = format_iso(r.get("timestamp"), "%Y-%m-%d %H:%M:%S")
             bits = []
             if st:
                 bits.append(f"{ansi.DIM}state{ansi.RESET} {ansi.CYAN}{st}{ansi.RESET}")

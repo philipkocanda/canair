@@ -28,7 +28,7 @@ from canair.captures.link_events import (
     gaps_between,
 )
 from canair.captures.types import CaptureEntry
-from canair.render.clock import format_epoch, wall_epoch
+from canair.render.clock import format_epoch, iso_utc, wall_epoch
 
 
 def _key(clock: SessionClock, dt: datetime) -> float:
@@ -48,6 +48,18 @@ def _placed(item: Mapping[str, Any], clock: SessionClock) -> dict[str, Any]:
     if (until := event_ms(item, "until")) is not None:
         out["until_s"] = clock.epoch_s(until)
     return out
+
+
+def as_json(item: Mapping[str, Any]) -> dict[str, Any]:
+    """A gap or actuation from a finder as ``--json`` carries it: ``timestamp`` (UTC ISO)."""
+    out = {k: v for k, v in item.items() if k not in _TIMES}
+    out["timestamp"] = iso_utc(item.get("at_s"))
+    if item.get("until_s") is not None:
+        out["until_timestamp"] = iso_utc(item.get("until_s"))
+    return out
+
+
+_TIMES = frozenset({"at", "until", "at_ms", "until_ms", "at_s", "until_s"})
 
 
 def describe_gap(event: Mapping[str, Any], names: Mapping[str, str]) -> str:

@@ -84,7 +84,8 @@ class TestOverlayReplacesAnEditedSession:
         assert labels == ["first", "drive", "last"]  # no duplicate, order kept
         assert result.doc["sessions"][1]["notes"] == "corrected"
         [r] = result.replaced
-        assert (r.index, r.label, r.time, r.fields) == (1, "drive", "10:00:00", ["notes"])
+        assert (r.index, r.label, r.fields) == (1, "drive", ["notes"])
+        assert r.first_at is not None
         assert result.added == 0
 
     def test_set_transport_repro_yields_one_session(self):

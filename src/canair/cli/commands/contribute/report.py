@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 from canair.core.prompt import confirm
 from canair.render import glyphs
+from canair.render.clock import format_epoch, iso_utc
 from canair.render.console import escape
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ def replaced_json(replaced: list[Any]) -> list[dict[str, Any]]:
             "file": r.file,
             "session": r.session.index,
             "date": r.session.date,
-            "time": r.session.time,
+            "first_timestamp": iso_utc(r.session.first_at),
             "label": r.session.label,
             "fields": list(r.session.fields),
         }
@@ -208,7 +209,7 @@ class Reporter:
         )
         for r in replaced:
             s = r.session
-            when = f"{s.date} {s.time}".strip()
+            when = format_epoch(s.first_at, "%Y-%m-%d %H:%M:%S", s.date)
             changed = ", ".join(s.fields) or "content"
             self.console.print(
                 f"  [yellow]•[/yellow] {escape(r.file)} \\[{s.index}] {escape(when)}  "

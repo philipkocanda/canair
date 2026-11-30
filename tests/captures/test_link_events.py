@@ -23,6 +23,7 @@ from canair.captures.link_events import (
 from canair.cli.profile_context import active
 from canair.live.monitor.link_events import LinkEventTracker
 from canair.validation._common import CAPTURES_SCHEMA_FILE
+from tests.support.clock import local_iso
 from tests.support.monitor_controller import make_controller
 
 DAY = "2026-11-02"
@@ -388,7 +389,7 @@ class TestSessionsView:
         )
         cmd_sessions(entries, as_json=True)
         out = json.loads(capsys.readouterr().out)[0]["link_events"]
-        assert [_stored(e) for e in out] == events
+        assert out == [{"kind": "resync", "timestamp": local_iso(f"{DAY} 14:01:00")}]
 
     def test_a_session_without_events_prints_no_gaps_line(self, tmp_path, capsys):
         from canair.captures.store import flatten_session
@@ -803,7 +804,12 @@ class TestInferredGaps:
         assert "inferred gaps: 1" in capsys.readouterr().out
         cmd_sessions(entries, as_json=True)
         out = json.loads(capsys.readouterr().out)
-        assert out[0]["inferred_gaps"] == [{"at": "14:00:18", "until": "14:03:20"}]
+        assert out[0]["inferred_gaps"] == [
+            {
+                "timestamp": local_iso(f"{DAY} 14:00:18"),
+                "until_timestamp": local_iso(f"{DAY} 14:03:20"),
+            }
+        ]
 
 
 class TestStepGaps:

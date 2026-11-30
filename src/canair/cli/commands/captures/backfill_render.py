@@ -6,6 +6,7 @@ import sys
 from typing import TextIO
 
 from canair.render import ansi, glyphs
+from canair.render.clock import format_iso
 from canair.render.paint import Painter
 from canair.states.tokens import join_states
 
@@ -48,7 +49,7 @@ def print_report(
     for r in actionable:
         verdict = _VERDICT_LABEL.get(r["verdict"], r["verdict"])
         mark = "*" if r["will_write"] else " "
-        span = r["times"][0][:8] if r["times"] else "--:--:--"
+        span = format_iso(r["timestamps"][0] if r["timestamps"] else None, "%H:%M:%S", "--:--:--")
         recorded = join_states(r["recorded"]) or "(none)"
         inferred = join_states(r["inferred"]) or "(none)"
         label = (r["label"] or "")[:36]

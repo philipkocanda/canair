@@ -24,6 +24,7 @@ __all__ = [
     "display_zone",
     "format_bound",
     "format_epoch",
+    "format_iso",
     "format_time",
     "format_wall",
     "in_display_zone",
@@ -149,12 +150,12 @@ def format_epoch(epoch_s: float | None, fmt: str, missing: str = "", *, ms: bool
     """
     if epoch_s is None:
         return missing
-    moment = datetime.fromtimestamp(epoch_s, UTC)
     if not ms:
-        return format_time(moment, fmt)
-    text = format_time(moment, fmt)
+        return format_time(datetime.fromtimestamp(epoch_s, UTC), fmt)
+    whole_ms = round(epoch_s * 1000)
+    text = format_time(datetime.fromtimestamp(whole_ms // 1000, UTC), fmt)
     head, sep, tail = text.partition(" UTC")
-    return f"{head}.{moment.microsecond // 1000:03d}{sep}{tail}"
+    return f"{head}.{whole_ms % 1000:03d}{sep}{tail}"
 
 
 def iso_utc(moment: datetime | float | None) -> str | None:
@@ -168,8 +169,16 @@ def iso_utc(moment: datetime | float | None) -> str | None:
         epoch = wall_epoch(moment) if moment.tzinfo is None else moment.timestamp()
     else:
         epoch = moment
-    whole = datetime.fromtimestamp(epoch, UTC)
-    return f"{whole:%Y-%m-%dT%H:%M:%S}.{whole.microsecond // 1000:03d}Z"
+    ms = round(epoch * 1000)
+    whole = datetime.fromtimestamp(ms // 1000, UTC)
+    return f"{whole:%Y-%m-%dT%H:%M:%S}.{ms % 1000:03d}Z"
+
+
+def format_iso(text: str | None, fmt: str, missing: str = "") -> str:
+    """An :func:`iso_utc` timestamp formatted in the display zone, or ``missing``."""
+    if not text:
+        return missing
+    return format_time(datetime.fromisoformat(text), fmt)
 
 
 def format_bound(bound: date | datetime) -> str:

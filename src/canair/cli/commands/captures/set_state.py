@@ -23,7 +23,7 @@ from canair.captures.entries import group_sessions
 from canair.captures.session_edit import set_session_states
 from canair.cli.profile_context import active
 from canair.render import messages
-from canair.render.clock import format_epoch
+from canair.render.clock import format_iso, iso_utc
 from canair.states.tokens import join_states, parse_states
 from canair.states.vocabulary import allowed_states
 
@@ -73,7 +73,7 @@ def cmd_set_state(
             "session_idx": g["session_idx"],
             "date": g["date"],
             "label": g["label"],
-            "times": [format_epoch(t, "%H:%M:%S.%f")[:-3] for t in g["epochs"]],
+            "timestamps": [iso_utc(t) for t in g["epochs"]],
             "recorded": parse_states(g.get("vehicle_states") or []),
             "new_states": states,
             "will_write": parse_states(g.get("vehicle_states") or []) != states,
@@ -136,7 +136,7 @@ def _print_report(rows: list[dict], states: list[str], out: TextIO) -> None:
     )
     for r in rows:
         mark = "*" if r["will_write"] else " "
-        span = r["times"][0][:8] if r["times"] else "--:--:--"
+        span = format_iso(r["timestamps"][0] if r["timestamps"] else None, "%H:%M:%S", "--:--:--")
         recorded = join_states(r["recorded"]) or "(none)"
         label = (r["label"] or "")[:40]
         note = "" if r["will_write"] else "  (already)"
