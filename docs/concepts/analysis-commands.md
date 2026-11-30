@@ -119,7 +119,10 @@ Both use the *same* nearest-timestamp join, but they differ in what they emit:
   `--against-file`). Use it to *see* several signals together, or when
   you would otherwise write a one-off join script.
 - **`correlate` / `hunt`** emit **relationships**: ranked correlation summaries (r, linear fit,
-  unit guess). Use them to *quantify* how signals relate.
+  unit guess). Use them to *quantify* how signals relate. A coefficient is a sum of products, so
+  its last digits can differ between versions of canair (by about 1e-15), and two pairs that are
+  equal in truth rank in pair order, not by those digits. Compare saved `--json` reports on the
+  first 12 digits of `r`.
 
 **`captures --step`** with a multi-PID QUERY is a third shape of the same join. It emits neither a
 table nor a coefficient. It emits the **raw captures themselves**, stacked one block per PID in a

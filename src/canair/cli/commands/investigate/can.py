@@ -12,6 +12,7 @@ import sys
 
 from canair.analysis import frame_series as frame_series
 from canair.analysis.align import prepare_series
+from canair.analysis.stats import tie_value
 from canair.captures.can_logs import CanLogError
 from canair.render import ansi, messages
 
@@ -65,7 +66,7 @@ def _run_can(args) -> int:
     )
     rows = [(name, hits[0] if hits else None) for name, hits in best_by_name.items()]
     # Rank strongest anchor first; unanchored bytes last.
-    rows.sort(key=lambda t: -(t[1].score if t[1] else 0.0))
+    rows.sort(key=lambda t: -tie_value(t[1].score if t[1] else 0.0))
 
     if args.json:
         _json.dump(

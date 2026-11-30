@@ -68,6 +68,17 @@ METHOD_CHEAT_SHEET = """\
   sign (no ±direction) and no linear fit."""
 
 
+def tie_value(value: float) -> float:
+    """``|value|`` rounded to 12 digits: the number to rank a coefficient or score by.
+
+    A sum of products carries a rounding error in its last bits, and that is all that separates
+    the coefficients of two pairs that are equal in truth (several at ``|r| = 1.000``). Ranked
+    on the raw bits, such pairs sort on noise. Ranked on this value they tie, and the position
+    of the pair decides, as it does for any other tie.
+    """
+    return round(abs(value), 12)
+
+
 def pearson(xs: list[float], ys: list[float]) -> float | None:
     """Pearson product-moment correlation, or None if undefined (<2 points, a
     zero-variance series, or non-finite/overflowing values).
@@ -85,15 +96,16 @@ def pearson(xs: list[float], ys: list[float]) -> float | None:
         return None
     mx = sum(xs) / n
     my = sum(ys) / n
-    try:
-        sx = math.fsum((x - mx) ** 2 for x in xs)
-        sy = math.fsum((y - my) ** 2 for y in ys)
-        if sx == 0 or sy == 0:
-            return None
-        cov = math.fsum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
-        r = cov / (sx**0.5 * sy**0.5)
-    except (OverflowError, ValueError):
+    dx = [x - mx for x in xs]
+    dy = [y - my for y in ys]
+    # ``math.sumprod`` sums the products with extra precision and does not raise on overflow:
+    # an overflowing sum comes back as inf (or nan), which is undefined here.
+    sx = math.sumprod(dx, dx)
+    sy = math.sumprod(dy, dy)
+    if not (math.isfinite(sx) and math.isfinite(sy)) or sx == 0 or sy == 0:
         return None
+    cov = math.sumprod(dx, dy)
+    r = cov / (sx**0.5 * sy**0.5)
     if not math.isfinite(r):
         return None
     return r

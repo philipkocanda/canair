@@ -38,7 +38,7 @@ from canair.analysis.corrmatrix import (
     correlate_matrix,
     signal_group_key,
 )
-from canair.analysis.stats import correlation, effective_n, pearson, r_lower_bound
+from canair.analysis.stats import correlation, effective_n, pearson, r_lower_bound, tie_value
 
 
 def _tp(sec: float, val: float) -> TimePoint:
@@ -79,7 +79,8 @@ def _naive_correlate_matrix(
             if r is None or abs(r) < min_r:
                 continue
             hits.append(CorrHit(a, b, r, n))
-    hits.sort(key=lambda h: -abs(h.r))
+    # Equal in truth, apart from the last bits of a sum: ranked as equal, in pair order.
+    hits.sort(key=lambda h: -round(abs(h.r), 12))
     return hits
 
 
@@ -551,3 +552,56 @@ class TestFilledRows:
         monkeypatch.setattr(corrmatrix, "join_indices", counting)
         correlate_matrix(self._series(), tol_s=1.0, min_r=0.0, min_n=5, include_intra=True)
         assert len(calls) == 1
+
+
+class TestTiesSurviveTheLastBit:
+    """Pairs that are equal in truth rank in pair order, not by the noise of a float sum.
+
+    ``math.sumprod`` rounds once at the end, so the coefficients of three exact linear
+    relations come out as 1.0, 0.9999999999999999 and 1.0. Sorted on those bits the third pair
+    would overtake the second. Sorted on ``|r|`` rounded to 12 digits, all three tie and the
+    pair position (the naive ``i < j`` enumeration) decides, as for every other tie.
+    """
+
+    @staticmethod
+    def _series():
+        rng = random.Random(3)
+        xs = [rng.uniform(0, 100) for _ in range(40)]
+        return {
+            "A:X:X": [_tp(i, x) for i, x in enumerate(xs)],
+            "B:P:P": [_tp(i, 8.707 * x + 4.207) for i, x in enumerate(xs)],
+            "C:Q:Q": [_tp(i, 5.827 * x + 3.059) for i, x in enumerate(xs)],
+        }
+
+    def test_equal_pairs_rank_in_pair_order(self):
+        kw = {"tol_s": 1.0, "min_r": 0.5, "min_n": 10, "include_intra": False, "method": "pearson"}
+        hits = correlate_matrix(self._series(), **kw)
+        by_pair = {(h.a, h.b): h.r for h in hits}
+        assert len(set(map(repr, by_pair.values()))) > 1  # the bits differ, or this proves nothing
+        assert [(h.a, h.b) for h in hits] == [
+            ("A:X:X", "B:P:P"),
+            ("A:X:X", "C:Q:Q"),
+            ("B:P:P", "C:Q:Q"),
+        ]
+        assert _exact(hits) == _exact(_naive_correlate_matrix(self._series(), **kw))
+
+    def test_the_best_partner_of_equal_scores_is_the_earlier_anchor(self):
+        series = self._series()
+        prepared = {name: prepare_series(s) for name, s in series.items()}
+        anchors = {k: prepared[k] for k in ("B:P:P", "C:Q:Q")}
+        found = best_partners({"A:X:X": prepared["A:X:X"]}, anchors, 1.0, 10, top=2)
+        scores = [p.score for p in found["A:X:X"]]
+        assert len(scores) == 2
+        assert [p.label for p in found["A:X:X"]] == ["B:P:P", "C:Q:Q"]
+
+    def test_a_value_within_the_noise_of_a_sum_ranks_as_equal(self):
+        assert tie_value(1.0000000000000002) == tie_value(0.9999999999999999) == 1.0
+        assert tie_value(-0.25) == 0.25
+        assert tie_value(0.5) < tie_value(0.5000000001)
+
+    def test_pearson_and_the_bucketed_sweep_agree_to_the_bit(self):
+        series = self._series()
+        hits = {(h.a, h.b): h.r for h in correlate_matrix(series, tol_s=1.0, min_r=0.5, min_n=10)}
+        values = {k: [p.value for p in v] for k, v in series.items()}
+        for (a, b), r in hits.items():
+            assert pearson(values[a], values[b]) == r

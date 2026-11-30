@@ -28,7 +28,7 @@ from canair.analysis.fill import forced_hold_warning
 from canair.analysis.physical.bands import resolve_physical_bands
 from canair.analysis.physical.unit_guess import resolve_unit_candidates
 from canair.analysis.signal_range import signed_reading
-from canair.analysis.stats import is_trend_only
+from canair.analysis.stats import is_trend_only, tie_value
 from canair.analysis.triage import detect_words, triage_byte
 from canair.captures.dates import scope_window
 from canair.captures.keepmode import scope_is_keep_changes, scope_is_keep_unique
@@ -376,7 +376,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
         reports.sort(key=lambda r: -(r.independence or 0))
     else:
         # Rank: best-evidenced anchor first, then state separation.
-        reports.sort(key=lambda r: (-(r.anchor_score or 0), -(r.state_f or 0)))
+        reports.sort(key=lambda r: (-tie_value(r.anchor_score or 0), -(r.state_f or 0)))
 
     if args.json:
         _json.dump(

@@ -31,7 +31,6 @@ whole series — see :func:`_sub_stats`.
 
 from __future__ import annotations
 
-import itertools
 import math
 import operator
 from dataclasses import dataclass
@@ -51,6 +50,7 @@ from canair.analysis.stats import (
     effective_n,
     r_lower_bound,
     rank,
+    tie_value,
 )
 
 __all__ = [
@@ -163,18 +163,15 @@ def _sub_stats(
         return None
     mean = sum(sub) / len(sub)
     dev = [v - mean for v in sub]
-    try:
-        # `d ** 2`, not `d * d`: libm's pow is not bit-identical to a multiply for
-        # every input, and this must reproduce stats.pearson exactly.
-        ss = math.fsum(map(pow, dev, itertools.repeat(2)))
-    except (OverflowError, ValueError):
-        return None
-    if ss == 0:
+    # The same sum as stats.pearson, so both paths give the same bits. ``sumprod`` does not
+    # raise on overflow: an overflowing sum comes back as inf (or nan).
+    ss = math.sumprod(dev, dev)
+    if not math.isfinite(ss) or ss == 0:
         return None
     if not lag1:
         return _SubStats(dev, ss)
     lagged = dev[1:]
-    rho = math.fsum(map(operator.mul, dev, lagged)) / ss
+    rho = math.sumprod(dev[:-1], lagged) / ss
     return _SubStats(dev, ss, rho, 1 + sum(map(operator.ne, dev, lagged)))
 
 
@@ -290,7 +287,7 @@ def correlate_matrix(
                     )
                 )
 
-    found.sort(key=lambda t: (-abs(t[1].r), t[0]))
+    found.sort(key=lambda t: (-tie_value(t[1].r), t[0]))
     return [hit for _pos, hit in found]
 
 
@@ -350,8 +347,7 @@ def _rank_bucket_pair(
             if sb is None:
                 continue
             try:
-                cov = math.fsum(map(operator.mul, sa.dev, sb.dev))
-                r = cov / (sa.ss**0.5 * sb.ss**0.5)
+                r = math.sumprod(sa.dev, sb.dev) / (sa.ss**0.5 * sb.ss**0.5)
             except (OverflowError, ValueError):
                 continue
             if not math.isfinite(r):
@@ -423,8 +419,7 @@ def best_partners(
                     continue
                 for t, sb in live:
                     try:
-                        cov = math.fsum(map(operator.mul, sa.dev, sb.dev))
-                        r = cov / (sa.ss**0.5 * sb.ss**0.5)
+                        r = math.sumprod(sa.dev, sb.dev) / (sa.ss**0.5 * sb.ss**0.5)
                     except (OverflowError, ValueError):
                         continue
                     if not math.isfinite(r):
@@ -436,7 +431,8 @@ def best_partners(
                     if score > 0:
                         found[t].append(Partner(a, r, n, n_eff, score))
     return {
-        t: sorted(ps, key=lambda p: (-p.score, order[p.label]))[:top] for t, ps in found.items()
+        t: sorted(ps, key=lambda p: (-tie_value(p.score), order[p.label]))[:top]
+        for t, ps in found.items()
     }
 
 
