@@ -782,12 +782,13 @@ BMS:
       response_frames: 18
       vehicle_states: [IG3]
       notes: >-
-        121 data bytes: a record of the previous drive or charge cycle (duration, SOC and
-        temperature histograms, start/end SOC, cell and pack voltage extremes, energy in/out, peak
-        powers, average temperature), updated when a cycle ends, plus the constant ASCII tag '4064'
-        at B9-B12. An IG3-only cycle does not replace it: four reads during and after the 2026-11-22
-        13:20-13:24 IGPM BC44 cycle all kept the 27-min drive before it.
-      source: canair 21F2 cross-check vs BMS:2101 live data 2026-10-21
+        121 data bytes: a record of the previous cycle. It is written when the main relay opens
+        (2026-08-08: relay open at 11:41:07, new record read at 11:41:08) and stays frozen until the
+        next cycle ends. B4-B7, B59-B62 and B130-B133 read FF in every record. The SOC bins below 40
+        % read 0 in every record: no recorded cycle went that low. An IG3-only cycle does not
+        replace the record: four reads during and after the 2026-11-22 13:20-13:24 IGPM BC44 cycle
+        all kept the 27-min drive before it. The 64 captures hold 22 distinct records.
+      source: canair per-cycle cross-check of 21F2 vs BMS:2101 live data, 2026-10-21 and 2026-11-30
       verified: false
       parameters:
         LAST_CYCLE_MIN_CELL_VOLTAGE:
@@ -797,8 +798,10 @@ BMS:
           max: "5"
           source: canair align vs BMS:2101 2026-10-21
           notes: >-
-            Lowest cell voltage of the previous drive or charge cycle, 1/50 V. Frozen while the car
-            is on: 4.12 V through a drive whose live minimum fell to 3.68 V.
+            Lowest cell voltage of the previous cycle, 1/50 V. Equals the lowest live
+            MIN_CELL_VOLTAGE in the 2026-11-28 16:10 drive (3.48 V) and the 2026-08-10 charge (3.88
+            V); 3.52 V against a sampled 3.54 V in the 2026-08-08 drive.
+          verified: true
         LAST_CYCLE_MAX_CELL_VOLTAGE:
           expression: B38/50
           unit: V
@@ -806,15 +809,20 @@ BMS:
           max: "5"
           source: canair align vs BMS:2101 2026-10-21
           notes: >-
-            Highest cell voltage of the previous drive or charge cycle, 1/50 V. 4.16 V after an AC
-            charge to 95 %.
+            Highest cell voltage of the previous cycle, 1/50 V. Equals the highest live
+            MAX_CELL_VOLTAGE in five cycles: 4.14 V (2026-08-08 drive), 3.72 V (2026-11-28 16:10
+            drive), and 4.16, 3.94 and 4.12 V (charges of 2026-07-30, 2026-08-10 and 2026-11-29).
+          verified: true
         LAST_CYCLE_MAX_PACK_VOLTAGE:
           expression: "[B43:B44]"
           unit: V
           min: "0"
           max: "450"
           source: canair align vs BMS:2101 2026-10-21
-          notes: Highest pack voltage of the previous cycle, 1 V/bit.
+          notes: >-
+            Highest pack voltage of the previous cycle, whole volts rounded down: 397, 399, 379 and
+            396 V in cycles whose live BATTERY_VOLTAGE peaked at 397.2, 399.2, 379.8 and 396.4 V.
+          verified: true
         LAST_CYCLE_MIN_PACK_VOLTAGE:
           expression: "[B45:B46]"
           unit: V
@@ -822,14 +830,16 @@ BMS:
           max: "450"
           source: canair align vs BMS:2101 2026-10-21
           notes: >-
-            Lowest pack voltage of the previous cycle, 1 V/bit, including load sag: 340 V after a
-            drive that ended at a live 346 V.
+            Lowest pack voltage of the previous cycle, load sag included, whole volts rounded down:
+            340 V for the 2026-08-08 drive (live minimum 340.5 V), 373 V for the 2026-08-10 charge
+            (373.3 V).
+          verified: true
         BMS_21F2_TAG:
           expression: "[B9:B12]"
           type: ascii
           source: canair search 2026-10-21
           notes: >-
-            Constant ASCII '4064' in all 29 captures. Not the 1A8D calibration ('4604') or any other
+            Constant ASCII '4064' in all 64 captures. Not the 1A8D calibration ('4604') or any other
             identity field.
           ship: false
         LAST_CYCLE_DURATION:
@@ -838,9 +848,12 @@ BMS:
           min: "0"
           max: "65535"
           notes: >-
-            Length of the previous drive or charge cycle in minutes, unsigned big-endian B13:B14. In
-            13 records, the five temperature-band second counters sum to this duration after
-            division by 60 and flooring; the ten SOC bands sum to within 3 min.
+            Cycle length in minutes, rounded down. 99 for the 2026-08-08 drive, over which
+            OPERATING_TIME rose 98.9 min between the first sample and the main relay opening; 62 for
+            the 2026-08-10 charge (62.7 min). Equals the five temperature-band counters summed and
+            divided by 60 in all 22 distinct records.
+          source: canair cross-check vs BMS:2101 OPERATING_TIME and BMS_MAIN_RELAY 2026-11-30
+          verified: true
         LAST_CYCLE_MINUTES_SOC_10_20:
           expression: B17
           unit: min
@@ -864,146 +877,189 @@ BMS:
           unit: min
           min: "0"
           max: "255"
-          notes: Minutes of the previous cycle spent at 40-50 % SOC.
+          notes: >-
+            Minutes of the previous cycle spent at 40-50 % SOC, rounded down. 17 for the 2026-08-08
+            drive (live SOC_BMS: 17.4 min).
+          verified: true
         LAST_CYCLE_MINUTES_SOC_50_60:
           expression: B21
           unit: min
           min: "0"
           max: "255"
-          notes: Minutes of the previous cycle spent at 50-60 % SOC.
+          notes: >-
+            Minutes of the previous cycle spent at 50-60 % SOC, rounded down. 13 for the 2026-08-08
+            drive (live SOC_BMS: 13.3 min).
+          verified: true
         LAST_CYCLE_MINUTES_SOC_60_70:
           expression: B22
           unit: min
           min: "0"
           max: "255"
-          notes: Minutes of the previous cycle spent at 60-70 % SOC.
+          notes: >-
+            Minutes of the previous cycle spent at 60-70 % SOC, rounded down. 12 for the 2026-08-08
+            drive (live SOC_BMS: 12.9 min).
+          verified: true
         LAST_CYCLE_MINUTES_SOC_70_80:
           expression: B23
           unit: min
           min: "0"
           max: "255"
-          notes: Minutes of the previous cycle spent at 70-80 % SOC.
+          notes: >-
+            Minutes of the previous cycle spent at 70-80 % SOC, rounded down. 13 for the 2026-08-08
+            drive (live SOC_BMS: 13.6 min), 62 for the 2026-08-10 charge (62.6 min).
+          verified: true
         LAST_CYCLE_MINUTES_SOC_80_90:
           expression: B25
           unit: min
           min: "0"
           max: "255"
-          notes: Minutes of the previous cycle spent at 80-90 % SOC.
+          notes: >-
+            Minutes of the previous cycle spent at 80-90 % SOC, rounded down. 14 for the 2026-08-08
+            drive (live SOC_BMS: 14.9 min), 57 for the 2026-07-30 charge (57.1 min).
+          verified: true
         LAST_CYCLE_MINUTES_SOC_90_100:
           expression: B26
           unit: min
           min: "0"
           max: "255"
-          notes: Minutes of the previous cycle spent at 90-100 % SOC.
+          notes: >-
+            Minutes of the previous cycle spent at 90-100 % SOC, rounded down. 32 for the 2026-07-30
+            charge (live SOC_BMS: 32.3 min); 27 for the 2026-08-08 drive (26.8 min from the first
+            sample).
+          verified: true
         LAST_CYCLE_SOC_START:
           expression: "[B109:B110]/10"
           unit: "%"
           min: "0"
           max: "100"
           notes: >-
-            SOC at the start of the previous cycle, 0.1 %/bit. 95.2 % for a drive that left at 95 %.
+            BMS SOC (not the display SOC) at the start of the previous cycle, 0.1 %/bit. 95.2, 71.9
+            and 58.3 % in cycles whose first live SOC_BMS sample read 95.0, 71.5 and 58.0 % (0.5 %
+            steps).
+          verified: true
         LAST_CYCLE_SOC_END:
           expression: ((B111<<8)|B113)/10
           unit: "%"
           min: "0"
           max: "100"
           notes: >-
-            SOC at the end of the previous cycle, 0.1 %/bit (B112 is a PCI byte). Matches live
-            SOC_BMS after a drive, and VCU:21F2:VCU_21F2_SOC in every co-read record.
+            BMS SOC at the end of the previous cycle, 0.1 %/bit (B112 is a PCI byte). 40.5, 95.1,
+            76.9 and 94.2 % in cycles whose last live SOC_BMS sample read 40.5, 95.0, 76.5 and 94.0
+            %. Within 0.1 % of VCU:21F2:VCU_21F2_SOC in 15 of 16 co-read records.
+          verified: true
         LAST_CYCLE_ENERGY_DISCHARGED:
           expression: "[B134:B135]"
           unit: Wh
           min: "0"
           max: "65535"
           notes: >-
-            Energy taken from the pack during the previous cycle. 17258 Wh for a drive over which
-            CUMULATIVE_ENERGY_DISCHARGED rose 17.2 kWh.
+            Energy taken from the pack during the previous cycle. 17258, 998 and 871 Wh for drives
+            over which CUMULATIVE_ENERGY_DISCHARGED rose 17.2, 0.9 and 0.8 kWh.
+          verified: true
         LAST_CYCLE_ENERGY_CHARGED:
           expression: "[B137:B138]"
           unit: Wh
           min: "0"
           max: "65535"
           notes: >-
-            Energy put into the pack during the previous cycle (regen or charging). 8990 Wh for an
-            AC charge from 66 to 95 %.
-        LAST_CYCLE_ENERGY_START:
+            Energy put into the pack during the previous cycle (regen or charging). 1402 Wh for the
+            2026-08-10 14:15 charge, whose live voltage x current sampled every 2.5 s integrates to
+            1408 Wh; 8990 and 13260 Wh for charges over which CUMULATIVE_ENERGY_CHARGED rose 9.2 and
+            13.4 kWh. The 2026-08-10 13:13 record reads 3202 Wh against a 2.8 kWh rise.
+          verified: true
+        LAST_CYCLE_ENERGY_LEFT_START:
           expression: "[B123:B124]"
           unit: Wh
           min: "0"
           max: "65535"
           notes: >-
-            Meaning unconfirmed. 26555 for a drive from 95.2 to 40.5 % SOC, where
-            LAST_CYCLE_ENERGY_END read 10402; the 16153 difference is close to that drive's 16518 Wh
-            net discharge. 0 in charging cycles.
-        LAST_CYCLE_ENERGY_END:
+            Tracks LAST_CYCLE_SOC_START at 255-279 Wh per % in all 13 drive records (26555 Wh at
+            95.2 %, 14075 Wh at 55.2 %); P-CAN 0x598 BMS_REMAINING_ENERGY_598 has the same scale
+            (21325 Wh at 79.5 %). 0 in the 9 charge and no-energy records. START minus END is 16153
+            Wh for the 2026-08-08 drive, whose net discharge was 16518 Wh; in short drives it falls
+            well below the net discharge (49 against 371 Wh on 2026-11-28).
+        LAST_CYCLE_ENERGY_LEFT_END:
           expression: "[B125:B126]"
           unit: Wh
           min: "0"
           max: "65535"
-          notes: Meaning unconfirmed; see LAST_CYCLE_ENERGY_START. 0 in charging cycles.
+          notes: >-
+            Tracks LAST_CYCLE_SOC_END at 257-280 Wh per % in all 13 drive records (10402 Wh at 40.5
+            %). 0 in the 9 charge and no-energy records.
         LAST_CYCLE_MAX_DISCHARGE_POWER:
           expression: B49
           unit: kW
           min: "0"
           max: "255"
           notes: >-
-            Peak discharge power of the previous cycle. 57 kW for a drive whose live BATTERY_POWER
-            peaked at 57.5 kW; 0 for charging cycles.
+            Peak discharge power of the previous cycle, whole kW. 57 for the 2026-08-08 drive, whose
+            live BATTERY_POWER peaked at 57.5 kW; 0 in charge cycles with no discharge.
+          verified: true
         LAST_CYCLE_MAX_CHARGE_POWER:
           expression: B51
           unit: kW
           min: "0"
           max: "255"
-          notes: Peak charge or regen power of the previous cycle. 3 kW for a 3.3 kW AC charge.
-        LAST_CYCLE_AVG_BATTERY_TEMP:
-          expression: B100
+          notes: >-
+            Peak charge or regen power of the previous cycle, whole kW rounded down: 3, 1 and 1 for
+            AC charges whose live BATTERY_POWER peaked at 3.4, 1.6 and 1.8 kW.
+          verified: true
+        LAST_CYCLE_AVG_INLET_TEMP:
+          expression: S100
           unit: °C
           min: "-40"
           max: "100"
           notes: >-
-            Average battery temperature of the previous cycle. 18 °C for a drive with live module
-            temperatures of 17-21 °C (mean 18.7).
+            Follows BATTERY_INLET_TEMP, not the module temperatures: 1 and 2 °C for the two
+            2026-11-28 drives, where every module read 0 °C and the inlet averaged 1.8 and 2.7 °C;
+            23 °C for the 2026-08-10 charge (inlet constant at 23 °C). 0 in the two records of
+            cycles under a minute long. No record below 0 °C exists, so the signed read is untested.
+          verified: false
         LAST_CYCLE_SECONDS_TEMP_BAND_1:
           expression: ((B63<<8)|B65)
           unit: s
           min: "0"
           max: "65535"
           notes: >-
-            Seconds of the previous cycle in battery-temperature band 1 of 5, the coldest. The five
-            bands sum to LAST_CYCLE_DURATION. Used only in the 2026-11-26 record: 280 s, the whole
-            cycle, at an average battery temperature of 0 °C.
+            Seconds of the previous cycle in battery-temperature band 1 of 5, the coldest. The bands
+            follow the module temperatures, not the inlet: the 2026-11-28 16:35 drive stayed here
+            with the modules at 0-1 °C and the inlet at 4 °C. Whole cycle in the 2026-11-26 and
+            2026-11-28 records; the first 1601 s of the 2026-11-29 charge.
         LAST_CYCLE_SECONDS_TEMP_BAND_2:
           expression: "[B66:B67]"
           unit: s
           min: "0"
           max: "65535"
           notes: >-
-            Seconds of the previous cycle in battery-temperature band 2 of 5. Used only in the
-            2026-11-22 record: 1667 s, the whole cycle, at an average battery temperature of 9 °C.
+            Seconds of the previous cycle in battery-temperature band 2 of 5. Whole cycle in the
+            2026-11-22 record (modules 3-5 °C before the drive, 6-8 °C after it); the last 29118 s
+            of the 2026-11-29 charge, which ended with the modules at 2-4 °C.
         LAST_CYCLE_SECONDS_TEMP_BAND_3:
           expression: "[B68:B69]"
           unit: s
           min: "0"
           max: "65535"
           notes: >-
-            Seconds of the previous cycle in battery-temperature band 3 of 5. In use at an average
-            battery temperature of 12-20 °C (2026-10-21 and 2026-10-30 at 12 °C).
+            Seconds of the previous cycle in battery-temperature band 3 of 5. Whole cycle in the
+            2026-08-08 drive (5957 s, modules rising from 17 to 21 °C) and in the 2026-10-21 and
+            2026-10-30 records (modules 10-11 °C).
         LAST_CYCLE_SECONDS_TEMP_BAND_4:
           expression: "[B70:B71]"
           unit: s
           min: "0"
           max: "65535"
           notes: >-
-            Seconds of the previous cycle in battery-temperature band 4 of 5. In use at an average
-            battery temperature of 22-24 °C.
+            Seconds of the previous cycle in battery-temperature band 4 of 5. Whole cycle in the
+            2026-08-10 14:15 charge (modules 23-25 °C); the first 1767 s of the 2026-07-30 charge.
         LAST_CYCLE_SECONDS_TEMP_BAND_5:
           expression: "[B73:B74]"
           unit: s
           min: "0"
           max: "65535"
           notes: >-
-            Seconds of the previous cycle in battery-temperature band 5 of 5. In use at an average
-            battery temperature of 26-29 °C.
+            Seconds of the previous cycle in battery-temperature band 5 of 5, the warmest seen. The
+            last 9402 s of the 2026-07-30 charge, with the modules at 25-27 °C; whole cycle in the
+            2026-07-30 09:41 record.
         LAST_CYCLE_MINUTES_SOC_00_10:
           expression: B15
           unit: min
@@ -1015,50 +1071,49 @@ BMS:
           type: enum
           values:
             0: drive_or_other
-            17: short_or_empty
-            64: charge_involved
-          source: canair same-record analysis, BMS 21F2 (50 captures)
+            17: no_energy
+            64: charge
+          source: canair same-record analysis, BMS 21F2 (22 distinct records) 2026-11-30
           verified: false
           notes: >-
-            Observed values: 0 (32 records) appears on drive-dominated cycles; 0x11 (9) accompanies
-            zero or very short cycles with no energy; 0x40 (9) appears on charge-involved cycles.
-            Same-record cross-tab: B108 is 0 for 0x00 and 2 for 0x11/0x40; B39 is 0 only for 0x11.
-            Bits 0 and 4 in 0x11 never separate, so this is an enum, not independent flags.
-            Inferred, not event-by-event proof; keep unverified.
+            0x00 in 13 records: all drew energy from the pack and have B108 = 0. 0x11 in 4: no
+            energy either way, both peak powers 0, cycle lengths of 11, 20, 599 and 599 s; three
+            were read with the charge cable in. 0x40 in 5: AC charges of 103 to 13260 Wh. B108 = 2
+            in the 0x11 and 0x40 records. Bits 0 and 4 never separate.
           ship: false
-        BMS_21F2_CYCLE_DATA_PRESENT:
+        BMS_21F2_B39:
           expression: B39
-          type: enum
-          values:
-            0: no_activity
-            1: cycle_data
-          source: canair same-record analysis, BMS 21F2 (50 captures)
+          type: numeric
+          source: canair same-record analysis, BMS 21F2 (22 distinct records) 2026-11-30
           verified: false
           notes: >-
-            B39 is 0 in the same 9 records as B117=0x11 and 1 in the 41 drive/charge-class records.
-            B108 is 2 for both short/empty and charge classes, separating them only when combined
-            with B39. The B39=0 group has zero or very short duration and no charged energy.
-            Candidate for whether this record contains cycle activity; not event-by-event proof, and
-            stale energy start/end fields mean “valid” is not established.
+            0 in the 3 records whose minimum and maximum cell voltage are equal, 1 in the 19 others;
+            one of the 0 records is a 20-min cycle that drew 98 Wh. Live MAX_CELL_VOLTAGE minus
+            MIN_CELL_VOLTAGE reads 0 or 0.02 V in all but 3 of 18076 samples.
           ship: false
-        BMS_21F2_CHARGED_ENERGY_QUANTA:
+        LAST_CYCLE_AH_CHARGED:
           expression: B119
           verified: false
           notes: >-
-            Raw byte tracks LAST_CYCLE_ENERGY_CHARGED in 59 timed matches (Pearson r=0.999; fit B119
-            ~= 0.0023 * Wh - 0.08). Likely a coarse summary at about one count per 0.43 kWh, not an
-            independent energy measurement. B118 is zero in these captures; whether it is the high
-            byte is unresolved.
+            Whole Ah put into the pack; reads low at small currents. 22, 30 and 3 for charges whose
+            energy over mean pack voltage gives 23.3, 35.0 and 3.7 Ah, at 8.5, 4 and 3.6 A. 1 for
+            the 2026-08-08 drive, over which CUMULATIVE_CURRENT_CHARGED rose 1.7 Ah. B118 is 0 in
+            every record.
           ship: false
-        BMS_21F2_DISCHARGED_ENERGY_QUANTA:
+          unit: Ah
+          min: "0"
+          max: "255"
+        LAST_CYCLE_AH_DISCHARGED:
           expression: B122
           verified: false
           notes: >-
-            Raw byte tracks LAST_CYCLE_ENERGY_DISCHARGED in 59 timed matches (Pearson r=0.998; fit
-            B122 ~= 0.00269 * Wh - 0.31). Likely a coarse summary at about one count per 0.37 kWh,
-            not an independent energy measurement. The u16 fit spanning B122:B123 is likely
-            misleading because B123 starts ENERGY_START.
+            Whole Ah taken from the pack; reads low at small currents. 46 for the 2026-08-08 drive,
+            over which CUMULATIVE_CURRENT_DISCHARGED rose 47.7 Ah; 0 for the 176-min 2026-07-30
+            cycle that drew 603 Wh at about 0.6 A. B121 is 0 in every record.
           ship: false
+          unit: Ah
+          min: "0"
+          max: "255"
     220101:
       status: active
       revisions: [UDS]
@@ -1262,47 +1317,6 @@ BMS:
         - "BMS_DCFC_TICK_COUNTER: confirm the tick rate on a second DC fast charge"
         - "BMS_2105_B41: capture a full 0-100 % DC fast charge and compare its steps against SOC"
     - type: decode
-      target: 21F2 remaining last-cycle fields
-      status: captured
-      priority: P3
-      created: "2026-10-21"
-      updated: "2026-10-21"
-      result: >-
-        2026-11-29 offline re-analysis: B119/B122 are strong coarse-energy candidates. The current
-        B117/B108/B39 cycle mapping is not one-to-one.
-      notes: >-
-        Offline re-analysis 2026-11-29: 63 stored captures contain 22 unique payloads (59 timed
-        rows); do not treat repeats as independent cycles. B119 tracks LAST_CYCLE_ENERGY_CHARGED
-        (hunt r=0.999, B119 ~= 0.0023 * Wh - 0.08); B122 tracks LAST_CYCLE_ENERGY_DISCHARGED
-        (r=0.998, B122 ~= 0.00269 * Wh - 0.31). Both are now recorded as unverified, no-ship
-        coarse-energy candidates. B118 remains zero in observed records, so B119 width is
-        unresolved. Prefer the B122 byte fit over the u16 B122:B123 hunt: B123 begins the existing
-        ENERGY_START field. The inferred BMS_21F2_CYCLE_CLASS remains provisional: across 22 unique
-        payloads B108 is 0 for B117=0x00 and 2 for 0x11/0x40, but B39 is not equivalent to that
-        class: (B117,B39) counts are (00,0)=1, (00,1)=12, (11,0)=2, (11,1)=2, (40,1)=5. B42 (0-137)
-        co-varies with both max-power fields, but class effects confound it and it is not the
-        sampled peak current. B53 (11-13) did not corroborate a 12V-voltage hypothesis. The B129/CLU
-        odometer correlation disappears with strict time joining (n=1); within-record correlations
-        to duration and discharged energy are weak. B114:B115 first reads FFFC in the latest charge
-        record; signed -4 is only a cold-temperature/sentinel hypothesis. Temperature-band
-        thresholds remain open. BMS 21F2 is a previous-cycle record: current vehicle state and
-        auto-filled cross-ECU anchors do not describe the recorded cycle. Offline follow-up
-        2026-11-30: B42 correlates with the derived B51*1000/mean(BMS pack max,min voltage)
-        charge-current proxy (r=0.956); against the corresponding B49 discharge-current proxy,
-        r=0.844. Residual from the charge proxy spans -26.6 to +23.6 A (median -7.6 A), so this
-        supports a current-related hypothesis but does not identify peak current. B53=11-13 falls in
-        a plausible 12V band, but no direct voltage cross-check supports it. B33 is 0x0B in older
-        payloads and 0x02 in later ones; B33 bits 0/3 and B139/B141 mirror the same 1-to-0 cohort
-        change. This may be a duplicated status or format field; there are only two cohorts.
-        B130-B133 are 0xFF in every unique payload; support-map analysis rejects this as a third
-        bitmap at data+110 because too few fields remain. Long zero runs such as B27-B31 and B75-B99
-        are unexercised, not proven unused.
-      sources:
-        - canair 21F2 cross-check vs live data 2026-10-21
-      what_to_test:
-        - "Temperature-band thresholds: capture a cycle whose battery temperature crosses 20 and 25 °C"
-        - Read BMS 21F2 right after a short drive with a known distance and peak current to place B42 and B122
-    - type: decode
       target: 2105 B29 airbag hard-wire duty
       status: done
       priority: P3
@@ -1464,6 +1478,45 @@ BMS:
         canair monitor BMS:2101 VCU:2101,2102 OBC:2101 IGPM:22BC07 --save --keep-all --wait --label
         '12 V top-up current' --state TOPUP, with WiCAN sleep disabled; note clamp-meter readings
         with s.
+    - type: decode
+      target: 21F2 remaining last-cycle fields
+      status: captured
+      priority: P3
+      created: "2026-10-21"
+      updated: "2026-11-30"
+      result: >-
+        2026-11-30 per-cycle check against live BMS:2101 data: 17 signals verified; B100 follows the
+        inlet temperature, B119 and B122 are Ah counts, B123-B126 scale with SOC. B33, B39, B42,
+        B53, B108, B114-B115 and B129 stay open.
+      notes: >-
+        64 captures hold 22 distinct records (through 2026-11-30); repeats are not independent
+        cycles. A record describes the previous cycle, so the vehicle state at read time and
+        time-joined cross-ECU anchors do not describe it: compare it with live data from inside the
+        cycle. Open bytes. B42 (0-137) is 0-5 in charge and no-energy records and 4-137 in drive
+        records. It is not a peak current: 53 in the 2026-11-28 16:35 drive, where the peak powers
+        allow at most 34 A in and at least 147 A out, and 121 in the 2026-11-22 drive, where the
+        peak charge power needs at least 136 A. B53 (11-13): the 2026-08-10 14:15 charge reads 12,
+        and the first live AUX_BATTERY_VOLTAGE sample, taken with the relay still open, read 12.6 V;
+        no cycle is sampled from before the relay closes. B33 is 0x0B in the records up to
+        2026-10-30 and 0x02 from 2026-11-22; B139 and B141 change from 1 to 0 with it. B108 is 2 in
+        the 9 records with BMS_21F2_CYCLE_CLASS 0x11 or 0x40 and 0 in the 13 others. B114:B115 reads
+        FFFC in the 2026-11-29 charge record and 0000 in the 21 others. B129 (0-127) is 0 in the
+        four 0x11 records and matches nothing tested. B27-B31 and B75-B99 are 0 in every record;
+        B34-B36 read 02 00 0B and B102 reads FF. Temperature-band limits, from live module
+        temperatures: band 1 to 2 between 0-1 and 2-4 °C, band 2 to 3 between 8 and 10 °C, band 3 to
+        4 between 21 and 23 °C, band 4 to 5 near 25 °C. The Ah counts fit an integral of the current
+        truncated to whole amps (22 for 23.3 Ah at 8.5 A, 30 for 35.0 Ah at about 4 A, 0 for 1.6 Ah
+        at 0.6 A); no capture tests this directly. The 2026-08-10 13:13 record reads 3202 Wh and 7
+        Ah charged against live counter rises of 2.8 kWh and 7.7 Ah.
+      sources:
+        - canair 21F2 cross-check vs live data 2026-10-21
+        - canair per-cycle cross-check of 21F2 vs BMS:2101 live data 2026-11-30
+      what_to_test:
+        - "Monitor BMS:2101 at 1 s from before the main relay closes until after it opens, then read 21F2: compare LAST_CYCLE_AH_CHARGED and LAST_CYCLE_AH_DISCHARGED with the integral of the truncated current, B53 with the lowest AUX_BATTERY_VOLTAGE, and B42 with the current extremes"
+        - "Read 21F2 after a DC fast charge: live MAX_CELL_VOLTAGE minus MIN_CELL_VOLTAGE reached 0.04 V at 172 A on 2026-08-08, so BMS_21F2_B39 = 2 would make it the peak cell-voltage spread in 1/50 V"
+        - Read 21F2 after a cycle with BATTERY_INLET_TEMP below 0 °C, to test the signed read of LAST_CYCLE_AVG_INLET_TEMP
+        - "Temperature-band limits: record BMS:2101 through a whole cycle in which the module temperatures cross 2, 10, 22 or 25 °C"
+        - "SOC bins below 40 %: read 21F2 after a cycle that ends under 40 % SOC"
 
   sessions:
     "81":

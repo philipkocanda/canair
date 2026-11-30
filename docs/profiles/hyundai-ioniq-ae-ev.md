@@ -107,9 +107,11 @@ candidates for two climate inputs. Their integral conversion follows the firmwar
 accumulator (10 ms updates with a /11 scale) and remains unverified against an independent energy
 measurement.
 
-The BMS previous-cycle `21F2` record has unverified, non-shipping B119/B122 coarse-energy
-candidates correlated with charged/discharged energy. Its provisional B117 cycle classes and B39
-flag are not one-to-one across saved records.
+The BMS previous-cycle `21F2` record is written when the main relay opens. Its duration, start and
+end SOC, SOC bins from 40 %, cell and pack voltage extremes, peak powers and energy in and out are
+verified cycle by cycle against live `2101` data. The Ah counts (B119, B122), the energy-left
+pair, the average inlet temperature, the temperature bands and the B117 cycle class stay
+unverified.
 
 The P-CAN AAF11 frame (`0x584`) now has unverified flap, mode, warning and request signals from
 the MIT-licensed Hyundai CAN DBC. No P-CAN capture from this car has confirmed them.
