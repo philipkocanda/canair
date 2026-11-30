@@ -1,7 +1,7 @@
 """What ``investigate`` reports about one byte, and how it scores it.
 
 The per-byte record and the scoring that ranks it: state-discriminability, the
-strongest co-polled cross-signal anchor (with its linear fit and unit guess), the
+strongest co-polled cross-signal anchor (see :mod:`canair.analysis.anchors`), the
 independence weighting behind ``--independent-of``, and the multi-byte word
 heuristic. Pure — no printing, no capture loading — so each score is testable in
 isolation from the sweep that produces it.
@@ -18,12 +18,8 @@ from canair.analysis.align import (
     join_prepared,
     prepare_series,
 )
-from canair.analysis.cross_signal import (
-    correlation,
-    discriminability,
-    linear_fit,
-    sniff_unit,
-)
+from canair.analysis.corrmatrix import best_partners
+from canair.analysis.cross_signal import correlation, discriminability, linear_fit, sniff_unit
 from canair.analysis.triage import WordCandidate
 from canair.expression.notation import ByteRef
 from canair.uds.byteindex import wican_to_isotp
@@ -82,41 +78,31 @@ def _parse_bit_key(key: str) -> tuple[int, int]:
 
 class AnchorHit(NamedTuple):
     label: str  # the anchoring ECU:PID:PARAM signal
-    r: float  # Pearson correlation with the target byte
+    r: float  # Pearson correlation with the target series
     n: int  # aligned sample count
     slope: float | None  # least-squares fit y = slope·x + intercept
     intercept: float | None
     unit_guess: str | None  # sniffed physical-unit guess for the fit
 
 
-def _best_anchor(
-    series: list[TimePoint],
-    anchors_prepared: dict[str, PreparedSeries],
+def best_anchors(
+    targets: dict[str, PreparedSeries],
+    anchors: dict[str, PreparedSeries],
     tol: float,
     min_n: int,
-) -> AnchorHit | None:
-    """The strongest-correlating anchor for one byte series.
-
-    ``anchors_prepared`` maps label → :class:`PreparedSeries` (built once by the
-    caller); the target ``series`` is prepared once here and joined against each
-    anchor, so the same anchor is never re-sorted/re-flattened per target byte.
-    """
-    if not anchors_prepared:
-        return None
-    ps = prepare_series(series)
-    best: AnchorHit | None = None
-    for label, aprep in anchors_prepared.items():
-        xs, ys, n = join_prepared(aprep, ps, tol_s=tol)
-        if n < min_n:
+) -> dict[str, AnchorHit | None]:
+    """The strongest anchor of every target series, with its linear fit and unit guess."""
+    hits: dict[str, AnchorHit | None] = {}
+    for name, partner in best_partners(targets, anchors, tol, min_n).items():
+        if partner is None:
+            hits[name] = None
             continue
-        r = correlation(xs, ys)
-        if r is None:
-            continue
-        if best is None or abs(r) > abs(best.r):
-            fit = linear_fit(xs, ys)
-            m, c = (fit[0], fit[1]) if fit else (None, None)
-            best = AnchorHit(label, r, n, m, c, sniff_unit(xs, ys))
-    return best
+        r, label = partner
+        xs, ys, n = join_prepared(anchors[label], targets[name], tol_s=tol)
+        fit = linear_fit(xs, ys)
+        m, c = (fit[0], fit[1]) if fit else (None, None)
+        hits[name] = AnchorHit(label, r, n, m, c, sniff_unit(xs, ys))
+    return hits
 
 
 def _driver_r(

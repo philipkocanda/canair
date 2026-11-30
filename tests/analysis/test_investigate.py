@@ -2,6 +2,7 @@
 
 import json
 
+from canair.captures.store import load_all_captures
 from canair.cli.commands import investigate
 from canair.cli.commands.investigate import render, report
 
@@ -24,39 +25,13 @@ class TestInvestigate:
         assert investigate.NAME == "investigate"
         assert hasattr(investigate, "run") and hasattr(investigate, "add_parser")
 
-    def test_best_anchor_picks_strongest(self):
-        from datetime import datetime, timedelta
-
-        from canair.analysis.align import TimePoint, prepare_series
-
-        def s(vals):
-            base = datetime(2026, 7, 22, 9, 0, 0)
-            return [TimePoint(base + timedelta(seconds=i), v) for i, v in enumerate(vals)]
-
-        target = s([float(i) for i in range(20)])
-        anchors = {
-            "E:P:MATCH": prepare_series(s([float(i) for i in range(20)])),  # perfect
-            "E:P:NOISE": prepare_series(s([(i * 7) % 5 for i in range(20)])),
-        }
-        best = report._best_anchor(target, anchors, tol=1.0, min_n=10)
-        assert best is not None
-        assert best[0] == "E:P:MATCH"
-        assert abs(best[1]) > 0.99
-
     def test_report_flags_mapped_and_anchor(self, tmp_path, monkeypatch, capsys):
         import argparse
 
         _write(tmp_path)
-        import canair.analysis.align as align
-
-        orig = align.load_signal_captures
         monkeypatch.setattr(
-            "canair.cli.commands.investigate.uds.load_signal_captures",
-            lambda specs, **kw: orig(
-                specs,
-                captures_dir=tmp_path,
-                **{k: v for k, v in kw.items() if k != "captures_dir"},
-            ),
+            "canair.cli.commands.investigate.uds.load_all_captures",
+            lambda **kw: load_all_captures(tmp_path, profile=kw["profile"]),
         )
         monkeypatch.setattr(
             "canair.cli.commands.investigate.uds.discover_signal_specs",
@@ -143,14 +118,9 @@ def _write_events(tmp_path, keep_mode="unique"):
 def _run(tmp_path, monkeypatch, argv, specs):
     import argparse
 
-    import canair.analysis.align as align
-
-    orig = align.load_signal_captures
     monkeypatch.setattr(
-        "canair.cli.commands.investigate.uds.load_signal_captures",
-        lambda s, **kw: orig(
-            s, captures_dir=tmp_path, **{k: v for k, v in kw.items() if k != "captures_dir"}
-        ),
+        "canair.cli.commands.investigate.uds.load_all_captures",
+        lambda **kw: load_all_captures(tmp_path, profile=kw["profile"]),
     )
     monkeypatch.setattr(
         "canair.cli.commands.investigate.uds.discover_signal_specs", lambda *a, **k: specs
@@ -370,14 +340,9 @@ class TestIndependentOf:
         self._write(tmp_path)
         csv = tmp_path / "driver.csv"
         csv.write_text("".join(f"2026-07-24 09:00:0{i},{10 + i * 10}\n" for i in range(6)))
-        import canair.analysis.align as align
-
-        orig = align.load_signal_captures
         monkeypatch.setattr(
-            "canair.cli.commands.investigate.uds.load_signal_captures",
-            lambda specs, **kw: orig(
-                specs, captures_dir=tmp_path, **{k: v for k, v in kw.items() if k != "captures_dir"}
-            ),
+            "canair.cli.commands.investigate.uds.load_all_captures",
+            lambda **kw: load_all_captures(tmp_path, profile=kw["profile"]),
         )
         monkeypatch.setattr(
             "canair.cli.commands.investigate.uds.discover_signal_specs",
@@ -423,14 +388,9 @@ class TestTriageIntegration:
         import argparse
 
         self._write(tmp_path)
-        import canair.analysis.align as align
-
-        orig = align.load_signal_captures
         monkeypatch.setattr(
-            "canair.cli.commands.investigate.uds.load_signal_captures",
-            lambda specs, **kw: orig(
-                specs, captures_dir=tmp_path, **{k: v for k, v in kw.items() if k != "captures_dir"}
-            ),
+            "canair.cli.commands.investigate.uds.load_all_captures",
+            lambda **kw: load_all_captures(tmp_path, profile=kw["profile"]),
         )
         monkeypatch.setattr(
             "canair.cli.commands.investigate.uds.discover_signal_specs",
@@ -465,14 +425,9 @@ class TestTriageIntegration:
         }
         (tmp_path / "2026-07-24.json").write_text(json.dumps(doc))
 
-        import canair.analysis.align as align
-
-        orig = align.load_signal_captures
         monkeypatch.setattr(
-            "canair.cli.commands.investigate.uds.load_signal_captures",
-            lambda specs, **kw: orig(
-                specs, captures_dir=tmp_path, **{k: v for k, v in kw.items() if k != "captures_dir"}
-            ),
+            "canair.cli.commands.investigate.uds.load_all_captures",
+            lambda **kw: load_all_captures(tmp_path, profile=kw["profile"]),
         )
         monkeypatch.setattr(
             "canair.cli.commands.investigate.uds.discover_signal_specs",

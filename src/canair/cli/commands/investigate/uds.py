@@ -28,6 +28,7 @@ from canair.analysis.fill import forced_hold_warning
 from canair.analysis.physical.bands import resolve_physical_bands
 from canair.analysis.triage import detect_words, triage_byte
 from canair.captures.keepmode import scope_is_keep_changes, scope_is_keep_unique
+from canair.captures.store import load_all_captures
 from canair.cli.args.join import fill_policy_from_args, fill_summaries, fill_summary_line
 from canair.cli.args.scope import resolve_scope_bounds
 from canair.cli.commands._analysis_warning import warn_analysis
@@ -42,13 +43,13 @@ from canair.variants import effective_meta
 from .counters import run_counters
 from .render import print_dwell, print_events, print_report
 from .report import (
-    _best_anchor,
     _ByteReport,
     _driver_r,
     _independence_score,
     _parse_bit_key,
     _state_f,
     _word_expr,
+    best_anchors,
 )
 from .support_map import run_support_map
 from .sweep import run_sweep
@@ -76,19 +77,23 @@ def run(args) -> int:
         return 2
 
     fill = fill_policy_from_args(args)
-    specs, single = _resolve_targets(args, since, until)
+    # Read the store once: scope discovery, the target and its anchors all draw on it.
+    entries = load_all_captures(profile=active())
+    specs, single = _resolve_targets(args, since, until, entries)
     if args.support_map:
-        return run_support_map(specs, args, since, until)
+        return run_support_map(specs, args, since, until, entries)
     if single is not None:
-        return _run_single(single[0], single[1], args, since, until, fill)
+        return _run_single(single[0], single[1], args, since, until, fill, entries)
 
     # Corpus/ECU sweep — no single PID resolved. The per-byte deep-dive is far too
     # verbose to repeat N times, so the sweep renders a ranked SUMMARY per PID
     # (and, for --counters, one ranked list of every counter found).
-    return run_sweep(specs, args, since, until, fill)
+    return run_sweep(specs, args, since, until, fill, entries)
 
 
-def _resolve_targets(args, since, until) -> tuple[list[tuple[str, str]], tuple[str, str] | None]:
+def _resolve_targets(
+    args, since, until, entries
+) -> tuple[list[tuple[str, str]], tuple[str, str] | None]:
     """Resolve the ECU/PID positionals into (specs, single).
 
     ``single`` is the one ``(ECU, PID)`` to render in full, or ``None`` for a
@@ -111,20 +116,27 @@ def _resolve_targets(args, since, until) -> tuple[list[tuple[str, str]], tuple[s
     if query and not any(ch in query for ch in ":, "):
         query = canonical_ecu_name_safe(query, profile=active())
     specs = discover_signal_specs(
-        query, since=since, until=until, state=args.state, label=args.label, profile=active()
+        query,
+        since=since,
+        until=until,
+        state=args.state,
+        label=args.label,
+        entries=entries,
+        profile=active(),
     )
     if len(specs) == 1:
         return specs, specs[0]
     return specs, None
 
 
-def _run_single(ecu: str, pid: str, args, since, until, fill) -> int:
+def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
     loaded = load_signal_captures(
         [(ecu, pid)],
         since=since,
         until=until,
         state=args.state,
         label=args.label,
+        entries=entries,
         one_revision="investigate",
         profile=active(),
     )
@@ -209,7 +221,13 @@ def _run_single(ecu: str, pid: str, args, since, until, fill) -> int:
     other_specs = [
         s
         for s in discover_signal_specs(
-            None, since=since, until=until, state=args.state, label=args.label, profile=active()
+            None,
+            since=since,
+            until=until,
+            state=args.state,
+            label=args.label,
+            entries=entries,
+            profile=active(),
         )
         if s != (ecu.upper(), pid)
     ]
@@ -220,6 +238,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill) -> int:
             until=until,
             state=args.state,
             label=args.label,
+            entries=entries,
             profile=active(),
         )
         for (aecu, apid), alp in aloaded.items():
@@ -233,15 +252,24 @@ def _run_single(ecu: str, pid: str, args, since, until, fill) -> int:
         fills.extend(fill_summaries(aloaded.values(), fill, args.join_tol))
 
     # Prepare anchor + driver series ONCE (sort + flatten to float epoch arrays);
-    # _best_anchor/_driver_r are called per target byte/bit, so re-preparing these
-    # inside them would re-sort every anchor for every byte (O(bytes * anchors)).
+    # _driver_r is called per target byte/bit, so re-preparing the driver inside it
+    # would re-sort it for every byte.
     anchors_prepared = {label: prepare_series(s) for label, s in anchors.items()}
     driver_prepared = prepare_series(driver_series) if driver_series is not None else None
+
+    bit_target = build_bit_series(lp, fill=fill) if args.bits else {}
+    # One call for every byte and bit: they share clocks, so the joins are shared too.
+    best_by_key = best_anchors(
+        {k: prepare_series(s) for k, s in {**target, **bit_target}.items()},
+        anchors_prepared,
+        args.join_tol,
+        args.min_n,
+    )
 
     reports: list[_ByteReport] = []
     for key, series in target.items():
         off = int(key.rsplit(":B", 1)[1])
-        best = _best_anchor(series, anchors_prepared, args.join_tol, args.min_n)
+        best = best_by_key[key]
         sb = state_buckets.get(f"B{off}")
         m = mapped.get(off)
         sf = _state_f(sb) if sb else None
@@ -284,9 +312,9 @@ def _run_single(ecu: str, pid: str, args, since, until, fill) -> int:
     ]
 
     if args.bits:
-        for key, series in build_bit_series(lp, fill=fill).items():
+        for key, series in bit_target.items():
             off, bit = _parse_bit_key(key)
-            best = _best_anchor(series, anchors_prepared, args.join_tol, args.min_n)
+            best = best_by_key[key]
             sb = state_buckets.get(f"B{off}:{bit}")
             m = mapped_bit.get((off, bit))
             sf = _state_f(sb) if sb else None

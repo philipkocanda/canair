@@ -152,7 +152,7 @@ def _prefer_fields(scan: PidScan) -> None:
         scan.verdict = fit.verdict
 
 
-def run_support_map(specs: list[tuple[str, str]], args, since, until) -> int:
+def run_support_map(specs: list[tuple[str, str]], args, since, until, entries) -> int:
     """Detect and report support maps for ``specs`` (siblings on the same ECU corroborate)."""
     if not specs:
         messages.error("no timed captures in scope to investigate")
@@ -161,11 +161,11 @@ def run_support_map(specs: list[tuple[str, str]], args, since, until) -> int:
     scans: list[PidScan] = []
     for ecu in dict.fromkeys(e for e, _p in specs):
         siblings = discover_signal_specs(ecu, since=since, until=until, state=args.state,
-                                         label=args.label, profile=active())  # fmt: skip
+                                         label=args.label, entries=entries, profile=active())  # fmt: skip
         wanted = {p for e, p in specs if e == ecu}
         pairs = sorted({(ecu, p) for p in wanted} | set(siblings))
         loaded = load_signal_captures(pairs, since=since, until=until, state=args.state,
-                                      label=args.label, one_revision="investigate", profile=active())  # fmt: skip
+                                      label=args.label, entries=entries, one_revision="investigate", profile=active())  # fmt: skip
         per_pid: dict[str, PidScan] = {}
         for _e, pid in pairs:
             lp = loaded.get((ecu.upper(), pid))

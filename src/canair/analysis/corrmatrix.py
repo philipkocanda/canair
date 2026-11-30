@@ -37,6 +37,7 @@ from typing import NamedTuple
 
 from canair.analysis.align import (
     DEFAULT_JOIN_TOL_S,
+    PreparedSeries,
     TimePoint,
     join_indices,
     prepare_series,
@@ -47,6 +48,7 @@ from canair.analysis.stats import CATEGORICAL_METHODS, correlation, rank
 __all__ = [
     "CLUSTER_THRESHOLD",
     "CorrHit",
+    "best_partners",
     "colinear_clusters",
     "correlate_matrix",
     "signal_group_key",
@@ -222,11 +224,7 @@ def correlate_matrix(
     # every signal in a bucket shares one join with every other bucket.
     prepared = {name: prepare_series(series[name]) for name in names}
     order = {name: i for i, name in enumerate(names)}
-    buckets: dict[_Clock, list[str]] = {}
-    for name in names:
-        ps = prepared[name]
-        clock = _Clock(tuple(ps.ts), tuple(ps.hold_ts) if ps.hold_ts is not None else None)
-        buckets.setdefault(clock, []).append(name)
+    buckets = _bucket(prepared)
     # Every clock stays in the sweep. The old ``len(ts) >= min_n`` prune here read
     # like a mechanical impossibility and was not one: a join emits one row per
     # *reference* sample, and several reference rows may map to the same candidate
@@ -351,6 +349,64 @@ def _rank_bucket_pair(
             continue
         out.append((order[a] * n_names + order[b], CorrHit(a, b, r, n, n_filled)))
     return out
+
+
+def best_partners(
+    targets: dict[str, PreparedSeries],
+    anchors: dict[str, PreparedSeries],
+    tol_s: float,
+    min_n: int,
+) -> dict[str, tuple[float, str] | None]:
+    """The strongest-correlating anchor of each target, as ``(signed r, anchor label)``.
+
+    ``investigate`` asks this of every byte of one PID against every signal of every other
+    PID. Done pair by pair it joined two clocks and rebuilt two deviation vectors per pair;
+    here both are shared, as in :func:`correlate_matrix`. The anchor is the join's reference
+    and the target its candidate, so a run-length target is carried over the anchor's
+    instants. A pair needs ``min_n`` joined rows and a defined coefficient. The anchor with
+    the larger ``|r|`` wins, and the earlier one in ``anchors`` on a tie.
+    """
+    best: dict[str, tuple[float, str] | None] = dict.fromkeys(targets)
+    order = {label: i for i, label in enumerate(anchors)}
+    anchor_buckets = _bucket(anchors)
+    target_buckets = _bucket(targets)
+    for a_clock, a_names in anchor_buckets.items():
+        for t_clock, t_names in target_buckets.items():
+            if timestamps_disjoint(a_clock.ts, t_clock.ts, tol_s):
+                continue
+            ref_idx, cand_idx = join_indices(a_clock.ts, t_clock.ts, tol_s, t_clock.hold)
+            if len(ref_idx) < max(min_n, 2):
+                continue
+            t_stats = {t: _sub_stats(targets[t].values, cand_idx, ranked=False) for t in t_names}
+            live = [(t, st) for t, st in t_stats.items() if st is not None]
+            for a in a_names:
+                sa = _sub_stats(anchors[a].values, ref_idx, ranked=False) if live else None
+                if sa is None:
+                    continue
+                for t, sb in live:
+                    try:
+                        cov = math.fsum(da * db for da, db in zip(sa.dev, sb.dev, strict=True))
+                        r = cov / (sa.ss**0.5 * sb.ss**0.5)
+                    except (OverflowError, ValueError):
+                        continue
+                    if not math.isfinite(r):
+                        continue
+                    current = best[t]
+                    if (
+                        current is None
+                        or abs(r) > abs(current[0])
+                        or (abs(r) == abs(current[0]) and order[a] < order[current[1]])
+                    ):
+                        best[t] = (r, a)
+    return best
+
+
+def _bucket(series: dict[str, PreparedSeries]) -> dict[_Clock, list[str]]:
+    buckets: dict[_Clock, list[str]] = {}
+    for name, ps in series.items():
+        clock = _Clock(tuple(ps.ts), tuple(ps.hold_ts) if ps.hold_ts is not None else None)
+        buckets.setdefault(clock, []).append(name)
+    return buckets
 
 
 # Above this |r| two signals are treated as the same line: co-linear bundles are

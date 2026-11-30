@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Time-aligned cross-signal analysis primitives.
 
 The building blocks for correlating signals *across* different PIDs and ECUs —
@@ -303,6 +302,7 @@ def discover_signal_specs(
     state: str | Sequence[str] | None = None,
     label: str | None = None,
     captures_dir: Path | None = None,
+    entries: list[CaptureEntry] | None = None,
     profile: Profile,
 ) -> list[tuple[str, str]]:
     """Which ``(ECU, PID)`` pairs have *time-joinable* captures in scope.
@@ -317,7 +317,7 @@ def discover_signal_specs(
     scan/probe reads and untimed legacy captures can't take part in a time join,
     so including them would offer the caller specs that always yield zero samples.
     """
-    entries = load_all_captures(captures_dir, profile=profile)
+    entries = load_all_captures(captures_dir, profile=profile) if entries is None else entries
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
 
@@ -345,6 +345,7 @@ def load_signal_captures(
     state: str | Sequence[str] | None = None,
     label: str | None = None,
     captures_dir: Path | None = None,
+    entries: list[CaptureEntry] | None = None,
     one_revision: str | None = None,
     profile: Profile,
 ) -> dict[tuple[str, str], LoadedPid]:
@@ -358,6 +359,7 @@ def load_signal_captures(
     matching). Reuses the single canonical loader
     (:func:`capture_store.load_all_captures`) and the shared scope filters so
     date/state/label narrowing behaves identically to ``decode``/``captures``.
+    Pass that loader's rows as ``entries`` to share one read across several calls.
 
     Scan/probe captures (``scan_results``, no ``payload``) are ignored — they are
     not time-series. Payload captures with no usable ``time`` are counted in
@@ -370,7 +372,7 @@ def load_signal_captures(
     wanted = {(e.upper(), str(p).upper()) for e, p in specs}
     result: dict[tuple[str, str], LoadedPid] = {}
 
-    entries = load_all_captures(captures_dir, profile=profile)
+    entries = load_all_captures(captures_dir, profile=profile) if entries is None else entries
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
     if one_revision:
@@ -529,8 +531,6 @@ def load_reference_file(
     Returns ``(series, label)``. Raises :class:`ValueError` when the file can't be
     read or yields no usable ``(timestamp, value)`` rows.
     """
-    from pathlib import Path
-
     p = Path(path)
     try:
         text = p.read_text()

@@ -11,13 +11,11 @@ import json as _json
 import sys
 
 from canair.analysis import frame_series as frame_series
-from canair.analysis.align import (
-    prepare_series,
-)
+from canair.analysis.align import prepare_series
 from canair.captures.can_logs import CanLogError
 from canair.render import ansi, messages
 
-from .report import _best_anchor
+from .report import best_anchors
 
 NAME = "investigate"
 
@@ -58,11 +56,14 @@ def _run_can(args) -> int:
         )
         return 1
 
-    rows = []
     anchors_prepared = {label: prepare_series(s) for label, s in anchors.items()}
-    for name, series in sorted(target.items()):
-        best = _best_anchor(series, anchors_prepared, args.join_tol, args.min_n)
-        rows.append((name, best))
+    best_by_name = best_anchors(
+        {name: prepare_series(s) for name, s in sorted(target.items())},
+        anchors_prepared,
+        args.join_tol,
+        args.min_n,
+    )
+    rows = list(best_by_name.items())
     # Rank strongest anchor first; unanchored bytes last.
     rows.sort(key=lambda t: -(abs(t[1][1]) if t[1] else 0.0))
 

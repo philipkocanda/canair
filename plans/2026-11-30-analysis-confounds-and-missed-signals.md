@@ -24,6 +24,19 @@ place.
   `decode --plot`, `search`, `captures --step`, and every live command. `--support-map` was run
   once and looked plausible, but its output was not checked against known signals.
 
+## Scope and progress
+
+- **Items 7 and 8 (the time base, finding C3) are not part of this plan.** They are handled
+  separately. Item 16 and the checks that name the 2026-10-25 repeated hour depend on that work.
+- **Item 34 is done** (the `investigate` anchor sweep shares joins per pair of clocks:
+  `best_partners` in `analysis/corrmatrix.py`, `best_anchors` in
+  `cli/commands/investigate/report.py`).
+  Reports are byte-identical to the old sweep for `MCU 2102`, `IGPM 22BC03` (`--all --bits`).
+  Wall time, run alone: `MCU 2102 --all` 59 s to 20 s. The under-15-s target is not met: what
+  is left is building the 641 anchor series (`extract_series`) and scope discovery.
+- **Item 35 is done** for `investigate`: it reads the store once and passes the rows to scope
+  discovery and the loaders (`entries=`). `--independent-of` still reads it again.
+
 ## Relation to earlier plans
 
 - `plans/2026-11-20-analysis-tooling-friction.md` (proposed) holds three findings that this pass
@@ -140,14 +153,13 @@ place.
 
 ### 2. Time base (C3, C5, C9)
 
-7. **Record a UTC offset per session** when a capture is saved, and build every analysis timestamp
-   from it. This changes the capture format, so it needs its own design note first: schema field,
-   back-fill for existing sessions, and `canair validate captures`.
-8. **Repair or flag the existing fold.** Rows inside a session are in acquisition order, so a
-   session that steps back by about one hour can be split at that point. Check that the order
-   holds on disk before relying on it. Until then, `validate captures` warns on any session that
-   spans a repeated hour, and the analysis commands exclude it with a note. Sessions that cross
-   midnight were not checked in this pass. Check them in the same work.
+7. **Store capture times in UTC.** Designed in `plans/2026-11-30-utc-capture-clock.md`: every
+   stored time is UTC, local time exists only in displays and scope flags, and no time zone or
+   offset is stored.
+8. **Convert the existing sessions.** The same plan holds the migration. It resolves the repeated
+   hour from stored order: session 0 of `2026-10-25.json` has one backward step, from 02:59:54 to
+   02:00:00. Until a profile is converted, `validate captures` names each session that spans a
+   repeated hour. A recording that runs past midnight is already split into one session per day.
 9. **Report the realised time offset.** Every hit of `hunt`, `correlate` and `investigate` shows
    the filled-row count (`CorrHit.n_filled` exists but only `--json` of `correlate` carries it)
    and the median time offset of its rows. Fix `_warn_thin_reference_join` in `hunt` so its
@@ -261,8 +273,9 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
 - Items 1 to 5: `canair investigate MCU 2102 --all` shows `AAF:2180:AAF_MOTOR_TEMP` as the anchor
   of `B18`, and no row has an anchor with fewer than 100 effective samples. `canair investigate
   BMS 2101 --all` shows no `CCM_LOG_COUNTER` or odometer anchor on a temperature byte.
-- Items 7 and 8: `canair validate captures` names the 2026-10-25 session. `OPERATING_TIME` has no
-  down-step in `canair decode BMS 2101 --param OPERATING_TIME --json`.
+- Items 7 and 8: the verification list of `plans/2026-11-30-utc-capture-clock.md`. In short,
+  `OPERATING_TIME` has no down-step in `canair decode BMS 2101 --param OPERATING_TIME --json`,
+  and an analysis gives the same result under two `TZ` settings.
 - Item 9: `canair hunt BMS 2101 --against MCU:2102:MCU_MOTOR_POWER --state driving --join-tol 1`
   prints no "every candidate was dropped" warning above a table of hits, and each hit shows its
   filled share.

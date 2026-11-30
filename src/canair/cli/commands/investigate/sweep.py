@@ -44,7 +44,7 @@ from .counters import (
 )
 
 
-def run_sweep(specs: list[tuple[str, str]], args, since, until, fill) -> int:
+def run_sweep(specs: list[tuple[str, str]], args, since, until, fill, entries) -> int:
     """Sweep every matching captured PID and print a ranked summary."""
     if args.events or args.dwell or args.field:
         messages.error(
@@ -63,6 +63,7 @@ def run_sweep(specs: list[tuple[str, str]], args, since, until, fill) -> int:
         until=until,
         state=args.state,
         label=args.label,
+        entries=entries,
         one_revision="investigate",
         profile=active(),
     )
