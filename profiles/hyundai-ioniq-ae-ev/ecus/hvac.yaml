@@ -757,16 +757,15 @@ HVAC:
           min: "0"
           max: "450"
           source: canair hunt vs MCU:2101:MCU_HV_VOLTAGE; align 2026-11-28
-          verified: false
+          verified: true
           notes: >-
-            Candidate HVAC compressor-side HV/DC-link voltage. In 3,602 no-fill, time-aligned pairs
-            it tracks MCU_HV_VOLTAGE (r=1.000). At 16:46:55 on 2026-11-28 it read 343 V versus
-            348.16 V at the MCU and 348.7 V pack-side; after the main relay opened it fell to 0
-            while BMS pack voltage stayed near 350 V. Through the 2026-11-29 AC charge it read 0.989
-            x MCU_HV_VOLTAGE (r=1.000, n=1259), 390.5 V against 396.2 V at the BMS, and fell when
-            the main relay opened. On 2026-11-27 IG3-only samples it was 0 with MCU_HV_VOLTAGE=0.
-            [B61:B62] carries the same value only while the compressor runs. Likely a local
-            compressor HV input rather than pack voltage; scale and name remain unverified.
+            Verified against verified MCU:2101:MCU_HV_VOLTAGE. With --fill none, 1,906 READY pairs
+            (r=0.991, fit y=0.9847*x+1.37, mean |y-x| 4.4 V, max 22 V) and 2,276 CHARGING pairs
+            (r=0.999, fit y=0.9997*x-4.24, mean 4.3 V, max 6.3 V). At 2026-11-02T09:17:35.628Z the
+            main relay was open and pack voltage was 377.7 V while MCU/VCU/HVAC voltages were
+            2.56/1.91/0 V; by 09:17:50.806Z after closure they were 376.32/377.39/371.3 V. This is
+            the HVAC-side HV DC link; it can differ from the upstream bus around switching and under
+            load.
         HVAC_LDC_RUNNING_MIRROR_B13:
           expression: B13
           type: enum
@@ -880,6 +879,19 @@ HVAC:
             to 31 °C ambient (4-5 °C at 0-1.5 °C, 27 °C at 24.5 °C, 42-43 °C at 31 °C). Rises while
             the compressor runs: 11 to 20 °C on the 2026-11-28 drive, 55-57 °C under A/C at 28-31
             °C. Offset and sensor identity are not confirmed.
+        HVAC_DC_LINK_MIRROR_B61_B62:
+          expression: "[B61:B62]/10"
+          unit: V
+          min: "0"
+          max: "450"
+          source: canair decode --try vs HVAC_COMPRESSOR_DC_LINK_VOLTAGE, 2026-11-30
+          verified: false
+          notes: >-
+            Candidate same-page mirror of HVAC_COMPRESSOR_DC_LINK_VOLTAGE. With --fill none, 2,632
+            READY pairs: r=1.000, fit y=0.9998*x+0.08, mean absolute error 0.12 V, max 4.6 V. On
+            2026-11-07 the pair stayed at 357.8 V after compressor RPM and power fell to zero. Keep
+            off-device as a duplicate, not an independent measurement.
+          ship: false
 
     2201A2:
       response_frames: 8
@@ -1585,27 +1597,48 @@ HVAC:
       what_to_test:
         - Does 0xFFF6 recur, and is it a not-valid placeholder (time since wake, blower state)?
         - HVAC_A2_TEMP_B43 during heat-pump heating and A/C cooling vs the refrigerant pressure's saturation temperature (a refrigerant-line or discharge temperature?)
-    - type: decode
-      target: 2201A1 B61 low-cardinality code
+    - type: verify
+      target: 2201A1 B61:B62 DC-link mirror
       status: captured
       priority: P3
       vehicle_states: [READY]
       created: "2026-11-30"
       updated: "2026-11-30"
       result: >-
-        B61 takes 0 and 12-15; it tracks ignition/control state, but its meaning is unknown and it
-        does not behave like a 12 V measurement.
+        B61:B62/10 is a near-mirror of HVAC_COMPRESSOR_DC_LINK_VOLTAGE; retained as unverified and
+        off-device.
       notes: >-
-        Offline decode --try found values 0, 12, 13, 14 and 15. Cramers V was 0.982 against
-        IGPM:22BC03:IGN1_SWITCH (n=4143) and 0.998 against BMS:2101:MCU_CONTROLLABLE (n=5255; that
-        reference is unverified). On READY rows, Pearson r was -0.169 vs
-        VCU:2102:VCU_LDC_OUTPUT_VOLTAGE and 0.001 vs BMS:2101:AUX_BATTERY_VOLTAGE, so do not name it
-        as a voltage. The state/code meaning is not established.
+        2,632 READY pairs with --fill none: r=1.000, fit y=0.9998*x+0.08, mean absolute error 0.12
+        V, max 4.6 V. On 2026-11-07 the pair stayed 357.8 V after compressor RPM and power fell to
+        zero. The same-page field may lag during transitions; it is not an independent voltage
+        measurement.
       what_to_test:
-        - Compare B61 transitions with IGN1/IGN2, VCU EV_READY/LDC_RUNNING, BMS_MAIN_RELAY and HVAC compressor state over independent OFF/ACC/ON/READY sessions. Determine whether 12-15 are mode or permission codes before defining values.
+        - Capture the compressor off/on transition and HVAC sleep/wake in another session; check B61:B62 against B35:B36 at each edge and whether the 4.6 V maximum is poll skew or a real difference.
       capture_protocol: >-
-        uv run canair --profile hyundai-ioniq-ae-ev monitor 'HVAC:2201A1 IGPM:22BC03 VCU:2101,2102
-        BMS:2101' --save --keep-all --interval 1 --label 'HVAC B61 code'
+        uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:2201A1 --save --keep-all --interval
+        1 --label 'HVAC DC-link mirror'
+    - type: decode
+      target: 2201A2 B14 heat-pump-associated field
+      status: captured
+      priority: P3
+      vehicle_states: [READY]
+      created: "2026-11-30"
+      updated: "2026-11-30"
+      result: >-
+        B14 takes 0 and 6-28; categorical association with heat-pump state is strong, but its
+        physical meaning is unresolved.
+      notes: >-
+        Offline decode --try found values 0, 6, 7, 10, and 21-28. Cramers V is 0.813 vs verified
+        HVAC:220102:HVAC_HEAT_PUMP_ON (n=5437) and 0.476 vs HVAC compressor state. Pearson r is
+        -0.189 vs HVAC:220100:HVAC_AAT, +0.047 vs VCU:2102:VCU_LDC_OUTPUT_VOLTAGE, and +0.013 vs
+        BCM:22B003:BCM_12V_BATTERY. Spearman rho vs HVAC:220100:HVAC_INTAKE_DOOR_V is only -0.226
+        within READY, despite a stronger pooled relation. Do not name it as ambient temperature, a
+        12 V rail, or an intake position.
+      what_to_test:
+        - Change heat-pump request and compressor mode while holding HVAC door mode and blower steady; compare B14 with the heat-pump flag, compressor state, and all HVAC door feedbacks across a second session.
+      capture_protocol: >-
+        uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:2201A2,220102,220100 --save
+        --keep-all --interval 1 --label 'HVAC A2 B14 mode candidate' --state READY
   # Meanings, causes, thresholds and fail-safes are from the Ioniq Electric 2017 service manual,
   # Air Conditioning System chapter. The manual checks every code only with the ignition on.
   # "Listed as" gives the manual's code with its failure-type byte (B1285-77). The key is the
