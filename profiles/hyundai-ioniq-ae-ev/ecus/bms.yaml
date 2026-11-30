@@ -1286,7 +1286,17 @@ BMS:
         to duration and discharged energy are weak. B114:B115 first reads FFFC in the latest charge
         record; signed -4 is only a cold-temperature/sentinel hypothesis. Temperature-band
         thresholds remain open. BMS 21F2 is a previous-cycle record: current vehicle state and
-        auto-filled cross-ECU anchors do not describe the recorded cycle.
+        auto-filled cross-ECU anchors do not describe the recorded cycle. Offline follow-up
+        2026-11-30: B42 correlates with the derived B51*1000/mean(BMS pack max,min voltage)
+        charge-current proxy (r=0.956); against the corresponding B49 discharge-current proxy,
+        r=0.844. Residual from the charge proxy spans -26.6 to +23.6 A (median -7.6 A), so this
+        supports a current-related hypothesis but does not identify peak current. B53=11-13 falls in
+        a plausible 12V band, but no direct voltage cross-check supports it. B33 is 0x0B in older
+        payloads and 0x02 in later ones; B33 bits 0/3 and B139/B141 mirror the same 1-to-0 cohort
+        change. This may be a duplicated status or format field; there are only two cohorts.
+        B130-B133 are 0xFF in every unique payload; support-map analysis rejects this as a third
+        bitmap at data+110 because too few fields remain. Long zero runs such as B27-B31 and B75-B99
+        are unexercised, not proven unused.
       sources:
         - canair 21F2 cross-check vs live data 2026-10-21
       what_to_test:
