@@ -23,6 +23,7 @@ from canair.captures.entries import group_sessions
 from canair.captures.session_edit import set_session_states
 from canair.cli.profile_context import active
 from canair.render import messages
+from canair.render.clock import format_epoch
 from canair.states.tokens import join_states, parse_states
 from canair.states.vocabulary import allowed_states
 
@@ -72,7 +73,7 @@ def cmd_set_state(
             "session_idx": g["session_idx"],
             "date": g["date"],
             "label": g["label"],
-            "times": g["times"],
+            "times": [format_epoch(t, "%H:%M:%S.%f")[:-3] for t in g["epochs"]],
             "recorded": parse_states(g.get("vehicle_states") or []),
             "new_states": states,
             "will_write": parse_states(g.get("vehicle_states") or []) != states,

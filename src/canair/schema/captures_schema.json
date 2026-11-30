@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://canair/captures/schema.json",
   "title": "canair capture file",
-  "description": "Machine schema for captures/*.json (format-agnostic — validates the parsed structure, after loading has expanded every folded repeat: on disk a capture may carry a repeat_ms or repeat_inline_ms gap list, see src/canair/captures/folding.py, but in memory every poll is its own capture, so neither field is valid here). Authoritative; the human-readable companion is docs/concepts/captures-and-states.md. Cross-checks that can't be expressed here (rx address must resolve via ecus/, filename must match session date) live in src/canair/validation/captures.py.",
+  "description": "Machine schema for captures/*.json (format-agnostic — validates the parsed structure, after loading has expanded every folded repeat: on disk a capture may carry a repeat_ms or repeat_inline_ms gap list, see src/canair/captures/folding.py, but in memory every poll is its own capture, so neither field is valid here). Authoritative; the human-readable companion is docs/concepts/captures-and-states.md. Cross-checks that can't be expressed here (rx address must resolve via ecus/, filename must match session date, a UTC session's date must be the date of its start, and a capture row must use its session's clock form) live in src/canair/validation/captures.py.",
   "type": "object",
   "required": ["sessions"],
   "additionalProperties": false,
@@ -22,6 +22,11 @@
           "type": "string",
           "description": "YYYY-MM-DD, optionally with a -<suffix> for a second same-day session.",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(-.+)?$"
+        },
+        "start": {
+          "description": "The UTC instant the recording opened: ISO 8601 with milliseconds and a Z (e.g. 2026-11-30T14:02:11.250Z). The origin of the session clock: each capture's t_ms, and each span, link event and actuation's at_ms and until_ms, count milliseconds from it. A session with a start is on the UTC clock, and its date is the UTC date of start, which names the file. A session without one is a legacy session (local date and time-of-day strings, read in the reading machine's zone) or an untimed one. A session never mixes the two forms. No time zone is stored.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
         },
         "label": { "type": "string" },
         "version": {
@@ -83,6 +88,22 @@
           "type": "array",
           "items": { "$ref": "#/$defs/capture" }
         }
+      },
+      "$comment": "A session never mixes the two clock forms. The spans, link events and actuations are checked here; a capture row's time against t_ms is checked in src/canair/validation/captures.py, so the per-row check stays cached.",
+      "if": { "required": ["start"] },
+      "then": {
+        "properties": {
+          "state_spans": { "properties": { "spans": { "items": { "not": { "required": ["at"] } } } } },
+          "link_events": { "items": { "not": { "anyOf": [{ "required": ["at"] }, { "required": ["until"] }] } } },
+          "actuations": { "items": { "not": { "required": ["at"] } } }
+        }
+      },
+      "else": {
+        "properties": {
+          "state_spans": { "properties": { "spans": { "items": { "not": { "required": ["at_ms"] } } } } },
+          "link_events": { "items": { "not": { "anyOf": [{ "required": ["at_ms"] }, { "required": ["until_ms"] }] } } },
+          "actuations": { "items": { "not": { "required": ["at_ms"] } } }
+        }
       }
     },
     "capture": {
@@ -104,7 +125,15 @@
         "response": { "type": "string" },
         "scan_results": { "$ref": "#/$defs/scan_results" },
         "label": { "type": "string" },
-        "time": { "type": "string" },
+        "time": {
+          "description": "A legacy session's local time of day, HH:MM:SS[.fff], on the session's date. Not valid in a session with a start.",
+          "type": "string"
+        },
+        "t_ms": {
+          "description": "Milliseconds since the session's start: when the reply arrived. Only in a session with a start. Absent on an untimed capture (a scan, a non-answer).",
+          "type": "integer",
+          "minimum": 0
+        },
         "notes": { "type": "string" },
         "elapsed_ms": {
           "description": "Wall-clock UDS round-trip in ms (transport + ECU, not pure ECU time). Recorded only for single per-DID reads on the live query path; absent for batched multi-DID reads, monitor --save, scans, and imports. Comparable only within the same session 'transport'.",
@@ -164,11 +193,13 @@
     },
     "actuation": {
       "type": "object",
-      "required": ["at", "rx", "kind", "id", "action"],
+      "required": ["rx", "kind", "id", "action"],
+      "oneOf": [{ "required": ["at"] }, { "required": ["at_ms"] }],
       "additionalProperties": false,
       "description": "One actuation. Enums, addresses and hex only, never free text: labels come from the profile when the capture is read.",
       "properties": {
-        "at": { "description": "When the request was sent, HH:MM:SS[.fff] on the session's own date.", "type": "string" },
+        "at": { "description": "A legacy session's time the request was sent, HH:MM:SS[.fff] on the session's own date.", "type": "string" },
+        "at_ms": { "description": "When the request was sent, in milliseconds since the session's start.", "type": "integer", "minimum": 0 },
         "rx": { "description": "The ECU, by its CAN response address, as a capture's rx.", "type": "string", "pattern": "^0x[0-9A-Fa-f]{3,8}$" },
         "kind": { "description": "'iocontrol' (an output; id is its DID or local identifier) or 'routine' (id is its RID).", "enum": ["iocontrol", "routine"] },
         "id": { "type": "string", "pattern": "^[0-9A-F]{2,8}$" },
@@ -184,7 +215,8 @@
     },
     "link_event": {
       "type": "object",
-      "required": ["at", "kind"],
+      "required": ["kind"],
+      "oneOf": [{ "required": ["at"] }, { "required": ["at_ms"] }],
       "additionalProperties": false,
       "description": "One link event. Enums, addresses and counts only, never free text: an error message can name a device address, and capture files are shared.",
       "properties": {
@@ -195,6 +227,16 @@
         "until": {
           "description": "When an interval event ended (a disconnect or ecu_silent: the first coherent answer after it). Absent on an interval event = it lasted until the recording ended.",
           "type": "string"
+        },
+        "at_ms": {
+          "description": "at, in milliseconds since the session's start (a session with a start).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "until_ms": {
+          "description": "until, in milliseconds since the session's start (a session with a start).",
+          "type": "integer",
+          "minimum": 0
         },
         "kind": {
           "description": "See the session's link_events.",
@@ -248,13 +290,19 @@
     },
     "state_span": {
       "type": "object",
-      "required": ["at", "states"],
+      "required": ["states"],
+      "oneOf": [{ "required": ["at"] }, { "required": ["at_ms"] }],
       "additionalProperties": false,
       "description": "One piece of the session's timeline. Carries only its START: the states hold from 'at' until the next span begins (half-open intervals), and the last span runs to the end of the session. A start-only model cannot express a gap or an overlap, so there is no 'which span owns this capture?' ambiguity to arbitrate at read time.",
       "properties": {
         "at": {
-          "description": "Time of day the span begins, HH:MM:SS[.fff], on the session's own date (as a capture's 'time' is stored). A session crossing midnight is out of scope, as it already is for time-joined analysis.",
+          "description": "A legacy session's time of day the span begins, HH:MM:SS[.fff], on the session's own date (as a capture's 'time' is stored).",
           "type": "string"
+        },
+        "at_ms": {
+          "description": "When the span begins, in milliseconds since the session's start (a session with a start).",
+          "type": "integer",
+          "minimum": 0
         },
         "states": {
           "description": "The states holding across this span, vocabulary-ordered. May be EMPTY, which is a real answer ('nothing matched here') and distinct from a capture that falls outside every span ('no information').",

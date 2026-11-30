@@ -16,6 +16,7 @@ from typing import Any
 from canair.captures.entries import is_hex_payload
 from canair.captures.store import (
     PidDefs,
+    capture_order,
     load_ecu_index,
     resolve_pid_defs,
 )
@@ -78,7 +79,7 @@ def _gather_query[R: Mapping[str, Any]](
     matched, empty = q.filter(payloads, ecu_of=lambda e: e["ecu"], pid_of=lambda e: e["pid"])
 
     # Chronological order (date, then time within a session).
-    matched.sort(key=lambda e: (str(e.get("date", "")), str(e.get("time", ""))))
+    matched.sort(key=capture_order)
 
     ecu_index = load_ecu_index(profile=active())
     defs: dict[tuple[str, str], PidDefs] = {}

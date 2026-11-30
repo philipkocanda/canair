@@ -11,13 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from canair.captures import io as capture_io
+from canair.captures.clock import session_clock
 from canair.captures.link_events import (
     ANSWER_BOUNDED_GAP_KINDS,
     gap_intervals,
     in_closed_gap,
     session_link_events,
 )
-from canair.states.spans import parse_time_key
 
 from .report import CaptureWarning
 
@@ -36,10 +36,11 @@ def link_event_warnings(path: Path) -> list[CaptureWarning]:
             continue
         inside = 0
         gaps_for: dict[tuple[str, str], list] = {}
+        clock = session_clock(session)
         for cap in session.get("captures", []) or []:
             if not isinstance(cap, dict) or not cap.get("payload"):
                 continue
-            key = parse_time_key(cap.get("time"))
+            key = clock.row(cap)[0]
             if key is None:
                 continue
             scope = (capture_io.capture_rx(cap), str(cap.get("pid", "")))

@@ -211,7 +211,7 @@ class TestGroupSessions:
         a = sessions[0]
         assert a["label"] == "drive A" and a["n"] == 2
         assert list(a["ecus"]) == ["MCU", "VCU"]
-        assert a["times"] == ["16:00:00", "16:00:05"]
+        assert a["offsets"] == [57_600_000.0, 57_605_000.0]
 
     def test_same_label_distinct_sessions_not_merged(self):
         # Two sessions sharing a label are still distinct by _session_idx.
@@ -274,7 +274,7 @@ class TestCmdSessions:
         s = data[0]
         assert s["captures"] == 2
         assert s["ecus"] == ["MCU", "VCU"]
-        assert s["time_start"] == "16:00:00" and s["time_end"] == "16:00:09"
+        assert s["time_start"] == "16:00:00.000" and s["time_end"] == "16:00:09.000"
         assert s["vehicle_states"] == ["driving"] and s["notes"] == "n"
 
     def test_json_empty(self, capsys):

@@ -10,12 +10,13 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
 from canair.captures import io as capture_io
-from canair.captures.clock import session_clock
+from canair.captures.clock import parse_start, session_clock, utc_clock
 from canair.captures.payload_corpus import load_payload_corpus
 from canair.captures.sensitive_purge import sensitive_findings
 from canair.ecus.registry import SENTINELS, build_rx_index, parse_ecu_ref
 from canair.privacy.sensitive import profile_set
 from canair.profile.model import Profile
+from canair.render.clock import format_epoch
 from canair.states.implies import contradictory_states
 from canair.states.predicates import StatePredicateError, StateRule
 from canair.states.vocabulary import load_states, state_names
@@ -86,6 +87,7 @@ def validate_captures_file(
                     errors.append(
                         f"sessions[{si}]: date '{date}' doesn't match filename '{path.stem}'"
                     )
+            errors.extend(_clock_form_errors(si, session))
 
             for ci, cap in enumerate(session.get("captures", []) or []):
                 if not isinstance(cap, dict):
@@ -99,6 +101,32 @@ def validate_captures_file(
                             f"'{ecu}' is not a known ECU response address"
                         )
 
+    return errors
+
+
+def _clock_form_errors(si: int, session: Mapping[str, Any]) -> list[str]:
+    """A UTC session's date must be its start's, and no row may use the other clock's field."""
+    start = session.get("start")
+    utc = start is not None
+    errors: list[str] = []
+    if utc:
+        start_ms = parse_start(start)
+        day = utc_clock(start_ms).day if start_ms is not None else None
+        if day is not None and str(session.get("date", "")) != day.isoformat():
+            errors.append(
+                f"sessions[{si}]: date '{session.get('date')}' is not the UTC date of its "
+                f"start '{start}'"
+            )
+    wrong = "time" if utc else "t_ms"
+    bad = sum(
+        1 for cap in session.get("captures", []) or [] if isinstance(cap, dict) and wrong in cap
+    )
+    if bad:
+        form = "has a start" if utc else "has no start"
+        errors.append(
+            f"sessions[{si}]: {bad} capture(s) store '{wrong}', but the session {form}: a "
+            "session never mixes the two clock forms"
+        )
     return errors
 
 
@@ -325,11 +353,16 @@ def _capture_echo_warnings(path: Path) -> list[CaptureWarning]:
                 warnings.append(
                     CaptureWarning(
                         f"sessions[{si}].captures[{ci}] "
-                        f"({capture_io.capture_rx(cap) or '?'} {pid} @ {cap.get('time', '?')})",
+                        f"({capture_io.capture_rx(cap) or '?'} {pid} @ {_where(session, cap)})",
                         reason,
                     )
                 )
     return warnings
+
+
+def _where(session: Mapping[str, Any], cap: Mapping[str, Any]) -> str:
+    """When a capture was taken, for a warning: its time in the display zone, or ``?``."""
+    return format_epoch(session_clock(session).row(cap)[1], "%H:%M:%S", "?", ms=True)
 
 
 def _oversized_memory_errors(path: Path) -> list[str]:
@@ -381,7 +414,7 @@ def _capture_nonhex_warnings(path: Path) -> list[CaptureWarning]:
                     CaptureWarning(
                         f"sessions[{si}].captures[{ci}] "
                         f"({capture_io.capture_rx(cap) or '?'} {cap.get('pid', '?')} "
-                        f"@ {cap.get('time', '?')})",
+                        f"@ {_where(session, cap)})",
                         reason,
                     )
                 )
@@ -409,7 +442,7 @@ def _capture_missing_time_warnings(path: Path) -> list[CaptureWarning]:
         for ci, cap in enumerate(session.get("captures", []) or []):
             if not isinstance(cap, dict) or not cap.get("payload"):
                 continue  # only payload (time-series) captures; scans exempt
-            if clock.epoch_of(cap.get("time")) is None:
+            if clock.row(cap)[1] is None:
                 warnings.append(
                     CaptureWarning(
                         f"sessions[{si}].captures[{ci}] "

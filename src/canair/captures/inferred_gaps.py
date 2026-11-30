@@ -20,7 +20,6 @@ from statistics import median
 from typing import Any
 
 from canair.captures.link_events import SESSION_GAP_KINDS, gap_intervals
-from canair.states.spans import parse_time_key
 
 # A hole is inferred when it is longer than both of these: an absolute floor (a
 # keep-all session polls every few seconds at most), and a multiple of the session's
@@ -34,23 +33,23 @@ RUN_LENGTH_KEEP_MODES = frozenset({"changes", "unique"})
 
 
 def infer_gaps(
-    times: Iterable[Any],
+    offsets: Iterable[float | None],
     events: Sequence[Mapping[str, Any]] = (),
     keep_mode: str | None = "",
 ) -> list[tuple[float, float]]:
-    """``(start, end)`` seconds since midnight of each unexplained hole in ``times``.
+    """``(start, end)`` of each unexplained hole in ``offsets``, in ms on the session clock.
 
-    ``times`` are the session's capture times (``HH:MM:SS[.fff]``), in any order;
-    ``events`` its recorded link events, whose session-wide gaps explain a hole they
-    overlap. A session crossing midnight is out of scope, as it is for time joins.
+    ``offsets`` are the session's capture places on its clock (a loaded row's ``t_ms``), in
+    any order; ``events`` its loaded link events, whose session-wide gaps explain a hole
+    they overlap.
     """
     if str(keep_mode or "") in RUN_LENGTH_KEEP_MODES:
         return []
-    keys = sorted({k for k in (parse_time_key(t) for t in times) if k is not None})
+    keys = sorted({k for k in offsets if k is not None})
     if len(keys) < MIN_ROWS:
         return []
     deltas = [b - a for a, b in pairwise(keys)]
-    threshold = max(MIN_GAP_S, TYPICAL_FACTOR * median(deltas))
+    threshold = max(MIN_GAP_S * 1000, TYPICAL_FACTOR * median(deltas))
     recorded = gap_intervals(events, kinds=SESSION_GAP_KINDS)
     return [
         (a, b)
@@ -58,9 +57,3 @@ def infer_gaps(
         if b - a > threshold
         and not any(start < b and (end is None or end > a) for start, end in recorded)
     ]
-
-
-def format_key(key: float) -> str:
-    """Seconds since midnight as ``HH:MM:SS``."""
-    s = int(key)
-    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d}"

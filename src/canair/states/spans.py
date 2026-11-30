@@ -18,10 +18,10 @@ Two deliberate shape choices:
   question to arbitrate at read time — a question that *would* arise for spans
   recorded live, where a poll cycle that decodes nothing leaves a hole. They cannot
   express an overlap either, so the representation is total by construction.
-* **Times are ``HH:MM:SS[.fff]`` strings** on the session's own day, exactly as a
-  capture's ``time`` field is stored (the date lives on the session, so a span needs
-  none). Like :func:`canair.captures.dates.entry_datetime`, a session that crosses
-  midnight is out of scope.
+* **A span's start is on its session's clock**, in the form the session stores
+  (:mod:`canair.captures.clock`): ``at_ms``, the milliseconds since the session's UTC
+  ``start``, or on a legacy session ``at``, an ``HH:MM:SS[.fff]`` time of day as its
+  captures' ``time`` is stored.
 
 This module is a **pure leaf**: no capture-model, profile or numpy imports, so the
 raw-CAN broadcast domain can reuse it unchanged (same discipline as
@@ -33,7 +33,7 @@ raw-CAN broadcast domain can reuse it unchanged (same discipline as
 from __future__ import annotations
 
 from bisect import bisect_right
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 from canair.states.tokens import state_tokens
 
@@ -42,14 +42,16 @@ if TYPE_CHECKING:
 
 
 class StateSpan(TypedDict):
-    """One piece of a session's timeline: the states holding from ``at`` onward.
+    """One piece of a session's timeline: the states holding from its start onward.
 
-    Mirrors the ``state_spans`` item in ``src/canair/schema/captures_schema.json``.
+    Mirrors the ``state_spans`` item in ``src/canair/schema/captures_schema.json``: a UTC
+    session's span starts at ``at_ms``, a legacy one's at ``at``.
     ``states`` may legitimately be empty — "nothing matched here" is a different
     answer from "no information", and :func:`states_at` keeps them distinct.
     """
 
-    at: str
+    at: NotRequired[str]
+    at_ms: NotRequired[int]
     states: list[str]
 
 
@@ -77,29 +79,39 @@ def parse_time_key(raw: Any) -> float | None:
 def build_spans(observations: Iterable[tuple[Any, Sequence[str]]]) -> list[StateSpan]:
     """Coalesce timed state observations into spans, in chronological order.
 
-    ``observations`` are ``(time, states)`` pairs — typically one per pseudo-cycle
-    from :func:`canair.captures.state_inference.state_observations`, or one per poll cycle from a
-    live recording. Consecutive observations carrying the *same* state set collapse
-    into a single span, which is what makes the representation compact. Observations
-    with an unparseable time are dropped (they cannot be placed on the timeline).
+    ``observations`` are ``(at, states)`` pairs — typically one per pseudo-cycle
+    from :func:`canair.captures.state_inference.infer_state_spans`, or one per poll cycle
+    from a live recording. ``at`` is an int ``at_ms`` (a UTC session) or an ``HH:MM:SS``
+    time (a legacy one), and the span stores it in the same form. Consecutive observations
+    carrying the *same* state set collapse into a single span, which is what makes the
+    representation compact. Observations with an unparseable time are dropped (they cannot
+    be placed on the timeline).
 
     ``states`` is compared as an ordered sequence, so a caller should hand over a
     canonically ordered list (``suggest_states`` returns vocabulary order) or two
     equivalent sets will fail to coalesce.
     """
-    timed: list[tuple[float, str, list[str]]] = []
+    timed: list[tuple[float, int | str, list[str]]] = []
     for raw_at, states in observations:
-        key = parse_time_key(raw_at)
+        if type(raw_at) is int:
+            key: float | None = float(raw_at) if raw_at >= 0 else None
+            at: int | str = raw_at
+        else:
+            key, at = parse_time_key(raw_at), str(raw_at).strip()
         if key is None:
             continue
-        timed.append((key, str(raw_at).strip(), [str(s) for s in states or []]))
+        timed.append((key, at, [str(s) for s in states or []]))
     timed.sort(key=lambda item: item[0])
 
     spans: list[StateSpan] = []
     for _key, at, states in timed:
         if spans and spans[-1]["states"] == states:
             continue
-        spans.append({"at": at, "states": states})
+        spans.append(
+            {"at_ms": at, "states": states}
+            if type(at) is int
+            else {"at": str(at), "states": states}
+        )
     return spans
 
 

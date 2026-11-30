@@ -84,7 +84,10 @@ class CaptureRecord(TypedDict):
     response: NotRequired[str]
     scan_results: NotRequired[ScanResults]
     label: NotRequired[str]
+    # A legacy session's local time of day. A UTC session stores t_ms instead.
     time: NotRequired[str]
+    # Milliseconds since the session's start (a UTC session, see canair.captures.clock).
+    t_ms: NotRequired[int]
     notes: NotRequired[str]
     # Wall-clock UDS round-trip in ms (transport + ECU, not pure ECU time).
     # Recorded only for single per-DID reads on the live query path; absent for
@@ -179,6 +182,8 @@ class CaptureSession(SessionMeta):
     label: str
     captures: list[CaptureRecord]
     version: NotRequired[str]
+    # The UTC instant the recording opened (canair.captures.clock). Absent on a legacy session.
+    start: NotRequired[str]
 
 
 class CaptureFile(TypedDict):
@@ -223,6 +228,7 @@ class CaptureEntry(TypedDict):
     file: str
     date: str
     # -- the owning session's metadata, denormalised onto every row --
+    session_start: str  # the session's ``start``, "" on a legacy session
     session_label: str
     session_version: str
     vehicle_states: list[str]  # resolved to this capture's own timestamp
@@ -245,9 +251,10 @@ class CaptureEntry(TypedDict):
     response: str | None
     scan_results: ScanResults | None
     notes: str
-    time: str
-    # The capture's instant in POSIX epoch seconds (None when untimed), derived once by the
-    # loader through the session clock (canair.captures.clock). Read it, never ``time``.
+    time: str  # the stored legacy time string, "" on a UTC session: never read it
+    # The capture's place on its session clock in ms and its instant in POSIX epoch seconds
+    # (both None when untimed), derived once by the loader (canair.captures.clock).
+    t_ms: float | None
     epoch_s: float | None
     label: str
     # -- locator within ``file`` (for in-place edit/delete) --

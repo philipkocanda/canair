@@ -36,8 +36,9 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any, Literal, NotRequired, TypedDict, get_args
+from typing import Any, Literal, NotRequired, TypedDict, cast, get_args
 
+from canair.captures.clock import parse_offset_ms, session_clock
 from canair.states.spans import parse_time_key
 
 LinkEventKind = Literal["disconnect", "paused", "ecu_silent", "unpolled", "backoff", "resync"]
@@ -78,11 +79,18 @@ _RX_RE = re.compile(r"^0x[0-9A-Fa-f]{3,8}$")
 
 
 class LinkEvent(TypedDict):
-    """One entry of a session's ``link_events`` (mirrors ``captures_schema.json``)."""
+    """One entry of a session's ``link_events`` (mirrors ``captures_schema.json``).
 
-    at: str
+    A UTC session stores ``at_ms`` and ``until_ms``, a legacy one ``at`` and ``until``. A
+    loaded event (:func:`session_link_events`) carries ``at_ms`` and ``until_ms`` on either
+    clock: the place on its session clock (:mod:`canair.captures.clock`).
+    """
+
     kind: LinkEventKind
+    at: NotRequired[str]
     until: NotRequired[str]
+    at_ms: NotRequired[float]
+    until_ms: NotRequired[float]
     rx: NotRequired[str]
     pid: NotRequired[str]
     cause: NotRequired[DisconnectCause]
@@ -206,12 +214,41 @@ def _days_after(start: str, end: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def event_ms(item: Mapping[str, Any], name: str = "at") -> float | None:
+    """Where a link event's (or an actuation's, a span's) ``name`` sits on its session clock, ms.
+
+    Reads a loaded item (``at_ms``) and a stored one of either form alike: a UTC session
+    stores ``at_ms``, and a legacy ``at`` reads as the milliseconds since midnight, which is
+    a legacy session's clock.
+    """
+    value = item.get(f"{name}_ms")
+    if value is not None:
+        return value
+    return parse_offset_ms(item.get(name))
+
+
 def session_link_events(session: Mapping[str, Any]) -> list[LinkEvent]:
-    """A session's ``link_events``, or ``[]`` (tolerant of a malformed block)."""
+    """A session's ``link_events``, or ``[]`` (tolerant of a malformed block).
+
+    Each is a copy that carries ``at_ms`` and ``until_ms`` read through the session clock,
+    whichever form the session stores. An event whose ``at`` cannot be read has no ``at_ms``.
+    """
     events = session.get("link_events")
     if not isinstance(events, list):
         return []
-    return [e for e in events if isinstance(e, Mapping) and e.get("kind") in LINK_EVENT_KINDS]
+    clock = session_clock(session)
+    out: list[LinkEvent] = []
+    for e in events:
+        if not isinstance(e, Mapping) or e.get("kind") not in LINK_EVENT_KINDS:
+            continue
+        event = cast(LinkEvent, dict(e))
+        at, until = clock.mark(e, "at"), clock.mark(e, "until")
+        if at is not None:
+            event["at_ms"] = at
+        if until is not None:
+            event["until_ms"] = until
+        out.append(event)
+    return out
 
 
 def _same_rx(a: Any, b: Any) -> bool:
@@ -237,7 +274,7 @@ def applies_to(event: Mapping[str, Any], rx: Any = None, pid: Any = None) -> boo
 
 
 Gap = tuple[float, float | None]
-"""A gap as ``(start, end)`` seconds since midnight; ``end`` None = to the recording's end."""
+"""A gap as ``(start, end)`` ms on the session clock; ``end`` None = to the recording's end."""
 
 
 def gap_intervals(
@@ -246,15 +283,18 @@ def gap_intervals(
     pid: Any = None,
     kinds: frozenset[str] = GAP_KINDS,
 ) -> list[Gap]:
-    """The gaps covering a capture from ``rx``/``pid`` (see :func:`applies_to`), by start."""
+    """The gaps covering a capture from ``rx``/``pid`` (see :func:`applies_to`), by start.
+
+    ``events`` are loaded events (:func:`session_link_events`).
+    """
     out: list[Gap] = []
     for e in events:
         if e.get("kind") not in kinds or not applies_to(e, rx, pid):
             continue
-        start = parse_time_key(e.get("at"))
+        start = event_ms(e)
         if start is None:
             continue
-        out.append((start, parse_time_key(e.get("until"))))
+        out.append((start, event_ms(e, "until")))
     out.sort(key=lambda gap: gap[0])
     return out
 
@@ -281,9 +321,10 @@ def summarize(
 ) -> dict[str, KindSummary]:
     """Per kind: count, total duration, ECUs and largest factor, for one session.
 
-    An open interval is measured to ``session_end`` (seconds since midnight, the
-    session's last capture), or counted with no duration when that is unknown. A
-    ``resync`` counts its ``count``. Kinds that did not occur are absent.
+    ``events`` are loaded events (:func:`session_link_events`). An open interval is measured
+    to ``session_end`` (ms on the session clock, the session's last capture), or counted with
+    no duration when that is unknown. A ``resync`` counts its ``count``. Durations are in
+    seconds. Kinds that did not occur are absent.
     """
     out: dict[str, KindSummary] = {}
     for e in events:
@@ -295,12 +336,12 @@ def summarize(
             s.count += int(e.get("count") or 1)
             continue
         s.count += 1
-        start = parse_time_key(e.get("at"))
-        stop = parse_time_key(e.get("until"))
+        start = event_ms(e)
+        stop = event_ms(e, "until")
         if stop is None:
             stop = session_end
         if start is not None and stop is not None and stop > start:
-            s.seconds += stop - start
+            s.seconds += (stop - start) / 1000
         rx = e.get("rx")
         if isinstance(rx, str) and rx not in s.rxs:
             s.rxs.append(rx)
@@ -318,7 +359,8 @@ def gaps_between(
 ) -> list[Mapping[str, Any]]:
     """The gap events overlapping ``(lo, hi]`` that cover the session or one of ``scopes``.
 
-    ``scopes`` are the ``(rx, pid)`` of the captures in view (see :func:`applies_to`).
+    ``scopes`` are the ``(rx, pid)`` of the captures in view (see :func:`applies_to`). ``lo``
+    and ``hi`` are ms on the session clock, as the loaded ``events`` carry.
     For a viewer stepping from one instant to the next: what happened in between.
     """
     wanted = list(scopes)
@@ -328,8 +370,8 @@ def gaps_between(
             continue
         if e.get("rx") is not None and not any(applies_to(e, rx, pid) for rx, pid in wanted):
             continue
-        start = parse_time_key(e.get("at"))
-        end = parse_time_key(e.get("until"))
+        start = event_ms(e)
+        end = event_ms(e, "until")
         if start is None or start > hi or (end is not None and end <= lo):
             continue
         out.append(e)

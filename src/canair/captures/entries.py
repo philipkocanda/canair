@@ -7,15 +7,18 @@ The data layer the ``captures`` command's views and the capture stepper
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any, TypedDict
 
 from canair.captures.actuations import Actuation
+from canair.captures.dates import entry_epoch, entry_offset
 from canair.captures.keepmode import EntryKeepMode
 from canair.captures.link_events import LinkEvent
 from canair.captures.store import decoded_preview, entry_path
 from canair.captures.types import CaptureEntry, Quality
 from canair.profile.model import Profile
+from canair.render.clock import format_epoch
 
 
 def entry_to_dict(e: Mapping[str, Any], *, decoded: bool = True, profile: Profile) -> dict:
@@ -139,6 +142,25 @@ def key_index[R: Mapping[str, Any]](entries: Sequence[R]) -> dict[tuple[str, str
     return index
 
 
+def unresolved_state_summary(entries: Sequence[CaptureEntry]) -> tuple[int, int]:
+    """``(captures, sessions)`` whose states could not be resolved to an instant.
+
+    Feeds the one-line provenance note a state-grouping or state-filtering view
+    prints, in the spirit of :mod:`canair.analysis.fill`'s reported forward fills: a
+    span-less multi-state session degrades *loudly*.
+    """
+    # Keyed by the file's full path: both layers of a layered profile hold the
+    # same ``<date>.json`` names, so a bare name would merge unrelated sessions.
+    sessions: set[tuple[str, int]] = set()
+    n = 0
+    for e in entries:
+        if e.get("states_resolved", True):
+            continue
+        n += 1
+        sessions.add((e.get("_path") or e.get("file", ""), e.get("_session_idx", 0)))
+    return n, len(sessions)
+
+
 # ---------------------------------------------------------------------------
 # Session grouping
 # ---------------------------------------------------------------------------
@@ -161,9 +183,11 @@ class SessionGroup(TypedDict):
     link_events: list[LinkEvent]
     actuations: list[Actuation]
     variant: str  # "" when untagged
+    start: str  # the session's ``start``, "" on a legacy session
     n: int
     ecus: dict  # ordered set (dict) of ECU names
-    times: list
+    offsets: list[float]  # each timed capture's place on the session clock, in ms
+    epochs: list[float]  # each timed capture's instant, epoch seconds
     cap_notes: list  # distinct capture-level notes, first-seen order
     noted: list  # every capture entry carrying a note, in file order
 
@@ -203,9 +227,11 @@ def group_sessions(entries: Sequence[CaptureEntry], *, profile: Profile) -> list
                 "link_events": list(e.get("session_link_events") or []),
                 "actuations": list(e.get("session_actuations") or []),
                 "variant": e.get("session_variant", ""),
+                "start": e.get("session_start", ""),
                 "n": 0,
                 "ecus": {},  # ordered set (dict) of ECU names
-                "times": [],
+                "offsets": [],
+                "epochs": [],
                 "cap_notes": [],  # distinct capture-level notes, first-seen order
                 "noted": [],
             }
@@ -214,9 +240,10 @@ def group_sessions(entries: Sequence[CaptureEntry], *, profile: Profile) -> list
         ecu = e.get("ecu") or e.get("ecu_addr") or ""
         if ecu:
             g["ecus"].setdefault(ecu, None)
-        t = str(e.get("time", "")).strip()
-        if t:
-            g["times"].append(t)
+        offset, epoch = entry_offset(e), entry_epoch(e)
+        if offset is not None and epoch is not None:
+            g["offsets"].append(offset)
+            g["epochs"].append(epoch)
         cn = str(e.get("notes", "")).strip()
         if cn:
             g["noted"].append(e)
@@ -224,5 +251,14 @@ def group_sessions(entries: Sequence[CaptureEntry], *, profile: Profile) -> list
                 g["cap_notes"].append(cn)
 
     sessions = list(groups.values())
-    sessions.sort(key=lambda g: (str(g["date"]), min(g["times"]) if g["times"] else ""))
+    sessions.sort(key=lambda g: (str(g["date"]), min(g["epochs"]) if g["epochs"] else -math.inf))
     return sessions
+
+
+def session_span(group: SessionGroup) -> str:
+    """When a session's timed captures ran, ``HH:MM:SS-HH:MM:SS`` in the display zone, or ''."""
+    if not group["epochs"]:
+        return ""
+    lo = format_epoch(min(group["epochs"]), "%H:%M:%S")
+    hi = format_epoch(max(group["epochs"]), "%H:%M:%S")
+    return lo if lo == hi else f"{lo}-{hi}"

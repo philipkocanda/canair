@@ -29,7 +29,7 @@ from textual.css.query import NoMatches
 from textual.widgets import Button, Input, Label, SelectionList, Static
 from textual.widgets.option_list import Option
 
-from canair.captures import layers
+from canair.captures import dates, layers
 from canair.captures.session_edit import delete_capture, set_capture_note
 from canair.captures.store import entry_path
 from canair.captures.types import CaptureEntry
@@ -590,7 +590,7 @@ class CapturesStepApp(HelpMixin, App):
 
         self.push_screen(
             TextPromptModal(
-                f"Note for {cap['ecu']} {cap['pid']} @ {cap.get('time', '')}",
+                f"Note for {cap['ecu']} {cap['pid']} @ {dates.entry_time_text(cap)}",
                 placeholder="notes",
                 value=existing,
             ),
@@ -627,7 +627,7 @@ class CapturesStepApp(HelpMixin, App):
         self.push_screen(
             ConfirmModal(
                 "Delete this capture?",
-                detail=f"{cap['ecu']} {cap['pid']} @ {cap.get('time', '')} ({cap.get('file', '')})",
+                detail=f"{cap['ecu']} {cap['pid']} @ {dates.entry_time_text(cap)} ({cap.get('file', '')})",
             ),
             _done,
         )

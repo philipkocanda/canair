@@ -3,8 +3,9 @@
 A profile's history holds hundreds of thousands of capture rows, and running
 jsonschema over each one was most of ``validate captures``' time. Most rows
 differ from an earlier one only in values the schema checks by JSON type alone
-(``time``, ``payload``), so a row is keyed with those values replaced by their
-type, and a key that already passed the schema is not checked again.
+(``time``, ``payload``) or by sign alone (``t_ms``, ``elapsed_ms``), so a row is keyed with
+those values replaced by their type (and sign), and a key that already passed the schema is
+not checked again.
 
 Only a *pass* is remembered. A row that fails is always checked in full, so each
 error message quotes that row's own values.
@@ -49,6 +50,14 @@ class CaptureSchemaChecker:
             for name, sub in properties.items()
             if isinstance(sub, dict) and set(sub) - _ANNOTATIONS == {"type"}
         )
+        # Counts such as ``t_ms``: a non-negative integer, whose verdict is its sign alone.
+        self._counts = frozenset(
+            name
+            for name, sub in properties.items()
+            if isinstance(sub, dict)
+            and {k: v for k, v in sub.items() if k not in _ANNOTATIONS}
+            == {"type": "integer", "minimum": 0}
+        )
         self._passed: set[Hashable] = set()
 
     def errors(self, data: Any) -> list[ErrorAt]:
@@ -79,6 +88,8 @@ class CaptureSchemaChecker:
             # The type is in every part, since True == 1 == 1.0 and they hash alike.
             if name in self._type_only and isinstance(value, _TYPE_DECIDES):
                 parts.append((name, type(value)))
+            elif name in self._counts and type(value) is int:
+                parts.append((name, int, value >= 0))
             else:
                 parts.append((name, type(value), value))
         key = tuple(parts)

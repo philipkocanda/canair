@@ -21,6 +21,7 @@ layer: see :mod:`canair.cli.commands.captures.query`.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -111,25 +112,6 @@ def session_spans(session: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [s for s in spans if isinstance(s, Mapping)]
 
 
-def unresolved_state_summary(entries: Sequence[CaptureEntry]) -> tuple[int, int]:
-    """``(captures, sessions)`` whose states could not be resolved to an instant.
-
-    Feeds the one-line provenance note a state-grouping or state-filtering view
-    prints, in the spirit of :mod:`canair.analysis.fill`'s reported forward fills: a
-    span-less multi-state session degrades *loudly*.
-    """
-    # Keyed by the file's full path: both layers of a layered profile hold the
-    # same ``<date>.json`` names, so a bare name would merge unrelated sessions.
-    sessions: set[tuple[str, int]] = set()
-    n = 0
-    for e in entries:
-        if e.get("states_resolved", True):
-            continue
-        n += 1
-        sessions.add((e.get("_path") or e.get("file", ""), e.get("_session_idx", 0)))
-    return n, len(sessions)
-
-
 # ---------------------------------------------------------------------------
 # Loader
 # ---------------------------------------------------------------------------
@@ -163,7 +145,8 @@ def flatten_session(
     vehicle_states = state_tokens(session.get("vehicle_states"))
     spans = session_spans(session)
     clock = session_clock(session)
-    span_at = [clock.offset_ms(s.get("at")) or 0.0 for s in spans]
+    start = str(session.get("start") or "") if clock.utc else ""
+    span_at = [clock.mark(s) or 0.0 for s in spans]
     resolve_states = state_resolver(vehicle_states, spans, span_at)
     session_notes = session.get("notes", "")
     keep_mode, transport = session.get("keep_mode", ""), session.get("transport", "")
@@ -189,12 +172,13 @@ def flatten_session(
         if pairs is not None and (ecu.upper(), str(cap.get("pid", "")).upper()) not in pairs:
             continue
         cap_time = cap.get("time", "")
-        offset, epoch = clock.read(cap_time)
+        offset, epoch = clock.row(cap)
         states, resolved = resolve_states(offset)
         entries.append(
             {
                 "file": path.name,
                 "date": date,
+                "session_start": start,
                 "session_label": label,
                 "session_version": version,
                 "vehicle_states": states,
@@ -216,6 +200,7 @@ def flatten_session(
                 "scan_results": cap.get("scan_results"),
                 "notes": cap.get("notes", ""),
                 "time": cap_time,
+                "t_ms": offset,
                 "epoch_s": epoch,
                 "label": cap.get("label", ""),
                 "_path": path_str,
@@ -264,7 +249,9 @@ def load_all_captures(
     Each entry is a :class:`~canair.captures.types.CaptureEntry` dict: file, date, session_label,
     session_version, vehicle_states, session_states, states_resolved, session_notes, keep_mode,
     transport, quality, ecu, ecu_addr, pid, payload, response, scan_results, notes, time,
-    epoch_s, label.
+    t_ms, epoch_s, session_start, label. ``t_ms`` is the row's place on its session clock and
+    ``epoch_s`` its instant (:mod:`canair.captures.clock`), on either clock. ``time`` is the
+    stored legacy time string, empty on a UTC session: read ``t_ms`` or ``epoch_s`` instead.
 
     ``vehicle_states`` is the capture's states **resolved to its own timestamp**
     through the session's ``state_spans`` (:func:`canair.states.spans.state_resolver`), which
@@ -343,8 +330,17 @@ def load_all_captures(
     if len(layers) > 1:
         # Within one store, file order already is chronological; across layers it
         # is not, and a stable sort leaves the single-layer result untouched.
-        entries.sort(key=lambda e: (e.get("date") or "", e.get("time") or ""))
+        entries.sort(key=capture_order)
     return entries
+
+
+def capture_order(entry: Mapping[str, Any]) -> tuple[str, float]:
+    """A loaded row's chronological sort key: its date, then its instant.
+
+    An untimed row sorts first in its day, as it did when rows sorted by time string.
+    """
+    epoch = entry["epoch_s"] if "epoch_s" in entry else session_clock(entry).row(entry)[1]
+    return (entry.get("date") or "", -math.inf if epoch is None else epoch)
 
 
 _noted_sensitive: list[int] = []
@@ -465,8 +461,8 @@ def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
     canonical short name) and reshapes each row to the keys the value-centric
     views and the ``capture_dates`` scope filters read: ``file``, ``date``,
     ``label`` (the *session* label), ``vehicle_states`` (resolved per capture),
-    ``session_states``, ``states_resolved``, ``payload``, ``notes``, ``time``,
-    ``epoch_s``, ``keep_mode``. Captures with no payload are skipped.
+    ``session_states``, ``states_resolved``, ``payload``, ``notes``, ``time``, ``t_ms``,
+    ``epoch_s``, ``session_start``, ``keep_mode``. Captures with no payload are skipped.
     """
     entries: list[dict] = []
     for e in load_all_captures(pairs=[(ecu, pid)], profile=profile):
@@ -483,7 +479,9 @@ def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
                 "payload": e["payload"],
                 "notes": e.get("notes", ""),
                 "time": e.get("time", ""),
+                "t_ms": e.get("t_ms"),
                 "epoch_s": e.get("epoch_s"),
+                "session_start": e.get("session_start", ""),
                 "keep_mode": e.get("keep_mode", ""),
                 "_path": e.get("_path", ""),
                 "_session_idx": e.get("_session_idx", 0),

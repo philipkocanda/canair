@@ -22,6 +22,7 @@ from canair.captures.clock import as_epoch_s, as_instant, parse_day, session_clo
 from canair.captures.store import load_all_captures
 from canair.profile.model import Profile
 from canair.render import messages
+from canair.render.clock import format_epoch
 from canair.states.selectors import state_matcher, unknown_state_tokens
 from canair.states.vocabulary import allowed_states
 
@@ -38,6 +39,8 @@ __all__ = [
     "entry_date",
     "entry_datetime",
     "entry_epoch",
+    "entry_offset",
+    "entry_time_text",
     "filter_by_date_range",
     "filter_by_text",
     "resolve_date_bounds",
@@ -90,11 +93,22 @@ def entry_epoch(entry: Mapping[str, Any]) -> float | None:
     """A capture entry's instant as POSIX epoch seconds, or ``None`` when it has no time.
 
     The loader puts it on each row (``epoch_s``, see :mod:`canair.captures.clock`). A row
-    built by hand, with only a ``date`` and a ``time``, is read through the session clock.
+    built by hand, with only a ``date`` and a ``time`` (or a ``start`` and a ``t_ms``), is
+    read through the session clock.
     """
     if "epoch_s" in entry:
         return entry["epoch_s"]
-    return session_clock(entry).epoch_of(entry.get("time"))
+    return session_clock(entry).row(entry)[1]
+
+
+def entry_offset(entry: Mapping[str, Any]) -> float | None:
+    """A capture entry's place on its session clock in ms, or ``None`` when it has no time.
+
+    The loader puts it on each row (``t_ms``); a row built by hand is read through the clock.
+    """
+    if "t_ms" in entry:
+        return entry["t_ms"]
+    return session_clock(entry).row(entry)[0]
 
 
 def entry_datetime(entry: Mapping[str, Any]) -> datetime | None:
@@ -107,6 +121,11 @@ def entry_datetime(entry: Mapping[str, Any]) -> datetime | None:
     for value/state analysis). A view prints it through :mod:`canair.render.clock`.
     """
     return as_instant(entry_epoch(entry))
+
+
+def entry_time_text(entry: Mapping[str, Any], *, ms: bool = True, missing: str = "") -> str:
+    """A capture entry's time of day in the display zone (``HH:MM:SS.mmm``), or ``missing``."""
+    return format_epoch(entry_epoch(entry), "%H:%M:%S", missing, ms=ms)
 
 
 def bound_epoch(bound: date | datetime) -> tuple[float, float]:

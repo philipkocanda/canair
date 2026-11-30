@@ -169,7 +169,7 @@ def load_with_session_ends(
     def note_end(path: Path, index: int, session: Mapping[str, Any]) -> None:
         clock = session_clock(session)
         captures = capture_io.session_captures(session, path, index)
-        times = (clock.epoch_of(c.get("time")) for c in captures)
+        times = (clock.row(c)[1] for c in captures)
         last = max((at for at in times if at is not None), default=None)
         if last is not None:
             ends[(path.name, index)] = last
@@ -260,7 +260,7 @@ def next_gap_starts(entries: Sequence[CaptureEntry], dts: Sequence[float]) -> li
             clock = session_clock(entry)
             starts = []
             for start, _end in gap_intervals(events, rx or None, pid or None):
-                at = clock.epoch_s(start * 1000)
+                at = clock.epoch_s(start)
                 if at is not None:
                     starts.append(at)
             cache[key] = starts

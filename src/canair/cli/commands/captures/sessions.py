@@ -12,8 +12,9 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
 from canair.analysis.fill import format_hold_duration
-from canair.captures.entries import SessionGroup, group_sessions
-from canair.captures.inferred_gaps import format_key, infer_gaps
+from canair.captures.clock import SessionClock, session_clock
+from canair.captures.entries import SessionGroup, group_sessions, session_span
+from canair.captures.inferred_gaps import infer_gaps
 from canair.captures.link_events import (
     BACKOFF,
     DISCONNECT,
@@ -29,7 +30,7 @@ from canair.cli.profile_context import active
 from canair.core.terminal import terminal_columns, truncate_text
 from canair.profile.model import ProfileError
 from canair.render import ansi, glyphs, messages
-from canair.states.spans import parse_time_key
+from canair.render.clock import format_epoch, format_time
 from canair.states.tokens import join_states as _join_states
 from canair.variants import VariantsError, load_variants
 
@@ -138,7 +139,7 @@ def _ecu_names(rxs: Sequence[str], names: Mapping[str, str]) -> str:
 
 
 def _gaps_tag(
-    events: Sequence[LinkEvent], times: Sequence[str], names: Mapping[str, str] | None = None
+    events: Sequence[LinkEvent], offsets: Sequence[float], names: Mapping[str, str] | None = None
 ) -> str:
     """A one-liner saying when the recording could not see the car, or ''.
 
@@ -148,8 +149,7 @@ def _gaps_tag(
     if not events:
         return ""
     names = names or {}
-    keys = [k for k in (parse_time_key(t) for t in times) if k is not None]
-    summary = summarize(events, max(keys) if keys else None)
+    summary = summarize(events, max(offsets) if offsets else None)
 
     def length(kind: str) -> str:
         return format_hold_duration(summary[kind].seconds)
@@ -194,20 +194,30 @@ def _actuations_tag(entries: Sequence[Mapping], names: Mapping[str, str]) -> str
 
 
 def _inferred(session: SessionGroup) -> list[tuple[float, float]]:
-    return infer_gaps(session["times"], session["link_events"], session["keep_mode"])
+    return infer_gaps(session["offsets"], session["link_events"], session["keep_mode"])
 
 
-def _inferred_tag(gaps: Sequence[tuple[float, float]]) -> str:
+def _clock(session: SessionGroup) -> SessionClock:
+    return session_clock({"date": session["date"], "start": session["start"]})
+
+
+def _clock_text(clock: SessionClock, offset_ms: float, fmt: str = "%H:%M:%S") -> str:
+    """A place on the session clock as the display zone's wall clock reads it."""
+    moment = clock.instant(offset_ms)
+    return format_time(moment, fmt) if moment is not None else "?"
+
+
+def _inferred_tag(gaps: Sequence[tuple[float, float]], clock: SessionClock) -> str:
     """A dim one-liner for holes the timestamps imply but no link event records, or ''."""
     if not gaps:
         return ""
-    total = format_hold_duration(sum(b - a for a, b in gaps))
+    total = format_hold_duration(sum(b - a for a, b in gaps) / 1000)
     longest = max(gaps, key=lambda g: g[1] - g[0])
     return (
         f"{ansi.YELLOW}{glyphs.WARN} inferred gaps:{ansi.RESET} "
         f"{ansi.DIM}{len(gaps)} ({total}), longest "
-        f"{format_key(longest[0])}-{format_key(longest[1])} — nothing stored, not "
-        f"recorded as a link event{ansi.RESET}"
+        f"{_clock_text(clock, longest[0])}-{_clock_text(clock, longest[1])} — nothing stored, "
+        f"not recorded as a link event{ansi.RESET}"
     )
 
 
@@ -262,13 +272,18 @@ def cmd_sessions(
                 "link_events": s["link_events"],
                 "actuations": s["actuations"],
                 "inferred_gaps": [
-                    {"at": format_key(a), "until": format_key(b)} for a, b in _inferred(s)
+                    {"at": _clock_text(_clock(s), a), "until": _clock_text(_clock(s), b)}
+                    for a, b in _inferred(s)
                 ],
                 "variant": s["variant"] or None,
                 "captures": s["n"],
                 "ecus": list(s["ecus"]),
-                "time_start": min(s["times"]) if s["times"] else None,
-                "time_end": max(s["times"]) if s["times"] else None,
+                "time_start": format_epoch(min(s["epochs"]), "%H:%M:%S", ms=True)
+                if s["epochs"]
+                else None,
+                "time_end": format_epoch(max(s["epochs"]), "%H:%M:%S", ms=True)
+                if s["epochs"]
+                else None,
                 "capture_notes": s["cap_notes"],
             }
             for s in sessions
@@ -291,11 +306,8 @@ def cmd_sessions(
     # Only a profile with several variants needs every untagged session called out.
     flag_untagged = len(_declared_variants()) > 1
     for s in sessions:
-        span = ""
-        if s["times"]:
-            lo, hi = min(s["times"]), max(s["times"])
-            lo, hi = lo.split(".")[0], hi.split(".")[0]
-            span = lo if lo == hi else f"{lo}-{hi}"
+        clock = _clock(s)
+        span = session_span(s)
         state_str = _join_states(s["vehicle_states"])
         state = f"  {ansi.CYAN}{_clean(state_str)}{ansi.RESET}" if state_str else ""
         print(
@@ -328,10 +340,10 @@ def cmd_sessions(
         qtag = _quality_tag(s.get("quality"))
         if qtag:
             print(f"    {qtag}")
-        gtag = _gaps_tag(s["link_events"], s["times"], names)
+        gtag = _gaps_tag(s["link_events"], s["offsets"], names)
         if gtag:
             print(f"    {gtag}")
-        itag = _inferred_tag(_inferred(s))
+        itag = _inferred_tag(_inferred(s), clock)
         if itag:
             print(f"    {itag}")
         atag = _actuations_tag(s["actuations"], names)

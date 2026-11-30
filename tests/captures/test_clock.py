@@ -10,13 +10,17 @@ import pytest
 from canair.captures.clock import (
     as_epoch_s,
     as_instant,
+    format_start,
     legacy_clock,
     microsecond_epoch,
+    open_clock,
     parse_day,
     parse_offset_ms,
+    parse_start,
     seconds_between,
     session_clock,
     stamp,
+    utc_clock,
     wall_seconds_between,
     wall_shifted_epoch,
 )
@@ -134,3 +138,65 @@ class TestStamp:
         naive = datetime(2026, 7, 22, 9, 0, 0, 123000)
         assert stamp(naive) == ("2026-07-22", "09:00:00.123")
         assert stamp(naive.astimezone(UTC)) == ("2026-07-22", "09:00:00.123")
+
+
+# 2026-11-30T14:02:11.250Z
+START = "2026-11-30T14:02:11.250Z"
+START_MS = 1_796_047_331_250
+
+
+class TestUtcClock:
+    def test_start_round_trips(self):
+        assert parse_start(START) == START_MS
+        assert format_start(START_MS) == START
+        for bad in (
+            None,
+            "",
+            "2026-11-30T14:02:11Z",
+            "2026-11-30 14:02:11.250",
+            "2026-13-01T00:00:00.000Z",
+        ):
+            assert parse_start(bad) is None
+
+    def test_a_session_with_a_start_is_on_the_utc_clock(self):
+        clock = session_clock({"date": "2026-11-30", "start": START})
+        assert clock.utc and clock.start_ms == START_MS
+        assert clock.day == date(2026, 11, 30)
+        assert not session_clock({"date": "2026-11-30"}).utc
+
+    def test_a_loaded_row_names_its_clock_by_session_start(self):
+        assert session_clock({"date": "2026-11-30", "session_start": START}).utc
+
+    def test_reads_rows_and_marks_in_milliseconds_since_start(self, zone):
+        clock = utc_clock(START_MS)
+        assert clock.row({"t_ms": 0}) == (0.0, START_MS / 1000)
+        assert clock.row({"t_ms": 90_000_000}) == (90_000_000.0, (START_MS + 90_000_000) / 1000)
+        assert clock.row({"time": "14:02:11.250"}) == (None, None)
+        assert clock.row({"t_ms": -1}) == (None, None)
+        assert clock.mark({"at_ms": 5, "until_ms": 9}) == 5.0
+        assert clock.mark({"at_ms": 5, "until_ms": 9}, "until") == 9.0
+        assert clock.mark({"at": "14:00:00"}) is None
+
+    def test_the_answer_does_not_depend_on_the_zone(self, zone):
+        clock = session_clock({"date": "2026-10-25", "start": "2026-10-25T00:30:00.000Z"})
+        assert clock.instant(3_600_000) == datetime(2026, 10, 25, 1, 30, tzinfo=UTC)
+
+    def test_offset_of_inverts_epoch_s(self, zone):
+        clock = utc_clock(START_MS)
+        assert clock.offset_of(clock.epoch_s(12_345.0)) == pytest.approx(12_345.0)
+        legacy = legacy_clock(date(2026, 7, 22))
+        at = legacy.epoch_of("09:02:19.432")
+        assert legacy.offset_of(at) == pytest.approx(parse_offset_ms("09:02:19.432"))
+
+    def test_open_clock_stamps_whole_milliseconds_since_start(self):
+        clock = open_clock(START_MS / 1000)
+        assert clock.header() == {"date": "2026-11-30", "start": START}
+        assert clock.stamp(START_MS / 1000 + 1.2346) == 1235
+        assert clock.stamp(START_MS / 1000 - 5) == 0
+        assert clock.stamp(datetime.fromtimestamp(START_MS / 1000 + 2, UTC)) == 2000
+
+    def test_a_legacy_clock_writes_nothing(self):
+        with pytest.raises(ValueError):
+            legacy_clock(date(2026, 7, 22)).stamp(0.0)
+        with pytest.raises(ValueError):
+            legacy_clock(date(2026, 7, 22)).header()

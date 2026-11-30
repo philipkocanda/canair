@@ -18,23 +18,36 @@ from typing import Any
 
 from canair.analysis.fill import format_hold_duration
 from canair.captures.actuations import describe
+from canair.captures.clock import SessionClock, session_clock
 from canair.captures.link_events import (
     DISCONNECT,
     ECU_SILENT,
     PAUSED,
     UNPOLLED,
+    event_ms,
     gaps_between,
 )
 from canair.captures.types import CaptureEntry
-from canair.states.spans import parse_time_key
+from canair.render.clock import format_epoch, wall_epoch
 
 
-def _key(dt: datetime) -> float:
-    return dt.hour * 3600.0 + dt.minute * 60.0 + dt.second + dt.microsecond / 1e6
+def _key(clock: SessionClock, dt: datetime) -> float:
+    """Where the stepper's anchor ``dt`` (display wall time) sits on ``clock``, in ms."""
+    offset = clock.offset_of(wall_epoch(dt))
+    return -1.0 if offset is None else offset
 
 
-def _clock(raw: Any) -> str:
-    return str(raw).split(".")[0]
+def _clock(epoch_s: Any) -> str:
+    return format_epoch(epoch_s, "%H:%M:%S", "?")
+
+
+def _placed(item: Mapping[str, Any], clock: SessionClock) -> dict[str, Any]:
+    """A copy of a loaded event or actuation with its instants, ``at_s`` and ``until_s``."""
+    out = dict(item)
+    out["at_s"] = clock.epoch_s(event_ms(item))
+    if (until := event_ms(item, "until")) is not None:
+        out["until_s"] = clock.epoch_s(until)
+    return out
 
 
 def describe_gap(event: Mapping[str, Any], names: Mapping[str, str]) -> str:
@@ -48,11 +61,11 @@ def describe_gap(event: Mapping[str, Any], names: Mapping[str, str]) -> str:
         ECU_SILENT: f"{name} silent",
         UNPOLLED: f"{name}:{event['pid']} unpolled" if event.get("pid") else f"{name} unpolled",
     }.get(str(kind), str(kind))
-    start, end = parse_time_key(event.get("at")), parse_time_key(event.get("until"))
+    start, end = event.get("at_s"), event.get("until_s")
     if end is None or start is None:
-        return f"{what} from {_clock(event.get('at'))}"
+        return f"{what} from {_clock(start)}"
     length = format_hold_duration(end - start)
-    return f"{what} {_clock(event.get('at'))}-{_clock(event.get('until'))} ({length})"
+    return f"{what} {_clock(start)}-{_clock(end)} ({length})"
 
 
 def gaps_before(
@@ -65,6 +78,7 @@ def gaps_before(
 
     Read from the session of the frame's first capture; when the previous frame belongs
     to another session (or there is none), everything from the session's start counts.
+    Each gap is a copy of the loaded event with its instants (``at_s``, ``until_s``).
     """
     if not frame:
         return []
@@ -72,17 +86,21 @@ def gaps_before(
     events = lead.get("session_link_events") or []
     if not events:
         return []
+    clock = session_clock(lead)
     same_session = bool(previous) and _session(previous[0]) == _session(lead)
-    lo = _key(previous_anchor) if same_session and previous_anchor is not None else -1.0
-    hi = _key(anchor)
+    lo = _key(clock, previous_anchor) if same_session and previous_anchor is not None else -1.0
+    hi = _key(clock, anchor)
     # Only what is new since the previous frame: one that began, or ended, in between.
     # An open gap that began earlier would otherwise repeat on every later frame.
-    return [e for e in gaps_between(events, lo, hi, _scopes(frame)) if _new_since(e, lo, hi)]
+    return [
+        _placed(e, clock)
+        for e in gaps_between(events, lo, hi, _scopes(frame))
+        if _new_since(e, lo, hi)
+    ]
 
 
 def _new_since(event: Mapping[str, Any], lo: float, hi: float) -> bool:
-    start = parse_time_key(event.get("at"))
-    end = parse_time_key(event.get("until"))
+    start, end = event_ms(event), event_ms(event, "until")
     return (start is not None and start > lo) or (end is not None and end <= hi)
 
 
@@ -109,20 +127,21 @@ def actuations_before(
     if not frame:
         return []
     lead = frame[0]
+    clock = session_clock(lead)
     same_session = bool(previous) and _session(previous[0]) == _session(lead)
-    lo = _key(previous_anchor) if same_session and previous_anchor is not None else -1.0
-    hi = _key(anchor)
+    lo = _key(clock, previous_anchor) if same_session and previous_anchor is not None else -1.0
+    hi = _key(clock, anchor)
     return [
-        a
+        _placed(a, clock)
         for a in lead.get("session_actuations") or []
-        if (at := parse_time_key(a.get("at"))) is not None and lo < at <= hi
+        if (at := event_ms(a)) is not None and lo < at <= hi
     ]
 
 
 def describe_actuation(entry: Mapping[str, Any], names: Mapping[str, str]) -> str:
     """``IGPM iocontrol BC0C on (ok) at 14:02:11``."""
     rx = str(entry.get("rx") or "")
-    return f"{names.get(rx.upper(), rx)} {describe(entry)} at {_clock(entry.get('at'))}"
+    return f"{names.get(rx.upper(), rx)} {describe(entry)} at {_clock(entry.get('at_s'))}"
 
 
 #: The JSON field each finder fills on a frame of ``captures --step --json``.

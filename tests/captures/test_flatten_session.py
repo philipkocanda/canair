@@ -18,6 +18,7 @@ from canair.cli.profile_context import active
 ROW_KEYS = [
     "file",
     "date",
+    "session_start",
     "session_label",
     "session_version",
     "vehicle_states",
@@ -39,6 +40,7 @@ ROW_KEYS = [
     "scan_results",
     "notes",
     "time",
+    "t_ms",
     "epoch_s",
     "label",
     "_path",

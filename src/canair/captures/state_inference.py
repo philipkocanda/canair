@@ -27,8 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from canair.captures.clock import parse_offset_ms
-from canair.captures.dates import entry_epoch
+from canair.captures.dates import entry_epoch, entry_offset
 from canair.captures.store import resolve_pid_defs
 from canair.expression.decoding import decode_param_rows
 from canair.profile.model import Profile
@@ -79,7 +78,7 @@ def _bucket_cycles(
     timed_caps = []
     untimed_caps = []
     for cap in captures:
-        offset = parse_offset_ms(cap.get("time"))
+        offset = entry_offset(cap)
         if offset is None or entry_epoch(cap) is None:
             untimed_caps.append(cap)
         else:
@@ -255,8 +254,8 @@ def infer_state_spans(
     n_untimed = 0
 
     for cycle in cycles:
-        when = cycle[0].get("time") if cycle else None
-        if not when:  # the store spells "no time" as an empty string
+        when = _span_at(cycle[0]) if cycle else None
+        if when is None:
             n_untimed += 1
             continue
         values = _decode_cycle(cycle, ecu_index)
@@ -287,6 +286,18 @@ def infer_state_spans(
         n_untimed=n_untimed,
         union=order_states(sorted(span_state_union(spans)), profile=profile),
     )
+
+
+def _span_at(cap: Mapping[str, Any]) -> int | str | None:
+    """Where a span that starts at ``cap`` begins, in the stored form of its session's clock.
+
+    A UTC session's span stores ``at_ms`` (an int), a legacy one ``at`` (the capture's own
+    time string). None when the capture is untimed.
+    """
+    if cap.get("session_start"):
+        offset = cap.get("t_ms")
+        return None if offset is None else int(offset)
+    return cap.get("time") or None  # the store spells "no time" as an empty string
 
 
 @dataclass
@@ -343,7 +354,7 @@ def session_state_spans(
     if carried:
         spans = [
             {
-                "at": s["at"],
+                **{k: v for k, v in s.items() if k != "states"},
                 "states": order_states(list({*s["states"], *carried}), profile=profile),
             }
             for s in inf.spans

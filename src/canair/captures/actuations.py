@@ -29,8 +29,8 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, Literal, NotRequired, TypedDict, get_args
 
-from canair.captures.clock import stamp
-from canair.captures.link_events import is_rx
+from canair.captures.clock import SessionClock, legacy_clock, session_clock, stamp
+from canair.captures.link_events import event_ms, is_rx
 from canair.states.spans import parse_time_key
 
 ActuationKind = Literal["iocontrol", "routine"]
@@ -53,9 +53,15 @@ _NRC_RE = re.compile(r"^0x[0-9A-F]{2}$")
 
 
 class Actuation(TypedDict):
-    """One entry of a session's ``actuations`` (mirrors ``captures_schema.json``)."""
+    """One entry of a session's ``actuations`` (mirrors ``captures_schema.json``).
 
-    at: str
+    A UTC session stores ``at_ms``, a legacy one ``at``. A loaded entry
+    (:func:`session_actuations`) carries ``at_ms`` on either clock: the place on its session
+    clock (:mod:`canair.captures.clock`).
+    """
+
+    at: NotRequired[str]
+    at_ms: NotRequired[float]
     rx: str
     kind: ActuationKind
     id: str
@@ -103,16 +109,25 @@ def _hex(value: Any) -> str | None:
     return value if isinstance(value, str) and _HEX_RE.match(value) else None
 
 
-def _from_record(rec: Mapping[str, Any]) -> Actuation | None:
-    """The validated actuation a journal record (or a stored entry) holds, or None."""
-    at, rx, kind, ident, action = (rec.get(k) for k in ("at", "rx", "kind", "id", "action"))
-    if parse_time_key(at) is None or not is_rx(rx):
+def _from_record(rec: Mapping[str, Any], clock: SessionClock) -> Actuation | None:
+    """The validated actuation a journal record (or a stored entry) holds, or None.
+
+    It keeps the stored time field of ``clock``'s form: ``at_ms`` on a UTC clock, ``at`` on a
+    legacy one.
+    """
+    rx, kind, ident, action = (rec.get(k) for k in ("rx", "kind", "id", "action"))
+    at = clock.mark(rec)
+    if at is None or not is_rx(rx):
         return None
     if kind not in ACTUATION_KINDS or action not in ACTUATION_ACTIONS:
         return None
     if not isinstance(ident, str) or not _ID_RE.match(ident):
         return None
-    entry: Actuation = {"at": str(at), "rx": str(rx), "kind": kind, "id": ident, "action": action}
+    entry: Actuation = {"rx": str(rx), "kind": kind, "id": ident, "action": action}
+    if clock.utc:
+        entry = {"at_ms": int(at), **entry}
+    else:
+        entry = {"at": str(rec.get("at")), **entry}
     if action == HELD:
         return entry
     request = _hex(rec.get("request"))
@@ -133,10 +148,11 @@ def _from_record(rec: Mapping[str, Any]) -> Actuation | None:
 def actuations_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str) -> dict[str, list]:
     """A journal's ``actuation`` records as per-day ``actuations`` lists, each sorted by ``at``."""
     by_day: dict[str, list] = {}
+    clock = legacy_clock(None)
     for rec in records:
         if rec.get("type") != JOURNAL_ACTUATION:
             continue
-        entry = _from_record(rec)
+        entry = _from_record(rec, clock)
         if entry is not None:
             by_day.setdefault(str(rec.get("date") or fallback_date), []).append(entry)
     for entries in by_day.values():
@@ -145,15 +161,21 @@ def actuations_by_date(records: Iterable[Mapping[str, Any]], fallback_date: str)
 
 
 def session_actuations(session: Mapping[str, Any]) -> list[Actuation]:
-    """A session's ``actuations``, or ``[]`` (tolerant of a malformed block)."""
+    """A session's ``actuations``, or ``[]`` (tolerant of a malformed block).
+
+    Each carries ``at_ms``, read through the session clock whichever form the session stores.
+    """
     entries = session.get("actuations")
     if not isinstance(entries, list):
         return []
+    clock = session_clock(session)
     out: list[Actuation] = []
     for item in entries:
         if isinstance(item, Mapping):
-            entry = _from_record(item)
-            if entry is not None:
+            entry = _from_record(item, clock)
+            at = clock.mark(item)
+            if entry is not None and at is not None:
+                entry["at_ms"] = at
                 out.append(entry)
     return out
 
@@ -162,8 +184,8 @@ def actuations_in(entries: Iterable[Mapping[str, Any]]) -> list[tuple[datetime, 
     """Every actuation of the sessions ``entries`` come from, once each, in time order.
 
     ``entries`` are flat capture entries (``captures/store.py``): each carries its session's
-    ``session_actuations`` and ``date``, and the ``_path`` and ``_session_idx`` that tell two
-    sessions apart.
+    ``session_actuations`` and clock fields, and the ``_path`` and ``_session_idx`` that tell
+    two sessions apart. Each instant is a UTC datetime.
     """
     seen: set[tuple[Any, Any]] = set()
     out: list[tuple[datetime, Actuation]] = []
@@ -172,12 +194,11 @@ def actuations_in(entries: Iterable[Mapping[str, Any]]) -> list[tuple[datetime, 
         if session in seen:
             continue
         seen.add(session)
+        clock = session_clock(entry)
         for act in entry.get("session_actuations") or ():
-            try:
-                when = datetime.fromisoformat(f"{str(entry.get('date', ''))[:10]}T{act['at']}")
-            except (KeyError, ValueError):
-                continue
-            out.append((when, act))
+            when = clock.instant(event_ms(act))
+            if when is not None:
+                out.append((when, act))
     out.sort(key=lambda pair: pair[0])
     return out
 

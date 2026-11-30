@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
+from canair.captures.entries import unresolved_state_summary
 from canair.captures.store import (
     decoded_preview,
     entry_path,
     load_all_captures,
     resolve_pid_defs,
-    unresolved_state_summary,
 )
 from canair.cli.profile_context import active
 from canair.states.spans import resolve_capture_states, span_keys

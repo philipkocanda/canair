@@ -206,7 +206,8 @@ class TestLayeredScopeKeysByPath:
         assert [s.astimezone().strftime("%H:%M") for s in starts] == ["08:00", "18:00"]
 
     def test_unresolved_state_summary_counts_both_layers_sessions(self, layered):
-        from canair.captures.store import load_all_captures, unresolved_state_summary
+        from canair.captures.entries import unresolved_state_summary
+        from canair.captures.store import load_all_captures
 
         def multi(label, time):
             return {**_session(label, time), "vehicle_states": ["ACC", "READY"]}

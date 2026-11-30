@@ -9,15 +9,29 @@ any session:
 * **Absolute** (:meth:`SessionClock.epoch_s`, :meth:`SessionClock.instant`): which UTC instant
   that is. Work that joins or scopes across sessions compares these.
 
-A session today is **legacy**: its ``date`` is a local calendar day and each row's ``time`` is a
-local time of day, with no zone. Its clock origin is local midnight, so the relative answer is
-the milliseconds since midnight, and the absolute answer reads the date and time in this
-machine's zone. Python's ``datetime.timestamp()`` read a naive datetime the same way, so the
-epoch seconds here equal what the analysis code computed before, to the bit. In the hour that a
-daylight saving change repeats, both passes read as the first one, as before.
+A session is on one of two clocks:
 
-The writer seam (:func:`stamp`) is the one place a producer turns an acquisition time into the
-fields it stores. It still writes the legacy fields.
+* **UTC.** The session stores ``start``, the UTC instant its recording opened. Each row stores
+  ``t_ms``, and each state span, link event and actuation ``at_ms`` (and ``until_ms``), the
+  milliseconds since ``start``. The relative answer is that number, and the absolute answer is
+  ``start`` plus it. No zone is stored, and the answer is the same on every machine.
+* **Legacy.** The session has no ``start``: its ``date`` is a local calendar day and each row's
+  ``time`` a local time of day, with no zone. Its clock origin is local midnight, so the
+  relative answer is the milliseconds since midnight, and the absolute answer reads the date and
+  time in this machine's zone. Python's ``datetime.timestamp()`` read a naive datetime the same
+  way, so the epoch seconds here equal what the analysis code computed before, to the bit. In
+  the hour that a daylight saving change repeats, both passes read as the first one, as before.
+
+A session with neither a ``start`` nor a ``time`` on any row is untimed. A session never mixes
+the two forms.
+
+:meth:`SessionClock.row` and :meth:`SessionClock.mark` read the stored fields of either form.
+The loader puts the answers on each in-memory row, span, event and actuation under the UTC
+clock's names (``t_ms``, ``at_ms``, ``until_ms``), so code above the store reads one vocabulary
+whichever form a session is stored in.
+
+The writer seam is :func:`stamp`, the one place a producer turns an acquisition time into the
+fields it stores. It still writes the legacy fields. :func:`open_clock` opens a UTC clock.
 
 ``plans/2026-11-30-utc-capture-clock.md`` is the design. A pure leaf: no capture-store, profile
 or state imports, so every module of ``captures/`` may use it.
@@ -25,6 +39,7 @@ or state imports, so every module of ``captures/`` may use it.
 
 from __future__ import annotations
 
+import re
 import time as _time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -38,13 +53,17 @@ __all__ = [
     "Stamp",
     "as_epoch_s",
     "as_instant",
+    "format_start",
     "legacy_clock",
     "microsecond_epoch",
+    "open_clock",
     "parse_day",
     "parse_offset_ms",
+    "parse_start",
     "seconds_between",
     "session_clock",
     "stamp",
+    "utc_clock",
     "wall_seconds_between",
     "wall_shifted_epoch",
 ]
@@ -132,29 +151,59 @@ def _time_parts(raw: Any) -> tuple[int, int, int, int] | None:
 
 @dataclass(frozen=True, slots=True)
 class SessionClock:
-    """One session's clock. Build it with :func:`session_clock` or :func:`legacy_clock`.
+    """One session's clock. Build it with :func:`session_clock`, :func:`open_clock` or
+    :func:`legacy_clock`.
 
-    ``day`` is the legacy session date. ``origin_s`` is the epoch second of its local midnight
-    when the whole day has one UTC offset in this machine's zone, and None on a day with a
-    daylight saving change, which then reads each time through the zone rules.
+    ``start_ms`` is the epoch millisecond of a UTC session's ``start``, and None on a legacy
+    session. ``day`` is the session date: the UTC date of ``start``, or the legacy local day.
+    ``origin_s`` is the epoch second of a legacy day's local midnight when the whole day has
+    one UTC offset in this machine's zone, and None on a day with a daylight saving change,
+    which then reads each time through the zone rules.
     """
 
     day: date | None
     origin_s: int | None = None
+    start_ms: int | None = None
     # The second of the day each ``HH:MM`` that :meth:`read` has seen starts at.
     _minutes: dict[str, int] = field(default_factory=dict, compare=False, repr=False)
 
+    @property
+    def utc(self) -> bool:
+        """Whether this is a UTC session clock (the session stores ``start``)."""
+        return self.start_ms is not None
+
+    # -- reading ---------------------------------------------------------------------------
+
+    def row(self, cap: Mapping[str, Any]) -> tuple[float | None, float | None]:
+        """``(offset_ms, epoch_s)`` of a stored capture row, or ``(None, None)`` when untimed."""
+        if self.start_ms is not None:
+            offset = _stored_ms(cap.get("t_ms"))
+            return offset, self.epoch_s(offset)
+        return self.read(cap.get("time"))
+
+    def mark(self, item: Mapping[str, Any], name: str = "at") -> float | None:
+        """Where a stored span, link event or actuation's ``name`` (``at``/``until``) sits."""
+        if self.start_ms is not None:
+            return _stored_ms(item.get(f"{name}_ms"))
+        return parse_offset_ms(item.get(name))
+
     def offset_ms(self, raw: Any) -> float | None:
-        """How far into the session ``raw`` (a stored ``time`` or ``at``) sits, in ms."""
+        """How far into a legacy session ``raw`` (a stored ``time`` or ``at``) sits, in ms."""
+        if self.start_ms is not None:
+            return _stored_ms(raw)
         return parse_offset_ms(raw)
 
     def epoch_s(self, offset_ms: float | None) -> float | None:
         """The POSIX epoch second of ``offset_ms``, or None when it has no instant.
 
-        Computed as whole seconds plus ``microseconds / 1e6``, the formula of
-        ``datetime.timestamp()``, so a value equals the one the naive datetime gave.
+        On a legacy clock it is computed as whole seconds plus ``microseconds / 1e6``, the
+        formula of ``datetime.timestamp()``, so a value equals the one the naive datetime gave.
         """
-        if offset_ms is None or self.day is None or not 0 <= offset_ms < DAY_MS:
+        if offset_ms is None:
+            return None
+        if self.start_ms is not None:
+            return (self.start_ms + offset_ms) / 1000
+        if self.day is None or not 0 <= offset_ms < DAY_MS:
             return None
         whole, us = divmod(round(offset_ms * 1000), 1_000_000)
         if self.origin_s is not None:
@@ -163,12 +212,28 @@ class SessionClock:
         local = datetime.combine(self.day, time(h, rest // 60, rest % 60))
         return int(local.timestamp()) + us / 1e6
 
+    def offset_of(self, epoch_s: float) -> float | None:
+        """Where the instant ``epoch_s`` sits on this clock, in ms: the inverse of
+        :meth:`epoch_s`.
+
+        On a legacy clock it is the milliseconds since the session day's local midnight, read
+        in this machine's zone (a later day adds whole days).
+        """
+        if self.start_ms is not None:
+            return epoch_s * 1000 - self.start_ms
+        if self.day is None:
+            return None
+        local = datetime.fromtimestamp(epoch_s, UTC).astimezone().replace(tzinfo=None)
+        days = (local.date() - self.day).days
+        whole = (local.hour * 60 + local.minute) * 60 + local.second
+        return days * DAY_MS + whole * 1000 + local.microsecond / 1000
+
     def instant(self, offset_ms: float | None) -> datetime | None:
         """The UTC instant of ``offset_ms``, or None."""
         return as_instant(self.epoch_s(offset_ms))
 
     def read(self, raw: Any) -> tuple[float | None, float | None]:
-        """``(offset_ms, epoch_s)`` of a stored ``time``: both answers from one parse.
+        """``(offset_ms, epoch_s)`` of a stored legacy ``time``: both answers from one parse.
 
         The loader calls this once per row, so the canonical ``HH:MM:SS.mmm`` takes a path with
         integer arithmetic and a memo of each ``HH:MM`` the session holds. Equal to
@@ -188,12 +253,66 @@ class SessionClock:
                 if 0 <= s < 60 and ms >= 0:
                     whole = minute + s
                     return float(whole * 1000 + ms), (self.origin_s + whole) + ms * 1000 / 1e6
-        offset = parse_offset_ms(raw)
+        offset = self.offset_ms(raw)
         return offset, self.epoch_s(offset)
 
     def epoch_of(self, raw: Any) -> float | None:
         """The epoch second of a stored ``time`` or ``at`` (both questions at once)."""
-        return self.epoch_s(parse_offset_ms(raw))
+        return self.epoch_s(self.offset_ms(raw))
+
+    # -- writing ---------------------------------------------------------------------------
+
+    def stamp(self, at: float | datetime | None = None) -> int:
+        """The ``t_ms`` (or ``at_ms``) of something acquired ``at`` (epoch seconds, a datetime,
+        or now): the whole milliseconds since ``start``.
+
+        A clock correction that moves the system clock back before ``start`` gives 0, the
+        smallest offset the format holds. A naive datetime is local wall time.
+        """
+        if self.start_ms is None:
+            raise ValueError("a legacy session clock writes no offsets")
+        return max(0, _epoch_ms(at) - self.start_ms)
+
+    def header(self) -> dict[str, str]:
+        """The session fields of a UTC clock: ``date`` (UTC, names the file) and ``start``."""
+        if self.start_ms is None or self.day is None:
+            raise ValueError("a legacy session clock has no start")
+        return {"date": self.day.isoformat(), "start": format_start(self.start_ms)}
+
+
+def _stored_ms(raw: Any) -> float | None:
+    """A stored ``t_ms``/``at_ms``/``until_ms`` as a float, or None when absent or invalid."""
+    if type(raw) is int and raw >= 0:
+        return float(raw)
+    return None
+
+
+def _epoch_ms(at: float | datetime | None) -> int:
+    if at is None:
+        at = _time.time()
+    if isinstance(at, datetime):
+        at = at.timestamp()
+    return round(at * 1000)
+
+
+def format_start(epoch_ms: int) -> str:
+    """A session ``start``: ISO 8601 UTC with milliseconds and a ``Z``."""
+    moment = datetime.fromtimestamp(epoch_ms // 1000, UTC)
+    return f"{moment:%Y-%m-%dT%H:%M:%S}.{epoch_ms % 1000:03d}Z"
+
+
+def parse_start(raw: Any) -> int | None:
+    """The epoch millisecond of a stored ``start``, or None when it is not one."""
+    if type(raw) is not str or not _START_RE.match(raw):
+        return None
+    try:
+        moment = datetime.strptime(raw[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return int(moment.timestamp()) * 1000 + int(raw[20:23])
+
+
+_START_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
 
 
 def as_instant(epoch_s: float | None) -> datetime | None:
@@ -267,8 +386,37 @@ def legacy_clock(day: date | None) -> SessionClock:
     return SessionClock(day, int(midnight.timestamp()))
 
 
+def utc_clock(start_ms: int) -> SessionClock:
+    """The clock of a UTC session that started at the epoch millisecond ``start_ms``."""
+    clock = _utc_clocks.get(start_ms)
+    if clock is None:
+        day = datetime.fromtimestamp(start_ms // 1000, UTC).date()
+        clock = _utc_clocks[start_ms] = SessionClock(day, start_ms=start_ms)
+    return clock
+
+
+_utc_clocks: dict[int, SessionClock] = {}
+
+
+def open_clock(at: float | datetime | None = None) -> SessionClock:
+    """Open the clock of a new recording that starts ``at`` (epoch seconds, a datetime, or now).
+
+    The writer seam: every producer of a session opens its clock here, stores
+    :meth:`SessionClock.header` on the session and :meth:`SessionClock.stamp` on each row.
+    """
+    start_ms = _epoch_ms(at)
+    return SessionClock(datetime.fromtimestamp(start_ms // 1000, UTC).date(), start_ms=start_ms)
+
+
 def session_clock(session: Mapping[str, Any]) -> SessionClock:
-    """The clock of a stored session (or of any row that carries its session's ``date``)."""
+    """The clock of a stored session, or of a loaded row (which carries ``session_start``)."""
+    raw = session.get("start")
+    if raw is None:
+        raw = session.get("session_start")
+    if raw:
+        start_ms = parse_start(raw)
+        if start_ms is not None:
+            return utc_clock(start_ms)
     return legacy_clock(parse_day(session.get("date")))
 
 

@@ -24,6 +24,7 @@ Selection rules (each one a regression that once misreported a gap):
   PID that also answers live keeps only its live replies.
 """
 
+import math
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -140,7 +141,7 @@ def _nrc_code(pid: str, payload: str) -> int | None:
 
 @dataclass
 class _Session:
-    order: tuple[str, str, str, int]
+    order: tuple[str, float, str, int]
     meta: Mapping
     # pid -> length -> every payload of that length
     by_length: dict[PidKey, dict[int, list[str]]] = field(default_factory=dict)
@@ -173,15 +174,15 @@ def select_captures(
     """
 
     sessions: dict[tuple, _Session] = {}
-    first_time: dict[tuple, str] = {}
+    first_time: dict[tuple, float] = {}
     nrcs: dict[PidKey, list[tuple[tuple, int]]] = {}
     for e in entries:
         path = str(e.get("_path") or e.get("file") or "")
         skey = (path, int(e.get("_session_idx") or 0))
-        t = str(e.get("time") or "")
-        if t and (skey not in first_time or t < first_time[skey]):
+        t = entry_epoch(e)
+        if t is not None and (skey not in first_time or t < first_time[skey]):
             first_time[skey] = t
-        sess = sessions.setdefault(skey, _Session(order=("", "", path, skey[1]), meta=e))
+        sess = sessions.setdefault(skey, _Session(order=("", -math.inf, path, skey[1]), meta=e))
         payload = (e.get("payload") or "").replace(" ", "")
         if not payload:
             continue
@@ -205,7 +206,7 @@ def select_captures(
         sess.by_length.setdefault(pkey, {}).setdefault(len(payload) // 2, []).append(payload)
 
     for skey, sess in sessions.items():
-        sess.order = (str(sess.meta.get("date") or ""), first_time.get(skey, ""), *skey)
+        sess.order = (str(sess.meta.get("date") or ""), first_time.get(skey, -math.inf), *skey)
     ordered = sorted(sessions.values(), key=lambda s: s.order)
 
     out = CoverageCaptures()

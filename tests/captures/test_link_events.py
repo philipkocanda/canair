@@ -117,17 +117,17 @@ EVENTS = (
 
 class TestReaders:
     def test_gap_intervals_skips_instants(self):
-        assert gap_intervals(EVENTS) == [(50410.0, 50470.0), (51000.0, None)]
+        assert gap_intervals(EVENTS) == [(50_410_000.0, 50_470_000.0), (51_000_000.0, None)]
 
     def test_in_closed_gap_is_strict_and_ignores_open_gaps(self):
         gaps = gap_intervals(EVENTS)
-        assert in_closed_gap(gaps, 50420.0)
-        assert not in_closed_gap(gaps, 50410.0)  # the last answer itself
-        assert not in_closed_gap(gaps, 50470.0)  # the first answer after
-        assert not in_closed_gap(gaps, 52000.0)  # inside an open gap: undecidable
+        assert in_closed_gap(gaps, 50_420_000.0)
+        assert not in_closed_gap(gaps, 50_410_000.0)  # the last answer itself
+        assert not in_closed_gap(gaps, 50_470_000.0)  # the first answer after
+        assert not in_closed_gap(gaps, 52_000_000.0)  # inside an open gap: undecidable
 
     def test_summarize_measures_an_open_gap_to_the_session_end(self):
-        summary = summarize(EVENTS, session_end=51030.0)
+        summary = summarize(EVENTS, session_end=51_030_000.0)
         assert set(summary) == {"disconnect", "resync"}
         assert summary["disconnect"].count == 2
         assert summary["disconnect"].seconds == 90.0
@@ -344,6 +344,11 @@ class TestSegmentRotation:
         assert [r["type"] for r in rows] == ["meta", "event"]
 
 
+def _stored(event):
+    """A loaded event without the clock fields the loader adds."""
+    return {k: v for k, v in event.items() if not k.endswith("_ms")}
+
+
 def _session(events, times=("14:00:00.000", "14:05:00.000")):
     return {
         "date": DAY,
@@ -366,7 +371,7 @@ class TestSessionsView:
         entries = flatten_session(
             tmp_path / f"{DAY}.json", 0, _session(events), rx_index={}, profile=active()
         )
-        assert entries[0]["session_link_events"] == events
+        assert [_stored(e) for e in entries[0]["session_link_events"]] == events
         cmd_sessions(entries)
         out = capsys.readouterr().out
         assert "gaps:" in out
@@ -382,7 +387,8 @@ class TestSessionsView:
             tmp_path / f"{DAY}.json", 0, _session(events), rx_index={}, profile=active()
         )
         cmd_sessions(entries, as_json=True)
-        assert json.loads(capsys.readouterr().out)[0]["link_events"] == events
+        out = json.loads(capsys.readouterr().out)[0]["link_events"]
+        assert [_stored(e) for e in out] == events
 
     def test_a_session_without_events_prints_no_gaps_line(self, tmp_path, capsys):
         from canair.captures.store import flatten_session
@@ -526,6 +532,7 @@ def parse_key(raw: str) -> float:
 
     key = parse_time_key(raw)
     assert key is not None
+    key *= 1000  # ms on a legacy session clock
     return key
 
 
@@ -754,23 +761,26 @@ class TestInferredGaps:
     def _times(self, *secs):
         return [_at(s).strftime("%H:%M:%S.%f")[:-3] for s in secs]
 
+    def _offsets(self, *secs):
+        return [parse_key(t) for t in self._times(*secs)]
+
     def test_a_long_hole_in_a_keep_all_session_is_inferred(self):
         from canair.captures.inferred_gaps import infer_gaps
 
-        times = self._times(*range(0, 20, 2), 200, 202)
+        times = self._offsets(*range(0, 20, 2), 200, 202)
         assert infer_gaps(times) == [(parse_key("14:00:18"), parse_key("14:03:20"))]
 
     def test_run_length_sessions_and_short_sessions_infer_nothing(self):
         from canair.captures.inferred_gaps import infer_gaps
 
-        times = self._times(*range(0, 20, 2), 200)
+        times = self._offsets(*range(0, 20, 2), 200)
         assert infer_gaps(times, keep_mode="changes") == []
-        assert infer_gaps(self._times(0, 200)) == []
+        assert infer_gaps(self._offsets(0, 200)) == []
 
     def test_a_recorded_gap_explains_the_hole(self):
         from canair.captures.inferred_gaps import infer_gaps
 
-        times = self._times(*range(0, 20, 2), 200, 202)
+        times = self._offsets(*range(0, 20, 2), 200, 202)
         events = [{"at": "14:00:18.000", "until": "14:03:20.000", "kind": "disconnect"}]
         assert infer_gaps(times, events) == []
 
@@ -778,7 +788,7 @@ class TestInferredGaps:
         from canair.captures.inferred_gaps import infer_gaps
 
         # One PID polled once a minute: a two-minute hole is not ten times its spacing.
-        assert infer_gaps(self._times(*range(0, 600, 60), 720)) == []
+        assert infer_gaps(self._offsets(*range(0, 600, 60), 720)) == []
 
     def test_sessions_view_prints_inferred_gaps(self, tmp_path, capsys):
         from canair.captures.store import flatten_session
@@ -801,6 +811,7 @@ class TestStepGaps:
         return {
             "_path": "x.json",
             "_session_idx": 0,
+            "date": DAY,
             "ecu": "BMS",
             "ecu_addr": rx,
             "pid": pid,

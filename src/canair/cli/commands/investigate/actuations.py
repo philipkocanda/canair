@@ -15,16 +15,23 @@ from canair.captures.actuations import Actuation, actuations_in, describe
 from canair.cli.profile_context import active
 from canair.ecus.registry import build_rx_index, ecu_name_from_ref
 from canair.render import ansi
+from canair.render.clock import display_wall
 
 
 def actuation_marks(captures: Sequence[Any]) -> list[tuple[datetime, str, Actuation]]:
-    """``(when, ECU name, entry)`` for every actuation of the sessions ``captures`` are from."""
+    """``(when, ECU name, entry)`` for every actuation of the sessions ``captures`` are from.
+
+    ``when`` is the display zone's wall clock, the clock the edge timeline reads.
+    """
     pairs = actuations_in(captures)
     if not pairs:
         return []
     profile = active()
     rx_index = build_rx_index(profile=profile)
-    return [(when, ecu_name_from_ref(a["rx"], rx_index, profile=profile), a) for when, a in pairs]
+    return [
+        (display_wall(when), ecu_name_from_ref(a["rx"], rx_index, profile=profile), a)
+        for when, a in pairs
+    ]
 
 
 def mark_line(when: datetime, ecu: str, entry: Actuation) -> str:

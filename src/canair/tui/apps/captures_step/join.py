@@ -16,9 +16,9 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
-from canair.captures.dates import entry_datetime
+from canair.captures.dates import entry_datetime, entry_epoch
 from canair.captures.entries import capture_key
 from canair.captures.types import CaptureEntry
 from canair.render.clock import display_wall
@@ -87,39 +87,41 @@ def build_join_frames(
     lacking a usable timestamp (as in :mod:`canair.analysis.align`).
     """
     per_key: dict[tuple[str, str], list[int]] = {k: [] for k in keys}
-    dts: dict[int, datetime] = {}
+    ats: dict[int, float] = {}
     n_no_time = 0
     for idx, e in enumerate(captures):
         bucket = per_key.get(capture_key(e))
         if bucket is None:
             continue
-        dt = capture_time(e)
-        if dt is None:
+        at = entry_epoch(e)
+        if at is None:
             n_no_time += 1
             continue
-        dts[idx] = dt
+        ats[idx] = at
         bucket.append(idx)
 
     for bucket in per_key.values():
-        bucket.sort(key=lambda i: dts[i])
+        bucket.sort(key=lambda i: ats[i])
     # Epoch floats per key for the bisect join (parallel to per_key's lists).
-    epochs = {k: [dts[i].timestamp() for i in idxs] for k, idxs in per_key.items()}
+    epochs = {k: [ats[i] for i in idxs] for k, idxs in per_key.items()}
 
     # Union of every timestamp, ordered by time then key order for a stable
     # anchor sequence when two keys share an instant.
     key_order = {k: n for n, k in enumerate(keys)}
-    anchors = sorted(dts, key=lambda i: (dts[i], key_order.get(capture_key(captures[i]), 0)))
+    anchors = sorted(ats, key=lambda i: (ats[i], key_order.get(capture_key(captures[i]), 0)))
 
     frames: list[JoinFrame] = []
     prev: tuple[int | None, ...] | None = None
     for a in anchors:
-        t = dts[a].timestamp()
+        t = ats[a]
         row = tuple(
             per_key[k][pos] if (pos := _nearest_within(epochs[k], t, tol_s)) is not None else None
             for k in keys
         )
         if row == prev:
             continue
-        frames.append(JoinFrame(anchor_dt=dts[a], indices=row))
+        frames.append(
+            JoinFrame(anchor_dt=display_wall(datetime.fromtimestamp(t, UTC)), indices=row)
+        )
         prev = row
     return frames, n_no_time

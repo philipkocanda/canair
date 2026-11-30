@@ -19,6 +19,7 @@ from typing import Any
 
 from rich.text import Text
 
+from canair.captures.dates import entry_time_text
 from canair.captures.entries import capture_key
 from canair.captures.store import NO_DEFS, PidDefs
 from canair.captures.types import CaptureEntry
@@ -128,7 +129,7 @@ def capture_block_text(
         out.append(f"  {pos}", style=styles.MUTED)
     out.append("\n")
 
-    ts = e.get("time") or e.get("date") or ""
+    ts = entry_time_text(e) or e.get("date") or ""
     out.append(f"    {ts}", style=styles.HEADING)
     meta = Text()
     st = _join_states(e.get("vehicle_states"))
@@ -158,7 +159,7 @@ def capture_block_text(
         return out
 
     # Byte-index ruler (opt-in), aligned with the hex byte columns below.
-    prev_ts = (prev.get("time") or prev.get("date") or "") if prev else ""
+    prev_ts = (entry_time_text(prev) or prev.get("date") or "") if prev else ""
     max_ts = max(len(ts), len(prev_ts))
     if rulers and n_bytes:
         out.append(render_byte_rulers(display, rows, prefix_width=8 + max_ts, map_bytes=map_bytes))

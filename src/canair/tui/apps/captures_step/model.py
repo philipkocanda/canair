@@ -29,6 +29,7 @@ from typing import Any
 
 from rich.text import Text
 
+from canair.captures.dates import entry_time_text
 from canair.captures.entries import (
     capture_key,
     dedupe_payloads,
@@ -38,9 +39,11 @@ from canair.captures.entries import (
     key_index,
     key_ordinals,
     prev_same_index,
+    session_span,
 )
 from canair.captures.store import (
     PidDefs,
+    capture_order,
     entry_path,
     load_all_captures,
     load_ecu_index,
@@ -275,7 +278,7 @@ class StepModel:
         caps: list[CaptureEntry] = []
         for k in self.keys:
             caps.extend(self.index.get(k, ()))
-        caps.sort(key=lambda e: (str(e.get("date", "")), str(e.get("time", ""))))
+        caps.sort(key=capture_order)
         if not self.show_all:
             caps = dedupe_payloads(caps)
 
@@ -389,11 +392,7 @@ class StepModel:
             if not reachable and not noted:
                 hidden += 1
                 continue
-            times = [t for t in g["times"] if t]
-            span = ""
-            if times:
-                lo, hi = min(times).split(".")[0], max(times).split(".")[0]
-                span = lo if lo == hi else f"{lo}-{hi}"
+            span = session_span(g)
             states = _join_states(g["vehicle_states"])
             notes = len(noted)
             detail = f"{g['n']} caps"
@@ -429,7 +428,7 @@ class StepModel:
             session=sid,
             is_note=True,
             label=_one_line(str(e.get("notes") or "")),
-            detail=f"{str(e.get('time') or '—').split('.')[0]}  {key[0]}:{key[1]}",
+            detail=f"{entry_time_text(e, ms=False, missing='—')}  {key[0]}:{key[1]}",
             ref=capture_ref(e, profile=self.profile),
             key=key,
             blocked=self._note_block(e),

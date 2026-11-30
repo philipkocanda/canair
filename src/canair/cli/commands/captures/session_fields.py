@@ -36,6 +36,7 @@ from canair.captures.session_edit import (
 )
 from canair.cli.profile_context import active
 from canair.render import messages
+from canair.render.clock import format_epoch
 from canair.transport.config import TRANSPORTS
 from canair.variants import load_variants
 
@@ -125,7 +126,7 @@ def cmd_set_field(
             "session_idx": g["session_idx"],
             "date": g["date"],
             "label": g["label"],
-            "times": g["times"],
+            "times": [format_epoch(t, "%H:%M:%S.%f")[:-3] for t in g["epochs"]],
             "recorded": g.get(field.key) or "",
             "new": value,
             "will_write": (g.get(field.key) or "") != value,
