@@ -1,7 +1,8 @@
 # Analysis commands: processor time and memory
 
-Status: **in progress** (2026-11-30): groups 1 to 5, item 7 and item 9 are built, see "Built".
-Open: item 12 (columnar series, needs decision 3 and a design note) and item 15 (needs decision 4).
+Status: **in progress** (2026-11-30): groups 1 to 5, items 7, 9 and 15 are built, see "Built".
+Open: item 12 (columnar series). Decision 3 was answered "measure first"; the numbers are in
+"Item 12: what the series hold", and the build decision and the design note follow from them.
 Written from a profiling pass over the offline analysis commands on
 `profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was sent to the
 car. The reason for the pass: the commands run slowly on less powerful hardware.
@@ -155,8 +156,53 @@ What is not verified: `hunt`, `align` and `decode --corr` over the full store (o
 covers `files_in_window`, not a real overlay); hardware weaker than this machine; and the
 `investigate can` and `correlate can` paths (domain B), which `tie_value` also touches.
 
-What is next: measure `investigate --bits` again and write the design note for item 12 (columnar
-series); item 15; plumb `window` into `coverage` if a scoped run of it matters.
+What is next: decide on item 12 from "Item 12: what the series hold", then write its design note;
+plumb `window` into `coverage` if a scoped run of it matters.
+
+### Item 15: the YAML loader in `canair --version` (`4edd8a75`)
+
+Decision 4 was answered: a line in the build information, and the install page. `canair --version`
+prints a second line, `yaml: libyaml (C loader)` or `yaml: pure Python, no libyaml (slower
+reads; see docs/getting-started/install.md)`. The first line is unchanged.
+`core/yaml_io.py::loader_summary` reads the loader that `safe_load` uses, so the line cannot say
+something else than what runs.
+`docs/getting-started/install.md` has a section "Check which YAML loader you have". The
+loader is imported at parser-build time like the other `cli/` imports: no deferred import was
+added, and no baseline changed.
+
+What I found about the cause, which the install page does not claim more than: PyYAML 6.0.3 here is
+a `cp315-cp315-macosx_27_0_arm64` wheel that was built locally (there is no prebuilt wheel for
+Python 3.15), and it has no `yaml._yaml`. Homebrew's `yaml.h` is in `/opt/homebrew/include`, so the
+build did not find libyaml although it is installed. I did not rebuild PyYAML, so I did not verify
+which flag makes the build find it. That stays open.
+
+### Item 12: what the series hold (measured, not built)
+
+`investigate uds BMS 2101 --bits --until 2026-11-29`, counted when `best_partners` starts:
+
+| What | Value |
+|---|---|
+| Target series, with their samples | 373, 6,726,682 |
+| Anchor series, with their samples | 628, 4,554,684 |
+| Live `TimePoint` objects | 11,297,504 (the two sums, so every sample is alive at once) |
+| Peak memory when `best_partners` starts / at the end | 2.39 GB / 3.0 GB |
+
+A micro-benchmark of one million samples on this Python (3.15.2, arm64): a `TimePoint` with its
+value float costs about 104 bytes, and the two lists of `prepare_series` about 16 bytes more per
+sample, plus a temporary sorted list while it builds. One `array('d')` value column would cost 8
+bytes per sample, and a `bytes` column of bit values 1. Applied to 11.3 million samples that is
+roughly 1.3 GB of the 3.0 GB peak. This is an estimate from the benchmark, not a measured run.
+
+What the design note has to settle, in this order:
+
+1. **A cheaper first try.** `prepare_series` already copies the clock and the values into lists.
+   If a series' points can be dropped once it is prepared, the 56-byte `TimePoint` and its list
+   slot go (about 0.7 GB of the estimate) with no change to the type the functions exchange. I did
+   not check which callers read the points after preparing.
+2. **The column type.** One clock and one hold vector per PID (the clock exists as
+   `LoadedPid.epochs`), and one column per signal: `array('d')`, or `bytes` for a bit.
+3. **The gate.** The same six reports of "Verification", byte-identical, plus a test that the
+   column form returns the same joins as the point form.
 
 Choices made while building group 4:
 
@@ -356,9 +402,10 @@ Each item keeps every report byte-identical.
 
 14. **Memoise `load_states`** (E2) per profile cache key, cleared by the editor that writes
     `vehicle_states.yaml`, in the way `ecus/pids.py` clears its cache.
-15. **Make the slow YAML loader visible** (E1). Show the loader in the build information that
-    `canair --version` prints, and name libyaml in the install page. A cache of the parsed ECU
-    definitions is a later option if the loader stays slow on the target hardware.
+15. **Make the slow YAML loader visible** (E1). **Built**, see "Item 15". Show the loader in the
+    build information that `canair --version` prints, and name libyaml in the install page. A
+    cache of the parsed ECU definitions is a later option if the loader stays slow on the target
+    hardware.
 
 ## Recommended order and grouping
 
@@ -374,8 +421,8 @@ capture-clock plan" says otherwise.
 | 4 | 10, 11, and the `slots=True` step of 12 | **done**, `db315787` | Small, identical output, and independent of the capture-clock plan. | Group 1 |
 | 5 | 13 | **done**, `f5fbb9b1` | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
 | 6 | 9, then 7 | **done** (9 in clock stage 1, 7 in `4b8728d0`) | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
-| 7 | 12 | open | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
-| Any time | 15 | needs decision 4 | It touches only the version output and the docs. | – |
+| 7 | 12 | measured, build open | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
+| Any time | 15 | **done**, `4edd8a75` | It touches only the version output and the docs. | – |
 
 The reasons for the grouping:
 
@@ -500,5 +547,8 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
    Decided 2026-11-30: accept. It lands after stage 3 of the capture-clock plan.
 2. ~~Item 5: tuples for the shared session values, or shared lists with a test?~~ Decided in
    `ca982dfc`: shared lists, guarded by `tests/contracts/test_shared_row_values.py`.
-3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now?
-4. Item 15: a line in the build information, a note on stderr, or the docs only?
+3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now? **Answered
+   2026-11-30: measure first.** The numbers are in "Item 12: what the series hold". The build
+   decision is open.
+4. ~~Item 15: a line in the build information, a note on stderr, or the docs only?~~ Decided
+   2026-11-30: a line in `canair --version` plus the install page. Built in `4edd8a75`.
