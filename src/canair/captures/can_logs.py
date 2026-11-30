@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass, field
-from datetime import date as _date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -206,13 +206,15 @@ def _iter_gvret(path: Path):
 
 
 def _epoch_to_date(ts: float | None) -> str | None:
-    """A log's date from an *absolute* first-frame epoch, or None for relative ts.
+    """A log's UTC date from an *absolute* first-frame epoch, or None for relative ts.
 
     Many logs use relative timestamps (start at 0); only treat a plausibly
-    absolute epoch (>= 2001-09-09) as a date so the index stays deterministic.
+    absolute epoch (>= 2001-09-09) as a date so the index stays deterministic. An epoch is
+    an instant, so the date is the UTC one, as a UTC session's ``date`` is, and it does not
+    depend on the zone of the machine.
     """
     if ts and ts > 1_000_000_000:
-        return _date.fromtimestamp(ts).isoformat()
+        return datetime.fromtimestamp(ts, UTC).date().isoformat()
     return None
 
 

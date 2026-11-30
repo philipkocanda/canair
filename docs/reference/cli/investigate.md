@@ -159,7 +159,9 @@ options:
   --independent-of-file FILE
                         Like --independent-of, but the driver is an external
                         timestamp,value CSV (mutually exclusive with
-                        --independent-of)
+                        --independent-of). A timestamp is an epoch or ISO 8601
+                        with a zone, used as it is; one with no zone is read
+                        in the display zone (display.timezone)
   --json                Machine-readable output
   --top N               In a corpus/ECU sweep (ECU or PID omitted): cap the
                         ranked summary to the top N rows (default 40; 0 = no

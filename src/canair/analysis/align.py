@@ -37,6 +37,7 @@ from canair.captures.types import CaptureEntry
 from canair.expression import evaluate_expression
 from canair.profile.model import Profile
 from canair.query import parse_query
+from canair.render.clock import wall_epoch
 from canair.uds.byteindex import payload_to_wican_bytes as _payload_to_wican_bytes
 from canair.variants.tags import require_one_revision
 
@@ -490,14 +491,12 @@ def _parse_reference_timestamp(raw: str) -> float | None:
 
     Accepts ISO-8601 (``2026-07-22T09:06:37`` / ``…09:06:37.007`` / with a space),
     ``YYYY-MM-DD HH:MM:SS[.fff]``, and epoch seconds (``1753171597`` /
-    ``1753171597.5``). An ISO string with no zone is local wall clock, as a legacy capture's
-    time is. Returns ``None`` when nothing parses (e.g. a header cell).
+    ``1753171597.5``). An epoch and a zoned ISO string name an instant. An ISO string with no
+    zone is wall time in the display zone. Returns ``None`` when nothing parses (a header).
     """
     raw = raw.strip()
     if not raw:
         return None
-    # Epoch seconds (bare number). A tiny/relative value still parses here and
-    # simply won't align to wall-clock captures — that is the documented caveat.
     try:
         epoch = float(raw)
     except ValueError:
@@ -508,7 +507,10 @@ def _parse_reference_timestamp(raw: str) -> float | None:
         except (OverflowError, OSError, ValueError):
             return None
     try:
-        return as_epoch_s(datetime.fromisoformat(raw))
+        moment = datetime.fromisoformat(raw)
+        if moment.tzinfo is not None:
+            return as_epoch_s(moment)
+        return wall_epoch(moment.replace(microsecond=0)) + moment.microsecond / 1e6
     except (OverflowError, OSError, ValueError):
         return None
 
@@ -525,10 +527,10 @@ def load_reference_file(
     later unparseable row is dropped. The series is fed through the *same*
     nearest-timestamp join as an in-capture ``ECU:PID:PARAM`` reference.
 
-    **The timestamps must be on the same absolute wall clock as the captures**
-    (session ``date`` + ``time``). A relative/zero-based log (many raw-CAN
-    exporters start at 0) will parse but join to nothing — the caller reports the
-    realised ``n`` so that shows up as ``n=0`` rather than a silent empty result.
+    **The timestamps must be real times.** An epoch or a zoned timestamp joins to the
+    captures' instants as it is, and one with no zone is read in the display zone. A
+    zero-based log (many raw-CAN exporters start at 0) parses but joins to nothing; the
+    caller reports ``n`` so that shows as ``n=0``, not a silent empty result.
 
     Returns ``(series, label)``. Raises :class:`ValueError` when the file can't be
     read or yields no usable ``(timestamp, value)`` rows.
@@ -555,20 +557,18 @@ def load_reference_file(
     if not out:
         raise ValueError(
             f"reference file {p} has no usable 'timestamp,value' rows "
-            "(expected an absolute-clock timestamp in column 1 and a number in column 2)"
+            "(expected an epoch or ISO 8601 timestamp in column 1 and a number in column 2)"
         )
     out.sort(key=lambda tp: tp.ts)
-    # A log whose timestamps are all pre-2000 is almost certainly relative /
-    # zero-based (many raw-CAN exporters start at t=0), which won't align to the
-    # captures' absolute wall clock — warn rather than silently join to nothing.
-    latest = out[-1].dt.astimezone().replace(tzinfo=None)
+    # All timestamps pre-2000: almost certainly zero-based, so it joins to nothing. Warn.
+    latest = out[-1].dt
     if latest.year < 2000:
         import sys
 
         print(
             f"warning: reference file {p.name} timestamps look relative/zero-based "
-            f"(latest is {latest.isoformat()}); it must be on the captures' absolute "
-            "clock or the join yields n=0.",
+            f"(latest is {latest.isoformat()}); it needs real times (an epoch, or a "
+            "timestamp with a zone) or the join yields n=0.",
             file=sys.stderr,
         )
     return out, label or p.name

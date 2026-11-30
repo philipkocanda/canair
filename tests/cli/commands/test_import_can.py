@@ -7,6 +7,7 @@ Ioniq-28 arbitration IDs (tests/fixtures/can/) plus formats generated in-test.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -76,6 +77,20 @@ class TestImportLog:
         assert "date" not in res.entry
         assert res.stored_path.exists()
         assert res.stored_path.parent == temp_profile.can_dir
+
+    @pytest.mark.parametrize("zone", ["Europe/Amsterdam", "UTC", "America/New_York", "Asia/Tokyo"])
+    def test_absolute_epoch_gives_the_utc_date(self, temp_profile, tmp_path, monkeypatch, zone):
+        # 2026-10-25T23:30Z is already the 26th in Amsterdam and Tokyo.
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+        try:
+            log = tmp_path / "wall.log"
+            log.write_text("(1792971000.000000) can0 220#0100000000000000\n")
+            res = can_logs.import_log(log, temp_profile)
+        finally:
+            monkeypatch.undo()
+            time.tzset()
+        assert res.entry["date"] == "2026-10-25"
 
     def test_index_written_and_valid(self, temp_profile):
         can_logs.import_log(FIXTURE, temp_profile, label="drive slice")

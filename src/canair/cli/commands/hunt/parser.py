@@ -139,7 +139,7 @@ examples:
   canair hunt AAF 2181 --against ESC:22C101:REAL_SPEED_KMH --promote WHEEL_SPEED_KMH
 
   # reference an EXTERNAL log (calibrated meter / GPS / grid-voltage export),
-  # joined by nearest timestamp on the captures' absolute clock
+  # joined by nearest timestamp (an epoch or a zoned timestamp is used as it is)
   canair hunt OBC 2101 --against-file grid_voltage.csv --state charging
 
   # confounder control: which byte tracks the grid once the IR-drop current is
@@ -168,8 +168,9 @@ tip: --against takes a known signal ECU:PID:PARAM (or a raw ECU:PID:EXPR). Use
         metavar="FILE",
         help="Reference from an external CSV (timestamp,value) instead of a bus "
         "signal — a calibrated meter log, GPS track, grid-voltage export. Joined "
-        "by nearest timestamp; the file must be on the same absolute clock as the "
-        "captures (relative/zero-based logs won't align)",
+        "by nearest timestamp. A timestamp is an epoch or ISO 8601 with a zone, used "
+        "as it is; one with no zone is read in the display zone (display.timezone). "
+        "A zero-based log won't align",
     )
     ref_group.add_argument(
         "--physical",
@@ -192,7 +193,8 @@ tip: --against takes a known signal ECU:PID:PARAM (or a raw ECU:PID:EXPR). Use
         dest="control_file",
         metavar="FILE",
         help="Like --control, but the nuisance signal is an external "
-        "timestamp,value CSV (mutually exclusive with --control)",
+        "timestamp,value CSV (mutually exclusive with --control). Timestamps are read "
+        "as for --against-file",
     )
     parser.add_argument(
         "--promote",

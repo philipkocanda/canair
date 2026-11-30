@@ -41,6 +41,11 @@ canair import can savvycan.csv         # SavvyCAN GVRET (.csv, auto-detected)
 canair captures can                    # list imported logs
 ```
 
+A frame log carries epoch seconds, and an epoch is a UTC instant. canair keeps it as one: the
+`date` of an imported log is the UTC date of its first frame, and a join to a reference file
+does not depend on the zone of your machine. A log with relative timestamps (they start at 0)
+gets no date and cannot join to a log on the wall clock.
+
 canair reads these formats: `.asc`, `.blf`, python-can `.csv`, candump `.log`, `.trc` and
 **SavvyCAN GVRET `.csv`**. canair detects GVRET from its header. To force it, use
 `--format gvret`.
