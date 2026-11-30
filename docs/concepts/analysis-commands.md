@@ -43,6 +43,10 @@ flowchart LR
 `captures` and `decode` are the "look at it" tools. `investigate`, `hunt` and `correlate` are the
 "reason about it" tools. **`align`** reads *several* signals side by side. The sequence
 `decode --try` → `pids upsert-param` → `decode --stats`/`--corr` is the define→verify loop.
+`decode --corr` prints `r` and the fit `y=1.0667·x+0.00`. `r` does not change with scale or offset,
+so `/64` and `/60` read the same `r`. Only the slope and intercept tell them apart: a right
+expression against a reference in the same unit has slope 1 and intercept 0. When both signals
+declare the same unit, the row also shows the mean and largest `|y-x|`.
 
 **`search`** answers a different question: *where is this text?* It needs no target at all. It
 scans every payload for a part number, version string, vehicle identification number (VIN) or byte

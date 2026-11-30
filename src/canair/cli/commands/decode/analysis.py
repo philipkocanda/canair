@@ -16,7 +16,7 @@ from canair.analysis.cross_signal import byte_state_buckets as _byte_state_bucke
 from canair.analysis.cross_signal import discriminability as _discriminability
 from canair.analysis.mirrors import DEFAULT_MIRROR_MATCH
 from canair.analysis.stats import correlation as _correlation
-from canair.analysis.stats import cramers_v
+from canair.analysis.stats import cramers_v, linear_fit, mean
 from canair.cli.profile_context import active
 from canair.expression.inspect_bytes import apply_transform
 from canair.expression.notation import ByteNotation, relabel_signal
@@ -201,6 +201,27 @@ def print_mirrors(
     print()
 
 
+def scale_check(
+    xs: list[float], ys: list[float], ref_unit: str | None, unit: str | None, method: str
+) -> str:
+    """`` fit y=1.0156·x+0.30`` and, for two signals in one unit, `` |y-x| mean 0.8 max 4.2``.
+
+    ``r`` does not change with scale or offset, so it cannot tell ``/64`` from ``/60``. The fit
+    and the absolute error can: against a reference in the same unit, a right expression has
+    slope 1, intercept 0 and a small error.
+    """
+    if method not in ("pearson", "spearman") or len(xs) < 3:
+        return ""
+    fit = linear_fit(xs, ys)
+    if fit is None:
+        return ""
+    note = f" fit y={fit[0]:.4f}·x{fit[1]:+.2f}"
+    if ref_unit and ref_unit == unit:
+        errors = [abs(y - x) for x, y in zip(xs, ys, strict=True)]
+        note += f" |y-x| mean {mean(errors):.2g} max {max(errors):.2g}"
+    return note
+
+
 def print_correlations(
     all_results: list[dict],
     param_names: list[str],
@@ -244,7 +265,7 @@ def print_correlations(
             # join_nearest(ref, cand): keep ref as the external signal
             xs, ys, n = join_nearest(cross_ref_series, local, tol_s=tol)
             r = _correlation(xs, ys, method)
-            rows.append((name, r, n))
+            rows.append((name, r, n, scale_check(xs, ys, None, None, method)))
         else:
             if transform and transform != "raw":
                 # delta/cumsum are order-sensitive: pair in time order, not
@@ -254,7 +275,17 @@ def print_correlations(
             else:
                 xs, ys = _paired(all_results, ref, name)
             r = _correlation(xs, ys, method)
-            rows.append((name, r, len(xs)))
+            same_unit = (parameters.get(ref) or {}).get("unit")
+            rows.append(
+                (
+                    name,
+                    r,
+                    len(xs),
+                    scale_check(
+                        xs, ys, same_unit, (parameters.get(name) or {}).get("unit"), method
+                    ),
+                )
+            )
     # Strongest absolute correlations first; undefined (None) last.
     rows.sort(key=lambda t: (t[1] is None, -abs(t[1]) if t[1] is not None else 0))
 
@@ -270,7 +301,7 @@ def print_correlations(
         header += f", nearest-join ≤{tol:g}s"
     header += f"){ansi.RESET}"
     print(header)
-    for name, r, n in rows:
+    for name, r, n, check in rows:
         mark = _mark_for(name, parameters, candidate_names)
         try_tag = f" {ansi.DIM}(try){ansi.RESET}" if name in candidate_names else ""
         if r is None:
@@ -278,6 +309,7 @@ def print_correlations(
             continue
         color = ansi.GREEN if abs(r) >= 0.7 else ansi.YELLOW if abs(r) >= 0.3 else ansi.DIM
         print(
-            f"    {mark} {name}{try_tag}  {color}r={r:+.3f}{ansi.RESET}  {ansi.DIM}n={n}{ansi.RESET}"
+            f"    {mark} {name}{try_tag}  {color}r={r:+.3f}{ansi.RESET}  "
+            f"{ansi.DIM}n={n}{check}{ansi.RESET}"
         )
     print()

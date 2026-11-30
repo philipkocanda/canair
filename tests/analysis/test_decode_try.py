@@ -1,5 +1,7 @@
 """Tests for decode.py --try candidate-expression parsing."""
 
+from typing import ClassVar
+
 import pytest
 
 from canair.analysis.cross_signal import discriminability as _discriminability
@@ -422,3 +424,25 @@ class TestFindMirrors:
         results = self._results(*payloads)
         assert ("B4", "B5") in self._pairs(calc.find_mirrors(results))
         assert not self._pairs(calc.find_mirrors(results, min_fraction=1.0))
+
+
+class TestScaleCheck:
+    XS: ClassVar[list[float]] = [float(v) for v in range(0, 3000, 100)]
+
+    def test_a_right_expression_has_slope_one_and_no_error(self):
+        note = analysis.scale_check(self.XS, list(self.XS), "rpm", "rpm", "pearson")
+        assert "fit y=1.0000·x+0.00" in note
+        assert "|y-x| mean 0 max 0" in note
+
+    def test_a_wrong_divisor_has_the_same_r_but_a_visible_error(self):
+        ys = [x * 64 / 60 for x in self.XS]  # /60 where /64 was right
+        note = analysis.scale_check(self.XS, ys, "rpm", "rpm", "pearson")
+        assert "fit y=1.0667·x+0.00" in note
+        assert "|y-x| mean" in note and "mean 0 " not in note
+
+    def test_no_error_is_printed_across_units(self):
+        note = analysis.scale_check(self.XS, [x / 100 for x in self.XS], "rpm", "V", "pearson")
+        assert "fit y=0.0100" in note and "|y-x|" not in note
+
+    def test_a_categorical_method_has_no_fit(self):
+        assert analysis.scale_check(self.XS, list(self.XS), "rpm", "rpm", "cramers_v") == ""
