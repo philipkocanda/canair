@@ -385,6 +385,36 @@ class TestInitialSelection:
         assert app.return_value == {"BMS": ["21F2"]}
 
     @pytest.mark.asyncio
+    async def test_adding_a_group_preserves_initial_pids_without_expanding_the_ecu(self):
+        index = _index()
+        for pid in ("2102", "2103", "2104"):
+            index["BMS"]["pids"][pid] = {
+                "parameters": {"cell_voltage": {}},
+                "status": "active",
+                "swept": True,
+            }
+        choices = build_choices(index)
+        groups = build_group_choices(
+            {"driving": Group("driving", "powertrain", ("BMS:2101", "BMS:2105", "VCU:2102"))},
+            choices,
+            profile=active(),
+        )
+        screen = MonitorSelectScreen(choices, groups, initial={"BMS": ["2101", "2105", "21F2"]})
+        app = MonitorSelectApp(choices, groups)
+        app.picker = screen
+
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await _press(pilot, "space", "enter")  # Add @driving to the initial selection.
+            assert set(screen._pids["BMS"]) == {"2101", "2105", "21F2"}
+            await _press(pilot, "enter")
+
+        assert app.return_value == {
+            "BMS": ["2101", "2105", "21F2"],
+            "VCU": ["2102"],
+        }
+
+    @pytest.mark.asyncio
     async def test_escape_on_step_one_never_quits_the_standalone_picker(self):
         app = MonitorSelectApp(build_choices(_index()))
         async with app.run_test(size=(100, 30)) as pilot:

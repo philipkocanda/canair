@@ -59,8 +59,9 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
     Step 1 offers the profile's saved ``@groups`` (rows prefixed ``@``) above its
     ECUs. Ticking a group ticks its member ECUs and seeds step 2 with the PIDs it
     names; an ECU ticked on its own gets its default sweep, and when both apply
-    the two are combined. ``initial`` opens the screen on an existing selection
-    (ECUs ticked, their PIDs carried into step 2 as they are).
+    the two are combined. ``initial`` opens the screen on an existing selection;
+    those PIDs remain selected when a group is added. Only explicitly ticking an
+    ECU row adds that ECU's default sweep.
 
     ``enter`` is bound with priority because the list itself would otherwise take
     it as a second toggle key; in the filter it just returns to the list.
@@ -130,7 +131,9 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
         self._include_static = include_static
         self._step = 1
         seed = {name: set(pids) for name, pids in (initial or {}).items() if name in self._by_name}
-        self._ecus: set[str] = {name for name, pids in seed.items() if pids}  # ticked directly
+        self._initial_pids = {name: set(pids) for name, pids in seed.items()}
+        self._ecus: set[str] = set(seed)  # checked on entry or directly selected
+        self._sweep_ecus: set[str] = set()  # ECU rows explicitly ticked by the user
         self._ticked_groups: set[str] = set()
         self._excluded: set[str] = set()  # unticked by hand although a group covers them
         self._pids: dict[str, set[str]] = {name: seed[name] for name in self._ecus}
@@ -262,10 +265,13 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
             name = str(value)
             if picked:
                 self._ecus.add(name)
+                self._sweep_ecus.add(name)
                 self._excluded.discard(name)
             else:
                 self._ecus.discard(name)
+                self._sweep_ecus.discard(name)
                 self._excluded.add(name)
+            self._pids.pop(name, None)
         else:
             name, pid = cast("tuple[str, str]", value)
             (self._pids[name].add if picked else self._pids[name].discard)(pid)
@@ -287,14 +293,12 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
             self._pids.pop(ecu, None)
 
     def _seed_pids(self, ecu: EcuChoice) -> set[str]:
-        seed: set[str] = set()
-        covered = False
+        seed = set(self._initial_pids.get(ecu.name, ())) if ecu.name in self._ecus else set()
         for name in self._ticked_groups:
             picks = self._groups[name].picks.get(ecu.name)
             if picks:
                 seed.update(picks)
-                covered = True
-        if ecu.name in self._ecus or not covered:
+        if ecu.name in self._sweep_ecus:
             seed.update(ecu.default_pids(self._include_static))
         return seed
 
