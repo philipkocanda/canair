@@ -33,7 +33,9 @@ A session has no id. Two notions of "the same session" are used together:
   it to one copy.
 * **Anchor** (:func:`session_anchor`) — the fields no editor ever rewrites: the
   session's ``date``, ``label`` and recording ``version``, plus its first
-  capture's ``time``, ``rx`` and ``pid``. The metadata editors (``--set-notes``,
+  capture's time, ``rx`` and ``pid``. The time is the session's ``start`` and the first
+  capture's ``t_ms`` on a session on the UTC clock, and the first capture's ``time`` on a
+  legacy one, so a legacy copy and a migrated copy of one recording do not pair. The metadata editors (``--set-notes``,
   ``--set-transport``, ``--set-state``, the state back-fills) and the repairs
   (``migrate-discover``, ``migrate-rx``, ``split-batched``, which keeps the first
   row's DID and time) all change a session's content but not its anchor. So a
@@ -59,7 +61,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from canair.captures.clock import session_clock
+from canair.captures.clock import format_start, parse_start, session_clock
 from canair.captures.io import capture_rx
 from canair.variants import tags as variant_tags
 
@@ -112,12 +114,19 @@ def session_anchor(session: Any) -> str | None:
             str(session.get("date") or ""),
             str(session.get("label") or ""),
             str(session.get("version") or ""),
-            str(first.get("time") or ""),
+            _anchor_time(session, first),
             capture_rx(first),
             str(first.get("pid") or ""),
         ],
         ensure_ascii=False,
     )
+
+
+def _anchor_time(session: dict, first: dict) -> str:
+    """The time slot of an anchor: ``start+t_ms`` (a UTC session) or the legacy ``time``."""
+    if session.get("start") is not None:
+        return f"{session.get('start')}+{first.get('t_ms', '')}"
+    return str(first.get("time") or "")
 
 
 def unique_anchors(sessions: list[Any]) -> dict[str, int]:
@@ -150,10 +159,21 @@ def _sessions(doc: Any) -> list[dict]:
 
 
 def _first_time(session: dict) -> str:
-    """First capture timestamp of a session, for chronological ordering."""
+    """First capture timestamp of a session, for chronological ordering.
+
+    A UTC session's is the ISO 8601 instant of its first capture, so two of them sort by
+    time. A legacy one's is its stored time of day. Both are plain strings, so the order
+    never depends on the machine's zone.
+    """
     caps = session.get("captures")
     if isinstance(caps, list) and caps and isinstance(caps[0], dict):
-        return str(caps[0].get("time") or "")
+        first = caps[0]
+        if session.get("start") is not None:
+            start_ms, offset = parse_start(session.get("start")), first.get("t_ms")
+            if start_ms is None or type(offset) is not int:
+                return str(session.get("start") or "")
+            return format_start(start_ms + offset)
+        return str(first.get("time") or "")
     return ""
 
 

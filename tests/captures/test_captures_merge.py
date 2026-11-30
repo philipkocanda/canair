@@ -374,3 +374,43 @@ class TestMergeEdges:
         forward = captures_merge.merge_documents(_doc(), _doc(x), _doc(y))
         backward = captures_merge.merge_documents(_doc(), _doc(y), _doc(x))
         assert forward == backward
+
+
+def _utc_session(label, start, t_ms, *, notes=None):
+    session = {
+        "date": start[:10],
+        "start": start,
+        "label": label,
+        "captures": [{"rx": "0x7EC", "pid": "2101", "payload": "6101AA", "t_ms": t_ms}],
+    }
+    if notes:
+        session["notes"] = notes
+    return session
+
+
+class TestUtcSessionIdentity:
+    def test_the_anchor_is_the_start_and_the_first_offset(self):
+        a = _utc_session("drive", "2026-07-28T10:00:00.000Z", 5)
+        assert "2026-07-28T10:00:00.000Z+5" in captures_merge.session_anchor(a)
+        assert captures_merge.session_anchor(a) == captures_merge.session_anchor(
+            {**a, "notes": "edited"}
+        )
+        other = _utc_session("drive", "2026-07-28T10:00:00.001Z", 5)
+        assert captures_merge.session_anchor(a) != captures_merge.session_anchor(other)
+
+    def test_a_legacy_copy_and_a_utc_copy_do_not_pair(self):
+        legacy = _session("drive", "12:00:00.005")
+        utc = _utc_session("drive", "2026-07-28T10:00:00.000Z", 5)
+        assert captures_merge.session_anchor(legacy) != captures_merge.session_anchor(utc)
+
+    def test_an_edited_utc_session_replaces_its_original(self):
+        upstream = _doc(_utc_session("drive", "2026-07-28T10:00:00.000Z", 0))
+        source = _doc(_utc_session("drive", "2026-07-28T10:00:00.000Z", 0, notes="fixed"))
+        result = captures_merge.overlay(upstream, source)
+        assert result.added == 0 and [r.fields for r in result.replaced] == [["notes"]]
+
+    def test_merged_utc_sessions_sort_by_their_first_instant(self):
+        late = _utc_session("late", "2026-07-28T09:00:00.000Z", 7_200_000)  # 11:00
+        early = _utc_session("early", "2026-07-28T10:00:00.000Z", 0)
+        merged = captures_merge.merge_sessions(_doc(), _doc(late), _doc(early))
+        assert [s["label"] for s in merged] == ["early", "late"]

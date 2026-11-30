@@ -111,8 +111,9 @@ Until then, merges fall back to conflict markers. Nothing breaks, but you lose t
 
 **How canair identifies a session.** A session has no id. Two copies are the same when their
 content is identical. They are also the same *recording, edited* when they share the date, the
-label, the recording version, and the time, `rx` and PID of the first capture. No editor or repair
-rewrites these fields.
+label, the recording version, and the time, `rx` and PID of the first capture. On a session with
+a `start`, the time is the `start` and the first capture's `t_ms`. No editor or repair rewrites
+these fields. A legacy copy of a session and a converted copy of it therefore never pair.
 
 The second rule lets an edited session replace its original instead of counting twice. It applies
 in a merge, in `canair contribute`, and across the base and your layer of a layered profile.
