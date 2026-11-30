@@ -9,6 +9,7 @@ these two views are their only callers.
 import sys
 from collections.abc import Sequence
 
+from canair.captures.dates import entry_stamp_text
 from canair.captures.entries import entry_to_dict
 from canair.captures.store import decoded_preview
 from canair.captures.types import CaptureEntry
@@ -188,9 +189,7 @@ def _hint_full_decode(capped: set[tuple[str, str]]) -> None:
 def _print_entry(e: dict, show_ecu: bool = False) -> int:
     """Print a single capture entry; return how many decoded signals its preview hid."""
     ecu_prefix = f"{ansi.CYAN}{e['ecu']:<10}{ansi.RESET} " if show_ecu else ""
-    date = e["date"]
-    time_str = e.get("time", "")
-    ts = f"{date} {time_str}".strip()
+    ts = entry_stamp_text(e)
     _st = _join_states(e.get("vehicle_states"))
     state = f"  ({_st})" if _st else ""
     label = f"  [{e['label']}]" if e.get("label") else ""

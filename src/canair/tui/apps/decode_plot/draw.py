@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from canair.analysis.stats import fmt_num as _fmt_num
 from canair.analysis.stats import mean as _mean
+from canair.captures.dates import entry_epoch, entry_stamp_text
 from canair.expression.inspect_bytes import norm01
 from canair.render import ansi
 from canair.render.glyphs import ELLIPSIS, EMPTY, SEP
@@ -181,14 +182,19 @@ def _series_stats_str(values: list[float]) -> str:
 
 
 def _cap_ts(cap: dict) -> str:
-    """A capture's timestamp as ``YYYY-MM-DD HH:MM:SS`` (date and/or time, trimmed)."""
-    return f"{cap.get('date', '')!s} {cap.get('time', '')!s}".strip()
+    """A capture's timestamp as ``YYYY-MM-DD HH:MM:SS.mmm`` in the display zone, or its date."""
+    return entry_stamp_text(cap)
 
 
 def _view_time_range(caps: list[dict]) -> tuple[str, str]:
-    """Earliest/latest timestamp across captures (ISO strings sort chronologically)."""
-    tss = [t for t in (_cap_ts(c) for c in caps) if t]
-    return (min(tss), max(tss)) if tss else ("", "")
+    """Earliest/latest timestamp across captures, as :func:`_cap_ts` prints them."""
+    timed = [c for c in caps if entry_epoch(c) is not None]
+    if not timed:
+        tss = [t for t in (_cap_ts(c) for c in caps) if t]
+        return (min(tss), max(tss)) if tss else ("", "")
+    first = min(timed, key=lambda c: entry_epoch(c) or 0.0)
+    last = max(timed, key=lambda c: entry_epoch(c) or 0.0)
+    return _cap_ts(first), _cap_ts(last)
 
 
 def _cycle_overlay(overlay_ref: str | None, ov_cycle: list) -> str | None:

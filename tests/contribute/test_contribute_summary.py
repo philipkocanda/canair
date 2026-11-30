@@ -198,4 +198,4 @@ class TestLogs:
         _write(caps / "2026-11-01.json", [session])
         summary = S.summarize(caps, profile_name="car", base_reader=lambda rel: None)
         line = summary.sessions[0]
-        assert (line.date, line.start, line.end) == ("2026-11-01", "09:59:59", "10:20:00.500")
+        assert (line.date, line.start, line.end) == ("2026-11-01", "09:59:59.000", "10:20:00.500")

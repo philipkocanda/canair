@@ -136,14 +136,14 @@ class TestNonFinite:
 
 class TestCaptureView:
     def test_cap_ts_combines_date_and_time(self):
-        assert decode_plot_draw._cap_ts(_VIEW_CAPS[0]) == "2026-07-19 22:12:07"
+        assert decode_plot_draw._cap_ts(_VIEW_CAPS[0]) == "2026-07-19 22:12:07.000"
         assert decode_plot_draw._cap_ts({"date": "2026-07-19", "time": ""}) == "2026-07-19"
         assert decode_plot_draw._cap_ts({"date": "", "time": ""}) == ""
 
     def test_view_time_range(self):
         assert decode_plot_draw._view_time_range(_VIEW_CAPS) == (
-            "2026-07-19 22:12:07",
-            "2026-07-20 14:03:11",
+            "2026-07-19 22:12:07.000",
+            "2026-07-20 14:03:11.000",
         )
 
     def test_view_time_range_no_timestamps(self):

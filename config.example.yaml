@@ -47,8 +47,15 @@ default_profile: hyundai-ioniq-ae-ev
 #     torque — Torque/OBDb letter notation
 #     bix    — Torque bit index (a ruler falls back to wican: it needs >2 columns)
 #   Overridden per-command by --notation. See docs/concepts/byte-indexing.md.
+#   timezone — the zone every view prints a capture time in. One of:
+#     local  — the system zone (default)
+#     utc    — Coordinated Universal Time
+#     a zone name, e.g. Europe/Amsterdam or America/New_York
+#   Captures store a UTC start and offsets, never a zone, so this changes only what
+#   you see. --json and CSV output is always UTC (an ISO 8601 timestamp with a Z).
 # display:
 #   byte_notation: wican
+#   timezone: local
 
 # WiCAN/gateway devices for the --wican flag. Each alias maps to a device with a
 # `host` (IP or hostname) and, optionally, its own transport/port/bitrate — so a

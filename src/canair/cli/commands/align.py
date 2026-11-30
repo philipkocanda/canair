@@ -39,7 +39,7 @@ from canair.cli.commands._analysis_warning import warn_analysis
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.render import ansi, messages
-from canair.render.clock import in_display_zone
+from canair.render.clock import DayMarker, format_wall, in_display_zone
 
 NAME = "align"
 
@@ -303,7 +303,7 @@ def _emit_table(
         print(f"  {ansi.DIM}{h} = {lbl}{ansi.RESET}{note}")
 
     str_rows = [
-        [dt.strftime("%H:%M:%S"), *[_fmt_val(values[lbl]) for lbl in labels]]
+        [format_wall(dt, "%H:%M:%S"), *[_fmt_val(values[lbl]) for lbl in labels]]
         for dt, values, _filled in rows
     ]
     headers = ["time", *handles]
@@ -312,6 +312,9 @@ def _emit_table(
         for c in range(len(headers))
     ]
     print("  " + "  ".join(h.rjust(widths[i]) for i, h in enumerate(headers)))
-    for r in str_rows:
+    day_line = DayMarker(len({dt.date() for dt, _v, _f in rows}) > 1)
+    for (dt, _values, _filled), r in zip(rows, str_rows, strict=True):
+        if day := day_line(dt):
+            print(f"  {ansi.DIM}date {day}{ansi.RESET}")
         print("  " + "  ".join(cell.rjust(widths[i]) for i, cell in enumerate(r)))
     print()

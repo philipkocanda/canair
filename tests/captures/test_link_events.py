@@ -851,7 +851,7 @@ class TestExplorerGaps:
                 {"at": "14:00:45.000", "kind": "resync"},
             ]
         }
-        clock = _Clock()
+        clock = _Clock(session)
         origin = clock("14:00:00.000")
         assert origin is not None
         assert _gaps(session, clock, origin, 60_000) == [

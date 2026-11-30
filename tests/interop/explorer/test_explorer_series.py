@@ -137,7 +137,7 @@ def test_size_budget(exported):
 
 
 def test_clock_survives_midnight():
-    clock = _Clock()
+    clock = _Clock({"date": "2026-11-02"})
     assert clock("23:59:58.000") == 86_398_000
     assert clock("23:59:59.500") == 86_399_500
     assert clock("00:00:01.000") == 86_401_000
@@ -145,7 +145,7 @@ def test_clock_survives_midnight():
 
 
 def test_clock_handles_out_of_order_times_around_midnight():
-    clock = _Clock()
+    clock = _Clock({"date": "2026-11-02"})
     assert clock("23:59:58") == 86_398_000
     assert clock("00:00:01") == 86_401_000
     # A batched read stored later, but taken before midnight, stays on the first day.

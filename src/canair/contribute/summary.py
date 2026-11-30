@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from canair.captures import io as capture_io
+from canair.captures.clock import session_clock
+from canair.captures.dates import time_text
 from canair.captures.io import capture_rx
 from canair.captures.merge import session_anchor
 from canair.ecus.registry import parse_ecu_ref
@@ -162,9 +164,9 @@ def _add(
     errors = {k: int(quality.get(k) or 0) for k in _ERROR_KEYS if quality.get(k)}
     events = [e for e in session.get("link_events") or [] if isinstance(e, dict)]
     disconnects = sum(e.get("kind") == "disconnect" for e in events)
-    # Canonical HH:MM:SS[.mmm] times sort as text, and a session never crosses
-    # midnight (a recording spanning it is split into one session per day).
-    times = [t for t in (c.get("time") for c in captures) if isinstance(t, str) and t]
+    clock = session_clock(session)
+    epochs = [at for at in (clock.row(c)[1] for c in captures) if at is not None]
+    times = [time_text(min(epochs)), time_text(max(epochs))] if epochs else []
 
     out.sessions.append(
         SessionLine(
@@ -176,8 +178,8 @@ def _add(
             errors=sum(errors.values()),
             disconnects=disconnects,
             replaced=replaced,
-            start=min(times, default=""),
-            end=max(times, default=""),
+            start=times[0] if times else "",
+            end=times[-1] if times else "",
         )
     )
     out.variants[str(session.get("variant") or "untagged")] += 1

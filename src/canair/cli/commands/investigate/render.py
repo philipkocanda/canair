@@ -29,7 +29,6 @@ from canair.render.clock import display_wall
 from canair.uds.byteindex import payload_to_wican_bytes, wican_to_isotp
 from canair.uds.layout import subfunction_bytes_for_pid
 
-from .actuations import actuation_marks, mark_line, marks_json
 from .report import alternate_lines, session_note
 
 
@@ -252,123 +251,6 @@ def iter_field_edges(lp, param: dict):
             edges.append((dt, prev, disp, cap))
         prev = disp
     return edges
-
-
-def print_field_events(ecu, pid, lp, args, param: dict) -> None:
-    """Logical-transition timeline for one typed field (--events --field NAME)."""
-    edges = iter_field_edges(lp, param)
-    if args.json:
-        _json.dump(
-            {
-                "target": f"{ecu}:{pid}",
-                "field": args.field,
-                "keep_unique": scope_is_keep_unique(lp.captures),
-                "keep_changes": scope_is_keep_changes(lp.captures),
-                "events": [
-                    {
-                        "time": e[0].strftime("%H:%M:%S"),
-                        "before": e[1],
-                        "after": e[2],
-                        "note": cap_note(e[3]),
-                    }
-                    for e in edges
-                ],
-            },
-            sys.stdout,
-            indent=2,
-            default=str,
-        )
-        print()
-        return
-    print(
-        f"\n  {ansi.BOLD}Events {ecu} {pid} · {args.field}{ansi.RESET} "
-        f"{ansi.DIM}({len(lp.captures)} timed captures){ansi.RESET}"
-    )
-    print_keep_banner(lp.captures)
-    if not edges:
-        print(f"    {ansi.DIM}no transitions of {args.field} in scope.{ansi.RESET}\n")
-        return
-    for dt, before, after, cap in edges:
-        note = cap_note(cap)
-        note_str = f"  {ansi.DIM}~ note:{ansi.RESET} {note}" if note else ""
-        print(
-            f"    {ansi.DIM}{dt.strftime('%H:%M:%S')}{ansi.RESET}  "
-            f"{ansi.BOLD}{before}{ansi.RESET} → {ansi.BOLD}{after}{ansi.RESET}{note_str}"
-        )
-    print()
-
-
-def print_events(ecu, pid, lp, mapped, mapped_bit, args, params_def=None) -> None:
-    """Edge/event-timeline view: each transition with its time and nearest note."""
-    if args.field:
-        params_def = params_def or {}
-        param = params_def.get(args.field)
-        if param is None:
-            messages.error(f"no signal {args.field!r} on {ecu} {pid}")
-            return
-        print_field_events(ecu, pid, lp, args, param)
-        return
-    edges = iter_edges(lp, mapped, mapped_bit, bits=args.bits)
-    marks = actuation_marks(lp.captures)
-    if args.json:
-        _json.dump(
-            {
-                "target": f"{ecu}:{pid}",
-                "keep_unique": scope_is_keep_unique(lp.captures),
-                "keep_changes": scope_is_keep_changes(lp.captures),
-                "events": [
-                    {
-                        "time": e[0].strftime("%H:%M:%S"),
-                        "signal": e[1],
-                        "before": e[2],
-                        "after": e[3],
-                        "mapped_by": e[4],
-                        "verified": e[5],
-                        "note": cap_note(e[6]),
-                    }
-                    for e in edges
-                ],
-                "actuations": marks_json(marks),
-            },
-            sys.stdout,
-            indent=2,
-            default=str,
-        )
-        print()
-        return
-    print(
-        f"\n  {ansi.BOLD}Events {ecu} {pid}{ansi.RESET} {ansi.DIM}({len(lp.captures)} timed captures){ansi.RESET}"
-    )
-    print_keep_banner(lp.captures)
-    if not edges:
-        print(f"    {ansi.DIM}no transitions in scope.{ansi.RESET}\n")
-        return
-    notation = resolve_notation(args.notation)
-    sub_bytes = subfunction_bytes_for_pid(pid)
-    plen = longest_payload_len(getattr(lp, "captures", None))
-    for dt, label, before, after, mapped_by, verified, cap, _kind in edges:
-        while marks and marks[0][0] <= dt:  # what the recording switched before this edge
-            print(mark_line(*marks.pop(0)))
-        if mapped_by is None:
-            tag = f"{ansi.YELLOW}candidate{ansi.RESET}"
-        elif verified:
-            tag = f"{ansi.DIM}[{mapped_by}]{ansi.RESET}"
-        else:
-            tag = f"{ansi.YELLOW}[{mapped_by}?]{ansi.RESET}"
-        note = cap_note(cap)
-        note_str = f"  {ansi.DIM}~ note:{ansi.RESET} {note}" if note else ""
-        arrow = (
-            f"{ansi.BOLD}{before:#04x}→{after:#04x}{ansi.RESET}"
-            if _kind == "byte"
-            else f"{before}→{after}"
-        )
-        shown = relabel_signal(label, notation, sub_bytes=sub_bytes, payload_len=plen)
-        print(
-            f"    {ansi.DIM}{dt.strftime('%H:%M:%S')}{ansi.RESET}  {ansi.BOLD}{shown}{ansi.RESET} {arrow}  {tag}{note_str}"
-        )
-    for mark in marks:
-        print(mark_line(*mark))
-    print()
 
 
 def _median(xs: list[float]) -> float:

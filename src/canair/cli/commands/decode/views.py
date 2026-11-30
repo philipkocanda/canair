@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from canair.analysis.stats import compute_stats
 from canair.analysis.stats import fmt_num as _fmt_num
+from canair.captures.dates import entry_day_text, entry_time_text
 from canair.cli.profile_context import active
 from canair.render import ansi, glyphs
 from canair.states.selectors import state_bucket_key
@@ -58,11 +59,11 @@ def print_compact(
         widths[n] = max([len(headers[n]), *(len(v) for v in vals)] or [len(headers[n])])
 
     # Are all captures the same date? If so, rows show time only.
-    dates = {r["capture"].get("date", "") for r in all_results}
+    dates = {entry_day_text(r["capture"]) for r in all_results}
     single_day = len(dates) <= 1
     day = next(iter(dates)) if single_day else ""
     ts_w = max(
-        (len((r["capture"].get("time") or r["capture"].get("date") or "")) for r in all_results),
+        (len(entry_time_text(r["capture"]) or entry_day_text(r["capture"])) for r in all_results),
         default=8,
     )
 
@@ -93,10 +94,10 @@ def print_compact(
 
         # Row timestamp: time within a single day; else full date+time.
         if single_day:
-            ts = cap.get("time") or cap.get("date") or ""
+            ts = entry_time_text(cap) or entry_day_text(cap)
         else:
-            d = cap.get("date", "")
-            t = cap.get("time", "")
+            d = entry_day_text(cap)
+            t = entry_time_text(cap)
             if d != cur_date:
                 print(f"  {ansi.DIM}date {d}{ansi.RESET}")
                 cur_date = d

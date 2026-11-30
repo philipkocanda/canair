@@ -8,6 +8,7 @@ information one time-joined frame at a time.
 
 from collections.abc import Sequence
 
+from canair.captures.dates import entry_time_text
 from canair.captures.entries import dedupe_payloads, group_by_key
 from canair.captures.store import NO_DEFS, PidDefs, decoded_preview
 from canair.captures.types import CaptureEntry
@@ -66,7 +67,7 @@ def _render_diff_group(
 
     # Payload hex lines with per-byte change highlighting, under a byte-index ruler.
     render_list = payloads if show_all else unique
-    max_ts = max((len(e.get("time") or e.get("date") or "") for e in render_list), default=0)
+    max_ts = max((len(entry_time_text(e) or e.get("date") or "") for e in render_list), default=0)
 
     # Byte-index ruler (opt-in via --rulers), aligned with the hex byte columns
     # below, in the user's preferred byte notation (default WiCAN Bnn).
@@ -80,7 +81,7 @@ def _render_diff_group(
     prev_norm = ""
     for e in render_list:
         norm = e["payload"].upper().replace(" ", "")
-        ts = e.get("time") or e.get("date") or ""
+        ts = entry_time_text(e) or e.get("date") or ""
         prefix = f"      {ts:<{max_ts}}  "
         line = render_hex_line(
             norm,

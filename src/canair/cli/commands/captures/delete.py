@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from canair.captures import layers
+from canair.captures.dates import entry_stamp_text
 from canair.captures.session_edit import delete_capture
 from canair.captures.store import entry_path
 from canair.captures.types import CaptureEntry
@@ -82,8 +83,8 @@ def cmd_delete(
     for e in matched:
         print(
             f"    {paint(str(e.get('file', '?')), ansi.raw.DIM)} "
-            f"{e.get('ecu', '?')} {e.get('pid', '?')} @ {e.get('date', '?')} "
-            f"{e.get('time', '') or '(no time)'}  "
+            f"{e.get('ecu', '?')} {e.get('pid', '?')} @ "
+            f"{entry_stamp_text(e, missing='(no time)')}  "
             f"{paint(str(e.get('payload', '') or ''), ansi.raw.DIM)}",
             file=out,
         )

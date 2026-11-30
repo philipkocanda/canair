@@ -267,14 +267,14 @@ class TestReaders:
         assert lines == {"gaps": "", "actuated": "IGPM iocontrol BC0C on (ok) at 14:00:05"}
 
     def test_investigate_events_puts_them_among_the_edges(self, tmp_path, capsys):
-        from canair.cli.commands.investigate import render
+        from canair.cli.commands.investigate import events
 
         class LP:
             captures = _entries(tmp_path)
             n_no_time = 0
 
         args = type("A", (), {"field": None, "json": False, "bits": False, "notation": None})()
-        render.print_events("IGPM", "22BC03", LP(), {}, {}, args, {})
+        events.print_events("IGPM", "22BC03", LP(), {}, {}, args, {})
         lines = [line.strip() for line in capsys.readouterr().out.splitlines() if line.strip()]
         timeline = [line for line in lines if line[:2] == "14"]
         assert [line.split()[1] for line in timeline] == ["switched", "B4", "switched", "B4"]

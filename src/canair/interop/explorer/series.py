@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from canair.captures import io as capture_io
+from canair.captures.clock import session_clock
 from canair.captures.link_events import SESSION_GAP_KINDS, session_link_events
 from canair.captures.merge import session_anchor
 from canair.ecus.pid_status import pid_status
@@ -30,6 +31,7 @@ from canair.ecus.pids import load_pids_dir
 from canair.ecus.sensitivity import pid_sensitive
 from canair.expression.decoding import decode_param_rows
 from canair.profile.model import Profile
+from canair.render.clock import format_epoch
 from canair.states.spans import parse_time_key
 
 # Sessions with fewer numeric samples than this are not worth a plot and are left out.
@@ -62,16 +64,35 @@ def _number(value: Any) -> float | int | None:
 
 
 class _Clock:
-    """Absolute milliseconds for ``HH:MM:SS`` times in one session, across a midnight rollover.
+    """Milliseconds on one session's clock for its rows, spans and events.
 
-    A session's captures are not always in chronological order (batched reads are stored per
-    PID), so a time is placed relative to the first one seen rather than to the previous one:
-    anything more than 12 hours earlier than that reference belongs to the next day. The origin
-    is the earliest time, decided once every capture has been read.
+    A session with a ``start`` reads its offsets through the session clock
+    (:mod:`canair.captures.clock`). A legacy session's ``HH:MM:SS`` times are placed across a
+    midnight rollover: its captures are not always in chronological order (batched reads are
+    stored per PID), so a time is placed relative to the first one seen rather than to the
+    previous one, and anything more than 12 hours earlier than that reference belongs to the
+    next day. The origin is the earliest time, decided once every capture has been read.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, session: Mapping[str, Any]) -> None:
+        self.session = session_clock(session)
         self._ref_ms: float | None = None
+
+    def row(self, cap: Mapping[str, Any]) -> float | None:
+        if self.session.utc:
+            return self.session.row(cap)[0]
+        return self(cap.get("time"))
+
+    def mark(self, item: Mapping[str, Any], name: str) -> float | None:
+        if self.session.utc:
+            return self.session.mark(item, name)
+        return self(item.get(name))
+
+    def label(self, origin_ms: float) -> str:
+        """The origin as ``YYYY-MM-DDTHH:MM:SS``: a UTC session's in the display zone."""
+        if self.session.utc:
+            return format_epoch(self.session.epoch_s(origin_ms), "%Y-%m-%dT%H:%M:%S")
+        return ""
 
     def __call__(self, raw: Any) -> float | None:
         seconds = parse_time_key(raw)
@@ -99,7 +120,7 @@ def _spans(session: Mapping[str, Any], clock: _Clock, origin_ms: float) -> list[
     raw = block.get("spans") if isinstance(block, Mapping) else None
     spans = []
     for span in raw or []:
-        at = clock(span.get("at")) if isinstance(span, Mapping) else None
+        at = clock.mark(span, "at") if isinstance(span, Mapping) else None
         if at is not None:
             spans.append({"t": max(round(at - origin_ms), 0), "states": _upper(span.get("states"))})
     if not spans and len(_upper(session.get("vehicle_states"))) == 1:
@@ -118,10 +139,10 @@ def _gaps(
     for event in session_link_events(session):
         if event.get("kind") not in SESSION_GAP_KINDS:
             continue
-        start = clock(event.get("at"))
+        start = clock.mark(event, "at")
         if start is None:
             continue
-        end = clock(event.get("until"))
+        end = clock.mark(event, "until")
         t = max(round(start - origin_ms), 0)
         stop = min(round(end - origin_ms), duration) if end is not None else duration
         if stop > t:
@@ -159,12 +180,14 @@ def _session(
     session: Mapping[str, Any], ecus: Mapping[str, Mapping], rx_names: Mapping[int, str]
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """(index entry without its id, full document) for one session; None if not plottable."""
-    clock = _Clock()
+    clock = _Clock(session)
     columns: dict[tuple[str, str], list[tuple[float, dict]]] = {}
     for cap in session.get("captures") or []:
-        if not cap.get("payload") or not cap.get("time"):
+        if not cap.get("payload"):
             continue
-        t = clock(cap["time"])
+        t = clock.row(cap)
+        if t is None:
+            continue
         try:
             ecu = rx_names.get(int(str(capture_io.capture_rx(cap)), 16), "")
         except ValueError:
@@ -195,8 +218,9 @@ def _session(
 
     duration = max(sum(s["t"]) for s in streams)
     date = str(session.get("date", ""))
-    start = _clock_label(origin)
-    doc: dict[str, Any] = {"t0": f"{date}T{start}", "dur": duration, "streams": streams}
+    t0 = clock.label(origin) or f"{date}T{_clock_label(origin)}"
+    start = t0[11:]
+    doc: dict[str, Any] = {"t0": t0, "dur": duration, "streams": streams}
     if spans := _spans(session, clock, origin):
         doc["spans"] = spans
     if gaps := _gaps(session, clock, origin, duration):

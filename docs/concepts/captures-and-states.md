@@ -151,6 +151,21 @@ canair captures can                  # list imported raw broadcast-CAN frame log
 Scope any of these by date (`--since`/`--until`/`--date`). You can also scope by `--state` token
 or `--label` substring. `--state driving` is the natural unit of drive analysis.
 
+## Times and time zones
+
+Every view prints a capture time in the **display zone**: the system zone, unless the
+`display.timezone` config key names another (`utc`, or a zone name such as `Europe/Amsterdam`).
+
+```bash
+canair config set display.timezone utc     # read every time in UTC
+canair config set display.timezone local   # back to the system zone
+```
+
+- In the hour that a clock change repeats (the autumn change), a time carries its UTC offset,
+  for example `02:30:00 UTC+01:00`, so the two passes read apart.
+- A timeline that covers more than one day (`investigate --events`, the `align` table, the
+  `decode` table) prints the date at each change of day.
+
 ## Removing captures
 
 Delete captures with the same query mini-language that you use to view them. Scope the delete

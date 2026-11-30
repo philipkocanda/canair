@@ -4,7 +4,7 @@ import json
 
 from canair.captures.store import load_all_captures
 from canair.cli.commands import investigate
-from canair.cli.commands.investigate import render, report
+from canair.cli.commands.investigate import events, render, report
 
 
 def _write(tmp_path):
@@ -281,7 +281,7 @@ class TestFieldEvents:
             n_no_time = 0
 
         args = type("A", (), {"field": "FAN", "json": False})()
-        render.print_events("HVAC", "220100", LP(), {}, {}, args, {"FAN": param})
+        events.print_events("HVAC", "220100", LP(), {}, {}, args, {"FAN": param})
         out = capsys.readouterr().out
         assert "fanMAX (45)" in out and "fan1 (40)" in out
         assert "→" in out
@@ -291,7 +291,7 @@ class TestFieldEvents:
             captures = ()
 
         args = type("A", (), {"field": "NOPE", "json": False})()
-        render.print_events("HVAC", "220100", LP(), {}, {}, args, {})
+        events.print_events("HVAC", "220100", LP(), {}, {}, args, {})
         err = capsys.readouterr().err
         assert "error: no signal 'NOPE'" in err
 

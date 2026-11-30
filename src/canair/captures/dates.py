@@ -38,13 +38,16 @@ __all__ = [
     "bound_epoch",
     "entry_date",
     "entry_datetime",
+    "entry_day_text",
     "entry_epoch",
     "entry_offset",
+    "entry_stamp_text",
     "entry_time_text",
     "filter_by_date_range",
     "filter_by_text",
     "resolve_date_bounds",
     "resolve_scope_bounds",
+    "time_text",
 ]
 
 
@@ -123,9 +126,33 @@ def entry_datetime(entry: Mapping[str, Any]) -> datetime | None:
     return as_instant(entry_epoch(entry))
 
 
+def time_text(epoch_s: float | None, *, ms: bool = True, missing: str = "") -> str:
+    """A capture instant's time of day in the display zone (``HH:MM:SS.mmm``), or ``missing``."""
+    return format_epoch(epoch_s, "%H:%M:%S", missing, ms=ms)
+
+
 def entry_time_text(entry: Mapping[str, Any], *, ms: bool = True, missing: str = "") -> str:
     """A capture entry's time of day in the display zone (``HH:MM:SS.mmm``), or ``missing``."""
-    return format_epoch(entry_epoch(entry), "%H:%M:%S", missing, ms=ms)
+    return time_text(entry_epoch(entry), ms=ms, missing=missing)
+
+
+def entry_day_text(entry: Mapping[str, Any]) -> str:
+    """The display-zone date a capture entry was taken on, or its session date when untimed."""
+    at = entry_epoch(entry)
+    if at is None:
+        return str(entry.get("date", ""))[:10]
+    return format_epoch(at, "%Y-%m-%d")
+
+
+def entry_stamp_text(entry: Mapping[str, Any], *, missing: str = "") -> str:
+    """A capture entry's date and time in the display zone (``YYYY-MM-DD HH:MM:SS.mmm``).
+
+    An untimed entry shows its session date, followed by ``missing`` when given.
+    """
+    at = entry_epoch(entry)
+    if at is None:
+        return f"{entry.get('date', '')} {missing}".strip()
+    return format_epoch(at, "%Y-%m-%d %H:%M:%S", ms=True)
 
 
 def bound_epoch(bound: date | datetime) -> tuple[float, float]:

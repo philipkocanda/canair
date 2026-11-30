@@ -242,7 +242,7 @@ A session-level **`actuations`** list, a sibling of `link_events`, in a pure lea
   that is on.
 - **`query_ecu_error`** moved from the monitor controller to `query/steps.py`.
 - **Consumers.** The stepper's frame-pair logic moved into `captures_step/gaps.py`;
-  `investigate --events` gets its rows from `cli/commands/investigate/actuations.py`.
+  `investigate --events` gets its rows from `cli/commands/investigate/events.py`.
 - **Ceilings.** `parser_build_modules` rose by one per new module the parser loads (637 to
   643), with the user's approval. The parser loads the whole live layer through
   `cli/live/handlers`, which is the follow-up below.

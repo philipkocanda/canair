@@ -27,6 +27,7 @@ from typing import NoReturn
 from canair.captures.io import CaptureFormatError, LegacyCaptureError
 from canair.cli.args.categories import CategorizedHelpFormatter
 from canair.cli.args.domain import apply_domain_tags
+from canair.cli.args.notation import apply_display_zone
 from canair.cli.commands import iter_command_modules
 from canair.cli.first_run import run_first_run_setup, should_offer
 from canair.cli.global_options import hoist_global_options, skip_leading_globals
@@ -390,6 +391,7 @@ def _run(argv: list[str] | None) -> int:
     # One-time, best-effort migration of a legacy wican_addresses block to the
     # richer devices: form (never blocks; runtime precedence handles the rest).
     maybe_auto_migrate()
+    apply_display_zone()
 
     # On a genuine first run, offer to pick or create a vehicle profile (only
     # when interactive and the command actually needs one).

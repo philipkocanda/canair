@@ -44,7 +44,8 @@ from canair.uds.byteindex import mapped_bits, mapped_offsets
 from canair.variants import effective_meta
 
 from .counters import run_counters
-from .render import print_dwell, print_events, print_report
+from .events import print_events
+from .render import print_dwell, print_report
 from .report import (
     _ByteReport,
     _driver_r,
