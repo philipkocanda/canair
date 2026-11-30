@@ -1041,6 +1041,24 @@ BMS:
             Candidate for whether this record contains cycle activity; not event-by-event proof, and
             stale energy start/end fields mean “valid” is not established.
           ship: false
+        BMS_21F2_CHARGED_ENERGY_QUANTA:
+          expression: B119
+          verified: false
+          notes: >-
+            Raw byte tracks LAST_CYCLE_ENERGY_CHARGED in 59 timed matches (Pearson r=0.999; fit B119
+            ~= 0.0023 * Wh - 0.08). Likely a coarse summary at about one count per 0.43 kWh, not an
+            independent energy measurement. B118 is zero in these captures; whether it is the high
+            byte is unresolved.
+          ship: false
+        BMS_21F2_DISCHARGED_ENERGY_QUANTA:
+          expression: B122
+          verified: false
+          notes: >-
+            Raw byte tracks LAST_CYCLE_ENERGY_DISCHARGED in 59 timed matches (Pearson r=0.998; fit
+            B122 ~= 0.00269 * Wh - 0.31). Likely a coarse summary at about one count per 0.37 kWh,
+            not an independent energy measurement. The u16 fit spanning B122:B123 is likely
+            misleading because B123 starts ENERGY_START.
+          ship: false
     220101:
       status: active
       revisions: [UDS]
@@ -1250,20 +1268,25 @@ BMS:
       created: "2026-10-21"
       updated: "2026-10-21"
       result: >-
-        Same-record analysis of 50 replies shows three B117 values: 0 (32 drive/other), 0x11 (9
-        short/empty) and 0x40 (9 charge-involved); bits 0 and 4 in 0x11 never separate, so
-        BMS_21F2_CYCLE_CLASS is an unverified enum. B108 is 0 for class 0 and 2 for classes
-        0x11/0x40; B39 is 0 only for 0x11 and 1 for the other classes. This supports the provisional
-        classes; no event-by-event proof. Strict hunts (--fill none, 46 matches) also find B119
-        tracks charged energy (r=0.998; fit 0.0024*Wh - 0.11) and B122 tracks discharged energy
-        (r=0.999; fit 0.0027*Wh - 0.35); these may be coarse/redundant tallies. Other listed bytes
-        remain open.
+        2026-11-29 offline re-analysis: B119/B122 are strong coarse-energy candidates. The current
+        B117/B108/B39 cycle mapping is not one-to-one.
       notes: >-
-        Still undecoded: B42 (137 and 92 after drives, 5 after an AC charge; not the sampled peak
-        current), B53 (11-13), B108 (0/2; a companion to the provisional cycle class, but its
-        meaning is open), B118:B119 (1-2 after drives, 3-22 after charges), B122 (4, 18, 46 after
-        drives; correlated with energy discharged but exact meaning is unknown), B127 and B129.
-        LAST_CYCLE_ENERGY_START/END meaning is unconfirmed. Temperature-band thresholds are unknown.
+        Offline re-analysis 2026-11-29: 63 stored captures contain 22 unique payloads (59 timed
+        rows); do not treat repeats as independent cycles. B119 tracks LAST_CYCLE_ENERGY_CHARGED
+        (hunt r=0.999, B119 ~= 0.0023 * Wh - 0.08); B122 tracks LAST_CYCLE_ENERGY_DISCHARGED
+        (r=0.998, B122 ~= 0.00269 * Wh - 0.31). Both are now recorded as unverified, no-ship
+        coarse-energy candidates. B118 remains zero in observed records, so B119 width is
+        unresolved. Prefer the B122 byte fit over the u16 B122:B123 hunt: B123 begins the existing
+        ENERGY_START field. The inferred BMS_21F2_CYCLE_CLASS remains provisional: across 22 unique
+        payloads B108 is 0 for B117=0x00 and 2 for 0x11/0x40, but B39 is not equivalent to that
+        class: (B117,B39) counts are (00,0)=1, (00,1)=12, (11,0)=2, (11,1)=2, (40,1)=5. B42 (0-137)
+        co-varies with both max-power fields, but class effects confound it and it is not the
+        sampled peak current. B53 (11-13) did not corroborate a 12V-voltage hypothesis. The B129/CLU
+        odometer correlation disappears with strict time joining (n=1); within-record correlations
+        to duration and discharged energy are weak. B114:B115 first reads FFFC in the latest charge
+        record; signed -4 is only a cold-temperature/sentinel hypothesis. Temperature-band
+        thresholds remain open. BMS 21F2 is a previous-cycle record: current vehicle state and
+        auto-filled cross-ECU anchors do not describe the recorded cycle.
       sources:
         - canair 21F2 cross-check vs live data 2026-10-21
       what_to_test:
