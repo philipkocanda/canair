@@ -1,0 +1,314 @@
+# Capture clock: a UTC session start plus an offset per row
+
+Status: **proposed** (2026-11-30). Design note for items 7 and 8 of
+`plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It changes the
+capture format and what several commands print, so it is user-facing.
+
+**Proposal.** A session stores the instant it started, in Coordinated Universal Time (UTC). Each
+capture, state span, link event and actuation stores its distance from that instant in
+milliseconds. Local time exists only where a person reads or types a time. No time zone and no
+UTC offset is stored, so a capture file carries no location data.
+
+## Problem (measured 2026-11-30)
+
+A capture stores a `date` on its session and a `time` of day on each row. Both are the local
+wall-clock time of the recording machine, with no zone. `captures/dates.py::entry_datetime`
+combines them into a datetime with no zone. The analysis code then calls `.timestamp()` on it
+(`analysis/align.py::prepare_series` and three other modules), and Python reads such a datetime
+in the time zone of the machine that runs the analysis.
+
+| # | What | Evidence |
+|---|---|---|
+| T1 | The hour that daylight saving time repeats is stored twice with the same times. | Session 0 of `2026-10-25.json`: 48,696 rows from 00:00:09 to 09:11:47, with one backward step in stored order, from 02:59:54 to 02:00:00. 9,640 rows carry a time in hour 02, from two different hours. |
+| T2 | Every join in that hour pairs samples that are one hour apart, and monotonic signals step back. | BMS 2101 has 228 rows in that hour. `OPERATING_TIME` has 90 down-steps of 0.985 to 0.999 h, all there. `investigate BMS 2101 --counters` misses three verified accumulators for this reason. |
+| T3 | The same capture file gives different results on machines in different zones. | `canair investigate BMS 2101 --counters --date 2026-10-25` reports 6 sessions on a machine in the recorder's zone, and 5 sessions with `TZ=UTC` or `TZ=America/New_York`. In the recorder's zone, Python maps 02:59 → 03:00 on that date to a step of 3660 s, which is longer than the 300 s session gap. |
+| T4 | A profile that someone else recorded is read with the reader's daylight saving rules. | Follows from T3. On the reader's own transition dates, a foreign recording gains a false one-hour gap, or two of its hours collapse into one. Not measured: the corpus has one recorder. |
+| T5 | An external reference log cannot be aligned without knowing the zone of each session. | `analysis/align.py` turns an epoch or a zoned timestamp from `--against-file` into local time with no zone, so the reference inherits T1 and T3. The help text asks for "the same absolute clock as the captures", which the captures do not have. |
+| T6 | A time of day cannot pass midnight, so a recording is cut there. | The journal carries a date per record and yields one session per day. The overnight charge of 2026-10-24 is two sessions: 4,202 rows up to 23:59:56 and 48,696 rows from 00:00:09. `states/spans.py`, `captures/inferred_gaps.py` and the schema each declare a session across midnight out of scope, and `interop/explorer/series.py` carries its own rollover rule. |
+| T7 | The store already disagrees with itself. | `core/eventlog.py` and `transport/ecu_log.py` write UTC with a `Z`. Captures, the journal, link events, actuations, the DTC log and memory dumps write local time with no zone. `contribute/logs.py` converts between the two with the machine's zone. |
+
+Size of the change, counted in the tree:
+
+- `entry_datetime` has 23 call sites in 13 files.
+- A `time` or `at` field is read at 61 places in 34 files. This is an upper bound, because some
+  are not capture times. Eleven of the files are in `captures/` and ten in `cli/`.
+- `parse_time_key` (seconds since midnight) has 23 call sites in 8 files.
+- `captures/`, `live/`, `analysis/`, `interop/`, `cli/`, `dtc/` and `memory/` hold 44 calls of
+  `datetime.now()`, `date.today()` or `datetime.fromtimestamp(x)` with no zone.
+- `cli/`, `tui/` and `render/` hold 14 `strftime` calls that print a capture time.
+
+## Decision: a UTC start and offsets
+
+| Option | What it stores | Why not |
+|---|---|---|
+| **UTC start plus offsets (chosen)** | A `start` instant on the session and milliseconds since `start` on each row | – |
+| UTC time of day | `date` and `time` as today, in UTC | The string shape stays, so fewer readers change. But T6 stays, with the cut moved to UTC midnight, and it rewrites every capture file just the same. Two format changes cost more than one. |
+| Zone offset per session | Local time as today, plus `utc_offset`. A new session starts when the offset changes. | It is the smallest change. But local time plus an offset is the time zone, which is coarse location data. `.claude/skills/contributing-code/safety-pii-keys.md` keeps location data out of the tree and says to reason about the class, not a list. |
+| Shift per session | Local time, plus the session's shift against an undisclosed base clock | It reveals only that a clock change happened. It gives a consistent timeline but no absolute time, so T5 stays. |
+| No format change | Read the stored local time as if it were UTC | It removes T3 and T4. It keeps T1 and T2, and it adds a false one-hour gap at every spring transition, also for the recorder. |
+
+What the chosen format costs:
+
+- Every capture file with a timed session is rewritten once (the bundled Ioniq store is 29.7 MB).
+- Every reader of a time-of-day string changes, not only the readers of an absolute time.
+- A capture file is named after the UTC date of the session start. A session near local midnight
+  sits in the file of the neighbouring day.
+- Displays and scope flags convert at the edge, so a person in another zone sees other times than
+  the recorder wrote in free-text notes.
+
+What it does for storage is small. The `time` fields of the 190,313 stored rows take 4.2 MB, or
+14% of the store. An integer offset under the key `t_ms` saves about 8 bytes per row, which is
+about 1.5 MB or 5%. This is an estimate from field lengths, before git compression. The folding
+already stores about 308,000 repeated rows as millisecond gaps.
+
+## Design
+
+### 1. The fields
+
+| Where | Field | Meaning |
+|---|---|---|
+| session | `start` | The origin of the session clock: an ISO 8601 UTC instant with milliseconds and a `Z` |
+| session | `date` | Stays. For a session with a `start` it is the UTC date of `start`, and it names the file |
+| capture | `t_ms` | Milliseconds since `start`, an integer of 0 or more. Absent on an untimed capture |
+| `state_spans.spans[]` | `at_ms` | Milliseconds since `start` |
+| `link_events[]` | `at_ms`, `until_ms` | Milliseconds since `start` |
+| `actuations[]` | `at_ms` | Milliseconds since `start` |
+
+- A session with a `start` is on the new clock. A session with none is either a legacy session
+  (it has `time` strings) or an untimed session (it has neither). No separate marker is needed.
+- A session never mixes the two forms. The schema and `canair validate captures` enforce that.
+- `start` is at or before the earliest row. The recorder uses the moment the recording opened.
+- The fields go into `schema/captures_schema.json` first. The schema sets
+  `additionalProperties: false`, so an older canair rejects a new session in `validate` instead
+  of misreading it.
+- The offset comes from the wall-clock epoch that `acquired_at` already holds. See Limits for why
+  it does not come from a monotonic clock.
+
+### 2. One session clock in `captures/`
+
+One object answers two questions for any session, legacy or new:
+
+- **Relative:** how many milliseconds into the session is this row, span or event? For a new
+  session that is the stored offset. For a legacy session it is the milliseconds since midnight.
+- **Absolute:** which UTC instant is that? For a new session it is `start` plus the offset. For a
+  legacy session it is the session date plus the time of day, read in the machine's zone, which
+  is what happens implicitly today.
+
+Everything that works inside one session uses the relative answer: resolving a capture through
+`state_spans`, link-event gaps, actuations, the folding order, state inference and the explorer
+export. `parse_time_key` and the rollover rule in `interop/explorer/series.py` go away.
+
+Everything that joins or scopes across sessions uses the absolute answer. `entry_datetime`
+returns a datetime that carries UTC, which has two effects:
+
+- `.timestamp()` no longer depends on the machine.
+- Any code that still mixes a zoned and an unzoned datetime raises, so a missed site fails loudly.
+
+`store.flatten_session` puts the instant on each entry. Code outside `captures/` and `states/`
+stops reading `time` and `at` strings. A contract test in `tests/contracts/` counts such reads,
+and the zone-less clock calls in the packages listed above, and ratchets both to zero in the
+style of the existing baselines.
+
+### 3. One writer seam
+
+One function in `captures/` turns an acquisition epoch into an offset for the open session, and
+opens a session with its `start`. Every producer of a capture, a journal record, a link event or
+an actuation calls it. Find the sites when you implement this: the counts above are a size, not
+a list.
+
+### 4. No day split
+
+- The journal yields one session per recording. Its records carry `t_ms`, its `meta` record
+  carries `start`, and its version goes from 1 to 2. A version 1 journal is recovered as a legacy
+  session.
+- The folding (`captures/folding.py`) keeps its gap lists. The rule that a gap must land inside
+  the day and at the precision of the run's first time goes away, because an offset has neither
+  limit.
+- The "session across midnight is out of scope" notes in T6 are removed with the code they
+  describe.
+
+### 5. Display
+
+One helper in `render/` turns a UTC instant into the display zone, and every view that prints a
+capture time uses it. The display zone is the system zone by default. A new config key
+`display.timezone` accepts `utc` or a zone name.
+
+- A viewer in the recorder's zone sees the times the recorder saw, also for old dates, because
+  the zone database applies the rule that held on that date.
+- Inside a repeated hour, the view prints the UTC offset beside the time, so the two passes can
+  be told apart.
+- A view over more than one day prints the date at each change of day. This covers
+  `investigate --events` and `align` (item 28 of the findings plan), and now also a single
+  session that runs past midnight.
+
+### 6. Scope flags and typed times
+
+`--since`, `--until`, `--date` and `--today` are read in the display zone and converted to UTC
+bounds in `captures/dates.py::resolve_scope_bounds`. A value with a `Z` suffix is read as UTC.
+A row is in scope by its own instant, so a session that runs past midnight contributes its rows
+to both days. `canair import uds --time` and `--date` follow the same rule and produce a `start`.
+
+### 7. Machine-readable output
+
+`--json` and CSV output carry UTC and say so. `align --csv` and `decode --dump-bytes` emit
+ISO 8601 with a `Z`, which a meter or GPS log can be joined to directly. This changes the output
+of several commands and belongs in the release notes. The key names are a decision (see the end).
+
+### 8. External references and frame logs
+
+- `--against-file`, `--control-file` and `--independent-of-file`: an epoch or a zoned timestamp
+  is used as it is. A timestamp with no zone is read in the display zone, and the help text says
+  so. The "same absolute clock" caveat goes away for the first two kinds.
+- Frame logs carry epochs. `analysis/frame_series.py` and `captures/can_logs.py` turn them into
+  local time with no zone today. They keep UTC instead. This path was not exercised in the
+  findings pass (the profile has no frame log), so test it with a fixture.
+
+### 9. Session identity
+
+`captures/merge.py::session_anchor` names a recording by its `date`, label, version and the
+`time` of its first capture. For a new session it uses `start` and the first capture's `t_ms`.
+The migration changes both, so a legacy copy and a migrated copy of one session do not pair. See
+the rules under Migration.
+
+### 10. Legacy sessions
+
+Until a profile is migrated, its legacy sessions are read through the session clock of section 2
+and behave as they do today.
+
+- `canair validate captures` warns once per profile with the count of legacy timed sessions and
+  the command that converts them. It names each legacy session that spans a repeated hour in the
+  machine's zone.
+- An analysis command prints one note when its scope holds legacy sessions: joins for those use
+  this machine's zone.
+
+`captures/io.py::ensure_migrated` already makes a profile with YAML captures fail fast and name
+the command to run. Whether legacy time strings get the same treatment later is a decision (see
+the end).
+
+## Migration
+
+A mutating mode of `canair captures uds` converts the legacy sessions of one profile. Its name
+should match the existing modes (`--backfill-state-spans`, `--set-transport`). It takes the zone
+the recordings were made in as an argument (default: the system zone, with a confirmation that
+`--yes` answers) and it never stores that zone. It supports `--dry-run`. It reads and writes
+through `captures/io.py`.
+
+For each legacy session that has timed captures:
+
+1. Compute the UTC instant of every row, span, link event and actuation with the zone's rule for
+   the session date.
+2. Resolve a repeated hour from stored order. Rows before the backward step are the first pass,
+   and rows after it are the second. Session 0 of `2026-10-25.json` has exactly one such step.
+3. Treat a backward step as the clock change only when it falls on the zone's transition date and
+   lands in the repeated hour. Session 2 of the same file steps from 12:21:37 back to 10:49:32,
+   which is a layout grouped by PID and not a clock change.
+4. Leave a session legacy, and report it, when order cannot decide: a session stored grouped by
+   PID that overlaps a repeated hour, or a session wholly inside one with no timed neighbour in
+   its file.
+5. Set `start` to the earliest instant, write the offsets, and set `date` to the UTC date of
+   `start`. Move the session to the file of that date.
+
+Notes on the conversion:
+
+- No session is split. A session that crosses UTC midnight stays whole in the file of its start.
+- An untimed session (a scan, an identity read, an import with no time) has no clock to convert.
+  It keeps its `date`. If the timed session before it moves to another file, it moves with it,
+  because `captures/dates.py::session_anchors` places an untimed session after its file
+  neighbours.
+- 4,123 of the 190,313 stored rows have a time to the second, not the millisecond. They convert
+  to whole seconds, and the format no longer records that they were coarse. The folding uses that
+  precision only to rebuild the string.
+
+Sizing for the bundled Ioniq profile, in the zone it was recorded in: 436 sessions, of which 250
+are timed and 186 untimed. Eleven timed sessions move to the previous day's file.
+
+The mode checks its own work before it writes: the row count per session is unchanged, each
+row's UTC instant equals the value computed from the legacy fields, and the folded file expands
+to the same rows.
+
+Rules for running it:
+
+- Recover orphaned journals first (`canair captures uds --recover`).
+- Run it when no other clone holds captures that are not merged yet. A legacy copy and a migrated
+  copy of one session would both be kept (section 9).
+- In a layered profile, convert the user's overlay with the same zone as the base, for the same
+  reason.
+- Commit the result as one commit per profile. The diff touches every file with a timed session.
+
+## Limits
+
+- **A clock correction during a recording.** The offset is the difference of two wall-clock
+  epochs. If the system clock is corrected while a recording runs, the rows after the correction
+  shift by that amount. A monotonic clock would avoid this, but `time.monotonic()` on this
+  platform is `mach_absolute_time()`, which by Apple's documentation stops while the system
+  sleeps. A laptop that sleeps during a recording would then lose the sleep time, which is a
+  larger and more likely error. The sleep behaviour was not tested here.
+- **Recordings made before the migration stay cut at local midnight.** See Non-goals.
+
+## Compatibility
+
+- A new canair reads legacy and new sessions.
+- An old canair fails `validate` on a new session (section 1). Outside `validate` it would find
+  no `time` on the rows and treat them as untimed. This was not tried. Decide whether that makes
+  the commit a breaking change (`feat!`). `RELEASING.md` counts an incompatible capture-schema
+  change as a major version.
+- `canair contribute` needs no new scrubbing: a new session holds no zone.
+
+## Stages
+
+Each stage leaves the tree working and is one reviewable change.
+
+1. **Seams, no format change.** The session clock of section 2 over legacy sessions, the instant
+   on each entry, the display helper, the writer seam (still writing legacy fields), and the
+   contract ratchets. Every command prints what it printed before on the bundled corpus.
+2. **The new format for new recordings.** The schema, the writer seam switched over, journal
+   version 2, no day split, the folding on offsets, scope flags, display conversion, `--json` and
+   CSV, `display.timezone`, session identity, and docs.
+3. **Migration.** The mutating mode, the `validate` rules, and the legacy note in analysis. Then
+   migrate the bundled profiles.
+4. **Edges.** External reference parsing and the frame-log time base.
+
+## Non-goals
+
+- No stored time zone or zone offset, in any form.
+- No rejoining of recordings that were cut at local midnight before the migration. The pieces
+  are separate sessions with their own metadata.
+- The DTC log (`dtc/log.py`), memory dumps (`live/memory/`) and DTC snapshots also write local
+  time with no zone. They are separate stores with full ISO timestamps, so adding a `Z` there is
+  a small follow-up, not part of this change.
+- No change to join tolerance, fill, or any coefficient.
+
+## Verification
+
+- Stage 1: the outputs of `hunt`, `correlate`, `investigate`, `align` and `captures uds
+  --sessions` on the bundled profile are identical before and after.
+- Stage 2:
+  - A recording made on the loopback emulator (`docs/development/offline-testing.md`) carries a
+    `start` and `t_ms` values, and `captures uds --sessions` shows its local start time.
+  - A test with a fake clock records across midnight and across each kind of transition (a
+    repeated hour and a skipped hour). Each gives one session with strictly increasing offsets.
+- Stage 3, on the migrated Ioniq profile:
+  - `canair decode BMS 2101 --param OPERATING_TIME --json` has no down-step.
+  - `canair investigate BMS 2101 --counters` lists all five accumulators with the gate unchanged.
+  - `canair investigate BMS 2101 --counters --date 2026-10-25` reports the same session count
+    with `TZ=UTC` and with `TZ=America/New_York`.
+  - `--json` from `hunt`, `correlate` and `align` is byte-identical under those two settings. Add
+    this as a test that runs one analysis under two `TZ` values.
+  - `canair validate captures` reports no legacy timed session and no new warning.
+  - `canair captures uds --summary` shows the same counts as before: 436 sessions and 498,822
+    entries.
+  - Report the size of the store before and after, against the 5% estimate.
+- `docs/concepts/captures-and-states.md`, the `captures/` charter, `config.example.yaml` and the
+  generated `docs/reference/cli/` describe the clock.
+
+## Decisions to confirm before building
+
+1. **Field names.** `t_ms`, `at_ms` and `until_ms` say what they hold. A one-letter row key (`t`)
+   saves about 3 more bytes per row, or about 2% of the store.
+2. **Breaking-change marker** for stage 2 (Compatibility).
+3. **`--json` keys** (section 7): one ISO timestamp per row, or `date` and `time` keys with UTC
+   values plus a `clock` key that says so.
+4. **Legacy reading** (section 10): keep it, or make an unmigrated profile fail fast after the
+   bundled profiles are converted, as `ensure_migrated` does for YAML. Failing fast removes the
+   second code path.
+5. **The other stores** (Non-goals): follow-up, or stage 4 of this plan.

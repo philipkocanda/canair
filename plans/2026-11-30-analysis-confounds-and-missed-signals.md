@@ -176,13 +176,14 @@ place.
 
 ### 2. Time base (C3, C5, C9)
 
-7. **Store capture times in UTC.** Designed in `plans/2026-11-30-utc-capture-clock.md`: every
-   stored time is UTC, local time exists only in displays and scope flags, and no time zone or
-   offset is stored.
+7. **Store capture times on a UTC session clock.** Designed in
+   `plans/2026-11-30-utc-capture-clock.md`: a session stores its start in UTC and each row its
+   offset from that start. Local time exists only in displays and scope flags, and no time zone
+   is stored.
 8. **Convert the existing sessions.** The same plan holds the migration. It resolves the repeated
    hour from stored order: session 0 of `2026-10-25.json` has one backward step, from 02:59:54 to
    02:00:00. Until a profile is converted, `validate captures` names each session that spans a
-   repeated hour. A recording that runs past midnight is already split into one session per day.
+   repeated hour. New recordings are no longer cut at midnight.
 9. **Report the realised time offset.** Every hit of `hunt`, `correlate` and `investigate` shows
    the filled-row count (`CorrHit.n_filled` exists but only `--json` of `correlate` carries it)
    and the median time offset of its rows. Fix `_warn_thin_reference_join` in `hunt` so its
