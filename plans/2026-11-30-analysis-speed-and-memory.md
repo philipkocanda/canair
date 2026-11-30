@@ -1,9 +1,10 @@
 # Analysis commands: processor time and memory
 
-Status: **in progress** (2026-11-30): groups 1 to 4 and item 9 are built, see "Built". Written from
-a profiling pass over the offline analysis commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only.
-No profile data changed and nothing was sent to the car. The reason for the pass: the commands run
-slowly on less powerful hardware.
+Status: **in progress** (2026-11-30): groups 1 to 5, item 7 and item 9 are built, see "Built".
+Open: item 12 (columnar series, needs decision 3 and a design note) and item 15 (needs decision 4).
+Written from a profiling pass over the offline analysis commands on
+`profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was sent to the
+car. The reason for the pass: the commands run slowly on less powerful hardware.
 
 **Result.** The cost sits in three places, and none of them needs a new dependency.
 
@@ -42,9 +43,120 @@ reports above are byte-identical to the recording of the tree before it, with `-
 
 Item 9 is built inside stage 1 of the capture-clock plan: each row carries its epoch second,
 `LoadedPid.epochs` is the PID's one clock, and `TimePoint` holds epoch seconds, so no series
-converts a timestamp. That plan's "Built" section has the checks and the cost. Next: stages 2
-and 3 of that plan, then item 7 and group 5. The order of the two plans is in "Order against the
-capture-clock plan".
+converts a timestamp. That plan's "Built" section has the checks and the cost. Stages 1 to 3 of
+that plan are built and the bundled profiles are converted, so item 7 and group 5 followed. The
+order of the two plans is in "Order against the capture-clock plan".
+
+### Item 7: files outside the date scope (`4b8728d0`)
+
+A caller that filters its rows by `--since`, `--until` or `--date` passes the window it keeps
+(`captures/dates.py::scope_window`, epoch seconds) to the loader. `load_all_captures`,
+`load_pid_captures`, `load_with_session_ends` and both signal loaders take `window=`. The loader
+asks `captures/io.py::files_in_window` which files can hold a row in it, and the caller filters
+the rest as before, so the filtered rows are the same by construction. Passed by `decode`,
+`captures uds`, `search`, `investigate`, `correlate`, `hunt`, `align` and the scope step of
+`--last-session`.
+
+The rule, checked on the converted Ioniq store before it was relied on (438 sessions: 252 UTC,
+186 untimed legacy): every UTC session starts on the UTC date of its file name, equal to its
+`date`, and no row lies before its session's `start`. One session runs past the date of its file,
+by 8.2 hours (`2026-10-24.json`, session 1). So the name bounds a file from below only:
+
+- **After the window,** a file is skipped on its name and is never opened. It cannot hold a row
+  before its date minus one day (a UTC session starts on its date, a legacy session's local date
+  is at most 14 hours earlier in UTC).
+- **Before the window,** a file is skipped on its content, never on its name: the file is parsed
+  without expanding its repeats (`folding.last_offset_ms` adds up the gap lists), and it is
+  skipped when no session in it reaches the window. A legacy session reaches two days past its
+  date. The bound adds a second and a microsecond per session, because an untimed legacy session
+  is placed just after the sessions before it in the same file (`session_anchors`).
+- **Whole files only.** That anchor rule is why a session is never skipped on its own: a skipped
+  session would move the anchor of a legacy untimed session after it in the same file.
+- **Layers.** A name held by several layers is read in all of them or none, because an edited
+  copy supersedes the original it shares a date with.
+- **Unknown reads as in scope.** A file that does not parse, a malformed gap list, a bad `start`
+  or `date` keeps the file, so the normal path raises the normal error.
+
+The reference reports before it (with `--until 2026-11-29`: the four `--json` reports, `captures
+uds --summary`, `decode BMS 2101`; with `--date 2026-11-22`: nine more commands, stdout and
+stderr; 16 edge scopes, among them `--date 2026-10-25` across the overnight session, a sub-day
+`--since`/`--until` in local time and in `Z`, `--last-session`, an empty range and a PID with
+no captures) are byte-identical after it.
+
+| Scope `--date 2026-11-22` | Before | After |
+|---|---|---|
+| `load_all_captures` + filter (3 runs) | 2.44 s, 740 MB | 0.68 s, 144 MB |
+| `decode BMS 2101` | 1.65 s, 271 MB | 0.75 s, 100 MB |
+| `captures uds --summary` | 2.75 s, 713 MB | 0.85 s, 140 MB |
+| `investigate uds BMS 2101 --json` | 3.85 s, 712 MB | 1.63 s, 197 MB |
+| `correlate uds --json` | 4.48 s, 712 MB | 2.18 s, 189 MB |
+
+The loader reads two files (the day and the day after, by the one-day margin) and 55,121 of the
+502,287 rows. The prototype's 0.36 s and 167 MB was a load alone, on a name-only rule. Of the
+0.68 s, about 0.4 s is parsing the ECU definitions (finding E1, item 15) and 0.11 s is
+`files_in_window`. A full-store scope (`--until 2026-11-29`) gains nothing it can: `decode BMS 2101`
+2.77 s to 2.61 s.
+
+Choices made while building item 7:
+
+- **`captures uds`** reloads without a window when the windowed load is empty, so an empty range
+  says "no captures in date range" and not "no capture files found".
+- **Notes about untagged and sensitive captures** count the sessions read, so with a window they
+  count the files the window reaches. The reports I recorded print none of them.
+- **A caller that passes no window** reads everything, as before.
+- **Not plumbed:** `coverage` (`load_coverage_captures`, `audit_health`), the `decode --plot`
+  `load_all_captures` call, `research` and the captures stepper. They read the whole store as
+  before.
+- **Ceilings.** `captures/store.py` went from 532 to 514 lines: `superseded_by_a_later_layer`
+  moved to `captures/merge.py`, which holds the anchors it reads. `analysis/align.py` stays at
+  931 lines. No baseline changed.
+
+### Group 5: item 13, `math.sumprod` (`f5fbb9b1`)
+
+`stats.pearson`, `_sub_stats` (the sum of squares and the lag-1 sum) and both covariance passes
+use `math.sumprod`. It does not raise on overflow, so an infinite or undefined sum is tested with
+`isfinite`. The pair-at-a-time path and the bucketed sweep still give the same bits.
+`stats.tie_value` (`|x|` rounded to 12 digits) ranks `correlate_matrix`, `best_partners`,
+`investigate uds` (anchor score) and `investigate can` (score), each before the pair position or
+the anchor order.
+
+The reference was recorded from a copy of the tree after item 7 (`4b8728d0`):
+
+- **`correlate` with every hit** (`--top 10000000`), `--until 2026-11-29` and `--date
+  2026-11-22`: the same 16,741 and 10,404 hits, `n` unchanged, `r` moves by at most 4.4e-16, and
+  all the pairs of hits that changed place (11,960 and 216,970) tie at 12 digits. The default
+  `--json` lists the top 40, and all 40 sit at `|r| = 1.000`, so which 40 of the tied hits show
+  changes; their `r` is `-1.0` in place of `-1.0000000000000002` for some.
+- **`investigate BMS 2101 --bits`:** the same 301 rows, `anchor_r` moves by at most 3.3e-16, three
+  pairs of rows change place and all tie on anchor score, and one alternate partner swaps with a
+  tied one. `n_eff` moves by at most 1.6e-12 (absolute, on values in the thousands). `investigate
+  BMS 2101`: `r` by at most 3.3e-16. `hunt`: `r` by 2.2e-16.
+- **Identical:** `decode BMS 2101`, `captures uds --summary`, `investigate BMS` (sweep), `search`.
+- **Tests with new expected values:** the naive oracle in `tests/analysis/test_corrmatrix.py`
+  (it sorted on raw `|r|`) and the goldens `correlate-bytes.txt` and `correlate-bits.txt` (only
+  rows of equal `|r|` change places). New tests pin the rule on three exact linear relations
+  whose `r` come out as 1.0, 0.9999999999999999 and 1.0.
+- **Docs:** `docs/concepts/analysis-commands.md` says that `r` can differ in its last digits
+  between versions. The release note is in the commit body.
+
+User time, three runs of each where two numbers are given, machine load 4 to 9:
+
+| Command | Before | After |
+|---|---|---|
+| `correlate uds --until 2026-11-29` | 26.8 s, 1.38 GB | 18.8 s, 1.38 GB |
+| `investigate uds BMS 2101 --bits` | 49.2 s, 2.93 GB | 33.0 s, 2.99 GB |
+| `investigate uds BMS 2101` (one run, noisy) | 20.5 s | 16.6 s |
+
+The suite has the same 3 failing AutoPID build checks as before (they fail on a clean copy of
+`f6b97898` too).
+
+What is not verified: `hunt`, `align` and `decode --corr` over the full store (only the scoped
+`hunt` was compared); the other bundled profiles; a layered profile with a window (a unit test
+covers `files_in_window`, not a real overlay); hardware weaker than this machine; and the
+`investigate can` and `correlate can` paths (domain B), which `tie_value` also touches.
+
+What is next: measure `investigate --bits` again and write the design note for item 12 (columnar
+series); item 15; plumb `window` into `coverage` if a scoped run of it matters.
 
 Choices made while building group 4:
 
@@ -198,9 +310,8 @@ Each item keeps every report byte-identical.
      order that depends on every stored row, and `_capture_idx` must keep naming the same row.
    - `session_end_times` needs the last instant of each session over every PID. Compute it from
      the session, not from the filtered rows.
-7. **Skip capture files outside the date scope before parsing them** (L4). A scope of one day
-   loads in 0.36 s and 167 MB. The rule depends on what a file name means, and
-   `plans/2026-11-30-utc-capture-clock.md` changes that: see Relation to other plans.
+7. **Skip capture files outside the date scope before parsing them** (L4). **Built**, see "Item 7:
+   files outside the date scope". The file name bounds a file from below only.
 8. **Keep a digest in the duplicate check, not the text** (L6). `session_key` stays as it is for
    its other callers. The loader stores `hashlib.blake2b` of the key.
 
@@ -261,9 +372,9 @@ capture-clock plan" says otherwise.
 | 2 | 4, 5, 8, 14 | **done**, `ca982dfc` | The loader and its helpers do the same work fewer times. The rows it returns stay equal. | – |
 | 3 | 6 | **done**, `ca982dfc` | It changes what the loader builds for a caller, so it has its own tests for `_capture_idx` and the session ends. | Group 2 |
 | 4 | 10, 11, and the `slots=True` step of 12 | **done**, `db315787` | Small, identical output, and independent of the capture-clock plan. | Group 1 |
-| 5 | 13 | decided, waits | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
-| 6 | 9, then 7 | 9 **done** (clock stage 1), 7 waits | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
-| 7 | 12 | waits | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
+| 5 | 13 | **done**, `f5fbb9b1` | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
+| 6 | 9, then 7 | **done** (9 in clock stage 1, 7 in `4b8728d0`) | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
+| 7 | 12 | open | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
 | Any time | 15 | needs decision 4 | It touches only the version output and the docs. | – |
 
 The reasons for the grouping:
@@ -296,10 +407,10 @@ The sequence from here:
 |---|---|---|
 | 1 | Group 4 of this plan (**done**) | Small, identical output, and it ends the edits to `analysis/align.py` and `analysis/corrmatrix.py` that this plan needs before the clock work starts. |
 | 2 | Clock plan, stage 1, **with item 9 inside it** (**done**) | Stage 1 puts the instant on each row and keeps legacy output identical. Item 9 is the same change seen from the cost side: build one instant per capture and one list of epoch seconds per PID, and add no second cache. |
-| 3 | Clock plan, stages 2 and 3 | The new format, then the migration of the bundled profiles. |
-| 4 | Item 7, and group 5 (item 13) | Item 7 skips files by date, so it needs the file rule that stage 3 settles. Item 13 changes report values, so it goes after the clock work that needs identical reports. Build it as its own commit. |
+| 3 | Clock plan, stages 2 and 3 (**done**) | The new format, then the migration of the bundled profiles. |
+| 4 | Item 7, and group 5 (item 13) (**done**) | Item 7 skips files by date, so it needs the file rule that stage 3 settles. Item 13 changes report values, so it goes after the clock work that needs identical reports. Build it as its own commit. |
 | 5 | Clock plan, stage 4 | It is independent of this plan. Build it at any point after stage 3. |
-| 6 | Measure `investigate --bits` again, then decide on group 7 | By then the clock holds one instant per capture, which is the first half of item 12. |
+| 6 | Measure `investigate --bits` again, then decide on group 7 (open) | By then the clock holds one instant per capture, which is the first half of item 12. |
 
 Rules that keep the two plans from disturbing each other:
 

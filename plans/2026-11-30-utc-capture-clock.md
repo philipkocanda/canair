@@ -661,10 +661,10 @@ Each stage leaves the tree working and is one reviewable change.
 1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). **Done**, `db315787`.
 2. **Stage 1 of this plan, with speed item 9 inside it.** **Done**, see "Built".
 3. **Stages 2 and 3.** Both are **done**, and the bundled profiles are converted, see "Built".
-4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
-   settles, because a session can then run past the date of its file.
-5. **Speed item 13** (`math.sumprod`), as its own commit. It is decided, and it waits for this
-   step.
+4. **Speed item 7**, which skips capture files by date. **Done**, `4b8728d0`. The rule: a file
+   is named after the UTC date of its sessions' start, a session can run past it (one does, by
+   8.2 hours), so the name bounds a file from below only.
+5. **Speed item 13** (`math.sumprod`), as its own commit. **Done**, `f5fbb9b1`.
 6. **Stage 4**, at any point after stage 3.
 
 Rules that keep the two plans from disturbing each other:
