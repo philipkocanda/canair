@@ -91,9 +91,9 @@ Choices made while building:
 ### Stage 2: the new format for new recordings
 
 Every new session is on the UTC clock. The commits, in order: `e18dc79b` (the key name of
-section 7), `39681585` (schema and reading), `44be9acf` (folding), `66c29650` (display and
-`display.timezone`), `9d27295d` (scope flags), `bf0af6d3` (`feat!`, machine-readable output),
-`e7f3bb50` (session identity), `aaf55455` (`feat!`, the writer and journal version 2).
+section 7), `8f945a81` (schema and reading), `2fccd210` (folding), `91eaf742` (display and
+`display.timezone`), `b6d8964a` (scope flags), `fa6bea8e` (`feat!`, machine-readable output),
+`d46529f2` (session identity), `732d4424` (`feat!`, the writer and journal version 2).
 
 What is in the tree:
 
@@ -145,7 +145,7 @@ Differences from the design:
 - **The wall-clock readings of stage 1 stay** (`wall_seconds_between`, `wall_shifted_epoch`) and
   apply to UTC sessions too. They differ from elapsed time only across a clock change. Stage 3
   removes them with the legacy sessions.
-- **Two commits are `feat!`**: the output change (`bf0af6d3`) breaks `--json` and CSV consumers
+- **Two commits are `feat!`**: the output change (`fa6bea8e`) breaks `--json` and CSV consumers
   on its own, so it carries its own `BREAKING CHANGE` footer beside the writer's.
 - **Text views print milliseconds** (`10:03:34.000`) where they printed the stored string, since
   they read the instant now.
