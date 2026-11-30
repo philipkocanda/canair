@@ -242,6 +242,7 @@ def load_all_captures(
     *,
     pairs: Collection[tuple[str, str]] | None = None,
     on_session: Callable[[Path, int, Mapping[str, Any]], None] | None = None,
+    window: capture_io.Window | None = None,
     profile: Profile,
 ) -> list[CaptureEntry]:
     """Load all capture files and return a flat list of (session, capture) tuples.
@@ -283,6 +284,12 @@ def load_all_captures(
     ``pairs`` (``(ECU, PID)``, any case) builds a row only for a capture of one of them: a view
     of one PID needs no more. ``on_session(path, index, session)`` sees every session kept, with
     all its captures, before any row is dropped. The sensitive-PID note counts the rows asked for.
+
+    ``window`` (:func:`canair.captures.dates.scope_window`) lets the loader leave out the files
+    that cannot hold a row in it (:func:`canair.captures.io.files_in_window`), and so the sessions
+    in them. Only a caller that filters the rows by the same dates may pass it: the rows it gets
+    can still lie outside the window, and the notes about untagged and sensitive captures count
+    only the sessions read.
     """
     rx_index = _rx_index(profile)
     wanted = {(e.upper(), p.upper()) for e, p in pairs} if pairs is not None else None
@@ -290,6 +297,8 @@ def load_all_captures(
     scope, several = _variant_scope(profile) if captures_dir is None else (SCOPE_ALL, False)
     resolved = _revision_scope(profile) if captures_dir is None else {}
     untagged = 0
+    files = [f for layer in layers if layer.is_dir() for f in capture_io.iter_capture_files(layer)]
+    read = capture_io.files_in_window(files, window) if window is not None else None
 
     stored: list[tuple[int, Path, int, Mapping[str, Any]]] = []
     for li, layer in enumerate(layers):
@@ -297,6 +306,8 @@ def load_all_captures(
             continue
         capture_io.ensure_migrated(layer)
         for fpath in capture_io.iter_capture_files(layer):
+            if read is not None and fpath not in read:
+                continue
             for s_idx, session in capture_io.load_sessions(fpath):
                 if several and variant_tags.session_variant(session) is None:
                     untagged += 1
@@ -306,7 +317,7 @@ def load_all_captures(
                     stored.append((li, fpath, s_idx, session))
     if untagged and scope not in (SCOPE_ALL, SCOPE_UNTAGGED):
         _note_untagged(untagged, scope)
-    superseded = _superseded_by_a_later_layer(stored) if len(layers) > 1 else set()
+    superseded = captures_merge.superseded_by_a_later_layer(stored) if len(layers) > 1 else set()
     # An untagged copy of a tagged session (a stale layer, an old copy) is the same
     # recording with less information: keep the tagged one, whichever layer it is in.
     twins = _untagged_twins(stored)
@@ -424,36 +435,9 @@ def _untagged_twins(stored: Sequence[tuple[int, Path, int, Any]]) -> dict[int, i
     return out
 
 
-def _superseded_by_a_later_layer(stored: Sequence[tuple[int, Path, int, Any]]) -> set[int]:
-    """Positions in ``stored`` whose session a more specific layer holds an edited copy of.
-
-    Anchors are compared only where they are unique within their own layer, so an
-    ambiguous legacy anchor never hides a session.
-    """
-    by_layer: dict[int, list[int]] = {}
-    for n, (li, _f, _s, _session) in enumerate(stored):
-        by_layer.setdefault(li, []).append(n)
-    anchors: dict[int, dict[str, bytes]] = {}  # layer -> unique anchor -> content digest
-    for li, positions in by_layer.items():
-        sessions = [stored[n][3] for n in positions]
-        anchors[li] = {
-            a: captures_merge.session_digest(sessions[i])
-            for a, i in captures_merge.unique_anchors(sessions).items()
-        }
-    out: set[int] = set()
-    for li, positions in by_layer.items():
-        later = [anchors[lj] for lj in anchors if lj > li]
-        for n in positions:
-            anchor = captures_merge.session_anchor(stored[n][3])
-            if anchor is None or anchor not in anchors[li]:
-                continue
-            key = anchors[li][anchor]
-            if any(anchor in a and a[anchor] != key for a in later):
-                out.add(n)
-    return out
-
-
-def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
+def load_pid_captures(
+    ecu: str, pid: str, *, window: capture_io.Window | None = None, profile: Profile
+) -> list[dict]:
     """Every payload capture for one ECU+PID, as the slim rows the analysis verbs use.
 
     Narrows :func:`load_all_captures` to a single ECU+PID (both matched
@@ -463,9 +447,10 @@ def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
     ``label`` (the *session* label), ``vehicle_states`` (resolved per capture),
     ``session_states``, ``states_resolved``, ``payload``, ``notes``, ``time``, ``t_ms``,
     ``epoch_s``, ``session_start``, ``keep_mode``. Captures with no payload are skipped.
+    ``window`` is :func:`load_all_captures`'s.
     """
     entries: list[dict] = []
-    for e in load_all_captures(pairs=[(ecu, pid)], profile=profile):
+    for e in load_all_captures(pairs=[(ecu, pid)], window=window, profile=profile):
         if not e.get("payload"):
             continue
         entries.append(

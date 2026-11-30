@@ -159,7 +159,11 @@ def session_end_times(entries: Iterable[CaptureEntry]) -> dict[SessionKey, float
 
 
 def load_with_session_ends(
-    captures_dir: Path | None, pairs: Iterable[tuple[str, str]], *, profile: Profile
+    captures_dir: Path | None,
+    pairs: Iterable[tuple[str, str]],
+    *,
+    window: capture_io.Window | None = None,
+    profile: Profile,
 ) -> tuple[list[CaptureEntry], dict[SessionKey, float]]:
     """The rows of ``pairs`` and, from the same read, where every session ends.
 
@@ -167,7 +171,8 @@ def load_with_session_ends(
     PID's own last capture, which is too early (see there). The loader drops every other
     row, so it reports each session's last timestamp while it still holds them: over the
     whole session, whatever the scope filters later keep. A filtered scope can only close
-    a run later than before, and never inside the scope, so no join changes.
+    a run later than before, and never inside the scope, so no join changes. ``window`` is the
+    loader's (:func:`canair.captures.store.load_all_captures`): the caller filters by it.
     """
     ends: dict[SessionKey, float] = {}
 
@@ -179,7 +184,9 @@ def load_with_session_ends(
         if last is not None:
             ends[(path.name, index)] = last
 
-    rows = load_all_captures(captures_dir, pairs=list(pairs), on_session=note_end, profile=profile)
+    rows = load_all_captures(
+        captures_dir, pairs=list(pairs), on_session=note_end, window=window, profile=profile
+    )
     return rows, ends
 
 

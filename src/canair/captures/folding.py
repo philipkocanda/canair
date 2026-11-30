@@ -288,6 +288,38 @@ def fold_captures(rows: Sequence[Any]) -> list:
     return folded
 
 
+def last_offset_ms(stored: Sequence[Any]) -> int | None:
+    """The latest ``t_ms`` a UTC session's stored captures reach once expanded, without expanding.
+
+    A bound for a reader that only asks how far a session runs: the largest stored ``t_ms``, and
+    each gap list added up. Rows with no usable ``t_ms`` have no instant and add nothing. None
+    when a gap list is one that :func:`expand_captures` would refuse, so the caller expands and
+    gets its error.
+    """
+    latest = 0
+    for cap in stored:
+        if not isinstance(cap, Mapping):
+            continue
+        at = cap.get("t_ms")
+        gap_lists = [g for g in (cap.get(MERGED_FIELD), cap.get(INLINE_FIELD)) if g is not None]
+        if type(at) is not int or at < 0:
+            if gap_lists:
+                return None
+            continue
+        latest = max(latest, at)
+        if len(gap_lists) > 1:
+            return None
+        for gaps in gap_lists:
+            if not isinstance(gaps, list):
+                return None
+            for gap in gaps:
+                if type(gap) is not int:
+                    return None
+                at += gap
+                latest = max(latest, at)
+    return latest
+
+
 def _map_sessions(doc: Any, fn: Callable[[Sequence[Any]], list]) -> Any:
     if not isinstance(doc, Mapping) or not isinstance(doc.get("sessions"), list):
         return doc

@@ -25,10 +25,8 @@ import sys
 from canair.analysis.stats import compute_stats
 from canair.captures.dates import entry_epoch
 from canair.captures.keepmode import CHANGES_BANNER, scope_is_keep_changes, scope_is_keep_unique
-from canair.captures.store import load_pid_captures
 from canair.cli.args.join import fill_policy_from_args
 from canair.cli.args.notation import resolve_notation
-from canair.cli.profile_context import active
 from canair.expression.decoding import decode_payload, ordered_signal_names
 from canair.render import ansi, messages
 from canair.render.clock import iso_utc
@@ -41,7 +39,7 @@ from .calc import _series, axis_group_keys, corr_json, corr_ref_unit, load_cross
 from .dump import _dump_bytes
 from .format import scope_banner
 from .plot import build_plot_model, cmd_plot, plot_pid_options
-from .query import resolve_ref, scope_captures, signal_suggestion, tolerates_missing_pid
+from .query import load_scoped_captures, resolve_ref, signal_suggestion, tolerates_missing_pid
 from .views import print_compact, print_stats_grouped, print_stats_table, print_value_ranges
 
 
@@ -348,7 +346,7 @@ def decode_one(
     if not parameters and not args.plot and not args.dump_bytes and not raw_byte_mode:
         # Terminating path, so loading captures here doesn't double-load — the
         # normal load below is only reached when there are signals to decode.
-        caps = scope_captures(load_pid_captures(ecu_key, pid_key, profile=active()), **scope)
+        caps = load_scoped_captures(ecu_key, pid_key, **scope)
         return _report_nothing_to_decode(ecu_key, pid_key, defined_params, caps, multi=multi)
 
     fill = fill_policy_from_args(args)
@@ -359,7 +357,7 @@ def decode_one(
         messages.error(cerr)
         return 1
 
-    captures = scope_captures(load_pid_captures(ecu_key, pid_key, profile=active()), **scope)
+    captures = load_scoped_captures(ecu_key, pid_key, **scope)
     if args.dump_bytes or raw_byte_mode or getattr(args, "try_expr", None):
         require_one_revision(({"ecu": ecu_key, **c} for c in captures), [ecu_key], "decode")
     if not captures:

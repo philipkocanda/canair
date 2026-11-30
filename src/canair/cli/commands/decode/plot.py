@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sys
 
-from canair.captures.store import load_all_captures, load_pid_captures
+from canair.captures.store import load_all_captures
 from canair.cli.args.scope import resolve_scope_bounds
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
@@ -19,7 +19,7 @@ from canair.expression.decoding import decode_payload, ordered_signal_names
 from canair.tui.apps.decode_plot.model import PlotModel
 from canair.uds.byteindex import payload_to_wican_bytes
 
-from .query import scope_captures
+from .query import load_scoped_captures
 
 
 def cmd_plot(
@@ -117,7 +117,7 @@ def build_plot_model(args, ecu: str, pid: str) -> PlotModel | None:
         parameters = ecu_index[ecu_key]["pids"].get(pid_key, {}).get("parameters", {}) or {}
     defined_params = dict(parameters)
 
-    captures = scope_captures(load_pid_captures(ecu_key, pid_key, profile=active()), **scope)
+    captures = load_scoped_captures(ecu_key, pid_key, **scope)
     all_results: list[dict] = []
     for cap in captures:
         try:

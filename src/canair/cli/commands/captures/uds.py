@@ -7,7 +7,7 @@ The help text (the views, the QUERY mini-language and the scoping flags) is
 import argparse
 from pathlib import Path
 
-from canair.captures.dates import filter_by_date_range, filter_by_text
+from canair.captures.dates import filter_by_date_range, filter_by_text, scope_window
 from canair.captures.state_inference import DEFAULT_CYCLE_TOL_S
 from canair.captures.store import load_all_captures
 from canair.captures.types import CaptureEntry
@@ -292,7 +292,10 @@ def _scope(args, since, until) -> list[CaptureEntry] | int:
     selected nothing (an empty scope is reported once here rather than by each
     mode). ``--json`` callers get ``[]`` instead of a human banner.
     """
-    entries = load_all_captures(args.dir, profile=dir_profile(args.dir))
+    window = scope_window(since, until)
+    entries = load_all_captures(args.dir, window=window, profile=dir_profile(args.dir))
+    if not entries and window is not None:  # a window can empty a store that holds captures
+        entries = load_all_captures(args.dir, profile=dir_profile(args.dir))
     if not entries:
         if args.json:
             print("[]")

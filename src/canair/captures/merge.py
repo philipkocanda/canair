@@ -58,6 +58,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -140,6 +141,32 @@ def unique_anchors(sessions: list[Any]) -> dict[str, int]:
     anchors = [session_anchor(s) for s in sessions]
     counts = Counter(a for a in anchors if a is not None)
     return {a: i for i, a in enumerate(anchors) if a is not None and counts[a] == 1}
+
+
+def superseded_by_a_later_layer(stored: Sequence[tuple[int, Any, int, Any]]) -> set[int]:
+    """Positions in ``stored`` whose session a more specific layer holds an edited copy of.
+
+    Anchors are compared only where they are unique within their own layer, so an
+    ambiguous legacy anchor never hides a session.
+    """
+    by_layer: dict[int, list[int]] = {}
+    for n, (li, _f, _s, _session) in enumerate(stored):
+        by_layer.setdefault(li, []).append(n)
+    anchors: dict[int, dict[str, bytes]] = {}  # layer -> unique anchor -> content digest
+    for li, positions in by_layer.items():
+        sessions = [stored[n][3] for n in positions]
+        anchors[li] = {a: session_digest(sessions[i]) for a, i in unique_anchors(sessions).items()}
+    out: set[int] = set()
+    for li, positions in by_layer.items():
+        later = [anchors[lj] for lj in anchors if lj > li]
+        for n in positions:
+            anchor = session_anchor(stored[n][3])
+            if anchor is None or anchor not in anchors[li]:
+                continue
+            key = anchors[li][anchor]
+            if any(anchor in a and a[anchor] != key for a in later):
+                out.add(n)
+    return out
 
 
 def changed_fields(old: Any, new: Any) -> list[str]:

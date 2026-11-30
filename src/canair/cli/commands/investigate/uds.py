@@ -30,6 +30,7 @@ from canair.analysis.physical.unit_guess import resolve_unit_candidates
 from canair.analysis.signal_range import signed_reading
 from canair.analysis.stats import is_trend_only
 from canair.analysis.triage import detect_words, triage_byte
+from canair.captures.dates import scope_window
 from canair.captures.keepmode import scope_is_keep_changes, scope_is_keep_unique
 from canair.captures.store import load_all_captures
 from canair.cli.args.join import fill_policy_from_args, fill_summaries, fill_summary_line
@@ -86,7 +87,7 @@ def run(args) -> int:
 
     fill = fill_policy_from_args(args)
     # Read the store once: scope discovery, the target and its anchors all draw on it.
-    entries = load_all_captures(profile=active())
+    entries = load_all_captures(window=scope_window(since, until), profile=active())
     specs, single = _resolve_targets(args, since, until, entries)
     if args.support_map:
         return run_support_map(specs, args, since, until, entries)

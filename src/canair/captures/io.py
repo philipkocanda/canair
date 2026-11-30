@@ -26,13 +26,15 @@ import json
 import os
 import tempfile
 import threading
-from collections.abc import Generator, Mapping
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import IO, Any
 
-from canair.captures.folding import CaptureFormatError, expand_file, fold_file
+from canair.captures.clock import parse_day, parse_start
+from canair.captures.folding import CaptureFormatError, expand_file, fold_file, last_offset_ms
 from canair.captures.types import CaptureFile
 from canair.profile.model import Profile
 
@@ -81,6 +83,87 @@ def resolve_capture_layers(explicit: Path | None = None, *, profile: Profile) ->
 def iter_capture_files(captures_dir: Path) -> list[Path]:
     """Sorted list of capture JSON files in ``captures_dir`` (SCHEMA/_ skipped)."""
     return [p for p in sorted(captures_dir.glob(f"*{CAPTURE_SUFFIX}")) if _is_capture_file(p)]
+
+
+# The first and last epoch second a date scope keeps, either one open.
+Window = tuple[float | None, float | None]
+
+_DAY_S = 86_400
+
+
+def files_in_window(files: Collection[Path], window: Window | None) -> set[Path]:
+    """The capture files that may hold a row inside ``window``: all of them without one.
+
+    The reader's half of a date scope. The caller still filters the rows it gets; this only
+    leaves out files that cannot hold one, so the filtered rows are the same either way.
+
+    * **After the window,** by the file's name. A file is named after the date of its sessions'
+      start (``canair validate captures`` enforces it), and a row is never before its session's
+      start. A UTC session starts on its file's UTC date, and a legacy one on its local date,
+      which is at most 14 hours before it in UTC. The file is never read.
+    * **Before the window,** by the file's content: no session in it runs into the window. A
+      session can run past the date of its file, so the name says nothing about its end. The
+      file is parsed without expanding its repeats.
+
+    A name that exists in several layers is left out only when every layer's copy can be: an
+    edited copy supersedes the original it shares a date with, so the two are read together.
+    """
+    if window is None:
+        return set(files)
+    lo, hi = window
+    outside: dict[str, bool] = {}
+    for path in files:
+        outside[path.name] = outside.get(path.name, True) and _outside(path, lo, hi)
+    return {path for path in files if not outside[path.name]}
+
+
+def _outside(path: Path, lo: float | None, hi: float | None) -> bool:
+    day = parse_day(path.stem)
+    if hi is not None and day is not None and _midnight(day) - _DAY_S > hi:
+        return True
+    if lo is None:
+        return False
+    reach = _file_reach(path)
+    return reach is not None and reach < lo
+
+
+def _midnight(day: date) -> float:
+    return datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp()
+
+
+def _file_reach(path: Path) -> float | None:
+    """An epoch second no row or session anchor of the file lies after, or None when unknown.
+
+    An untimed session of a legacy file is placed just after the sessions before it in the
+    same file, a microsecond per session at most, so the bound adds that and a second.
+    """
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    sessions = doc.get("sessions") if isinstance(doc, Mapping) else None
+    if not isinstance(sessions, list):
+        return None
+    latest = float("-inf")
+    for session in sessions:
+        reach = _session_reach(session) if isinstance(session, Mapping) else None
+        if reach is None:
+            return None
+        latest = max(latest, reach)
+    return latest + 1.0 + len(sessions) * 1e-6
+
+
+def _session_reach(session: Mapping[str, Any]) -> float | None:
+    """An epoch second no row of the stored session lies after, or None when unknown."""
+    captures = session.get("captures") or []
+    if not isinstance(captures, list):
+        return None
+    start_ms = parse_start(session.get("start")) if session.get("start") else None
+    if start_ms is not None:
+        last = last_offset_ms(captures)
+        return None if last is None else (start_ms + last) / 1000
+    day = parse_day(session.get("date"))
+    return None if day is None else _midnight(day) + 2 * _DAY_S
 
 
 def find_legacy_yaml(captures_dir: Path) -> list[Path]:

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from canair.captures.clock import as_epoch_s, as_instant, parse_day, session_clock
+from canair.captures.io import Window
 from canair.captures.store import load_all_captures
 from canair.profile.model import Profile
 from canair.render import messages
@@ -48,6 +49,7 @@ __all__ = [
     "note_legacy_sessions",
     "resolve_date_bounds",
     "resolve_scope_bounds",
+    "scope_window",
     "time_text",
 ]
 
@@ -175,6 +177,20 @@ def _bound_epoch(moment: datetime) -> float:
     if moment.tzinfo is not None:
         return as_epoch_s(moment)
     return int(wall_epoch(moment.replace(microsecond=0))) + moment.microsecond / 1e6
+
+
+def scope_window(since: date | datetime | None, until: date | datetime | None) -> Window | None:
+    """The epoch seconds :func:`filter_by_date_range` keeps, to pass to a loader as ``window``.
+
+    ``None`` when neither bound is given. Pass it only to a loader whose rows are then filtered
+    by the same ``since`` and ``until``: the loader may leave out whole capture files.
+    """
+    if since is None and until is None:
+        return None
+    return (
+        bound_epoch(since)[0] if since is not None else None,
+        bound_epoch(until)[1] if until is not None else None,
+    )
 
 
 def _session_key(entry: Mapping[str, Any]) -> tuple[str, int]:
@@ -399,7 +415,8 @@ def _session_starts(
     timestamp, or, for a session of untimed captures only, just after the session recorded
     before it in the same file. Sessions with no usable date are skipped.
     """
-    entries = load_all_captures(captures_dir, profile=profile)
+    window = scope_window(since, until)
+    entries = load_all_captures(captures_dir, window=window, profile=profile)
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
     return sorted(session_anchors(entries).values())

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import difflib
 
-from canair.captures.dates import filter_by_date_range, filter_by_text
+from canair.captures.dates import filter_by_date_range, filter_by_text, scope_window
+from canair.captures.store import load_pid_captures
 from canair.cli.args.query import parse_canonical_query
 from canair.cli.profile_context import active
 from canair.query import QueryError
@@ -46,6 +47,16 @@ def scope_captures(
     if last is not None and last >= 0:
         entries = entries[-last:] if last else []
     return entries
+
+
+def load_scoped_captures(ecu: str, pid: str, *, since=None, until=None, **scope) -> list[dict]:
+    """One PID's captures, narrowed by the keywords of :func:`scope_captures`.
+
+    Reads only the capture files that ``since`` and ``until`` can reach.
+    """
+    window = scope_window(since, until)
+    captures = load_pid_captures(ecu, pid, window=window, profile=active())
+    return scope_captures(captures, since=since, until=until, **scope)
 
 
 def parse_try_expr(arg: str) -> tuple[str, str, str]:

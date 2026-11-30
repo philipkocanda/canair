@@ -31,7 +31,7 @@ from canair.analysis.fill import (
     session_end_times,
 )
 from canair.captures.clock import as_epoch_s, microsecond_epoch, wall_seconds_between
-from canair.captures.dates import entry_epoch, filter_by_date_range, filter_by_text
+from canair.captures.dates import entry_epoch, filter_by_date_range, filter_by_text, scope_window
 from canair.captures.store import load_all_captures
 from canair.captures.types import CaptureEntry
 from canair.expression import evaluate_expression
@@ -320,17 +320,18 @@ def discover_signal_specs(
 ) -> list[tuple[str, str]]:
     """Which ``(ECU, PID)`` pairs have *time-joinable* captures in scope.
 
-    The discovery half of the pair completed by :func:`load_signal_captures`: this
-    answers "what is there to correlate?", that one loads it. Applies the same
-    scope filters, and optionally narrows to a QUERY in the shared mini-language
-    (:func:`canair.query.parse_query`) so ``correlate IGPM`` and
-    ``correlate "BMS:2101 VCU:2101"`` restrict identically to the other verbs.
+    The discovery half of the pair completed by :func:`load_signal_captures`: this answers
+    "what is there to correlate?", that one loads it. Applies the same scope filters, and
+    optionally narrows to a QUERY in the shared mini-language (:func:`canair.query.parse_query`)
+    so ``correlate IGPM`` and ``correlate "BMS:2101 VCU:2101"`` restrict like the other verbs.
 
-    A pair qualifies only if it has a ``payload`` *and* a usable timestamp —
-    scan/probe reads and untimed legacy captures can't take part in a time join,
-    so including them would offer the caller specs that always yield zero samples.
+    A pair qualifies only if it has a ``payload`` *and* a usable timestamp: scan/probe reads and
+    untimed legacy captures can't join in time, so they would give specs with zero samples.
     """
-    entries = load_all_captures(captures_dir, profile=profile) if entries is None else entries
+    if entries is None:
+        entries = load_all_captures(
+            captures_dir, window=scope_window(since, until), profile=profile
+        )
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
 
@@ -366,25 +367,24 @@ def load_signal_captures(
     scope whose captures span two revisions of an ECU it loads
     (:func:`canair.variants.tags.require_one_revision`).
 
-    ``specs`` is a list of ``(ECU, PID)`` (canonical short names, upper-cased for
-    matching). Reuses the single canonical loader
-    (:func:`capture_store.load_all_captures`) and the shared scope filters so
-    date/state/label narrowing behaves identically to ``decode``/``captures``.
-    Pass that loader's rows as ``entries`` to share one read across several calls.
+    ``specs`` is a list of ``(ECU, PID)`` (canonical short names, upper-cased for matching).
+    It reuses :func:`capture_store.load_all_captures` and the shared scope filters, so
+    date/state/label narrowing behaves as in ``decode``/``captures``. Pass that loader's rows
+    as ``entries`` to share one read across several calls. Without ``entries`` the loader
+    reads only the files the ``since``/``until`` window can reach.
 
-    Scan/probe captures (``scan_results``, no ``payload``) are ignored — they are
-    not time-series. Payload captures with no usable ``time`` are counted in
-    ``n_no_time`` and excluded (their ``datetime`` would be ``None``).
+    Scan/probe captures (``scan_results``, no ``payload``) are not time-series and are ignored.
+    Payload captures with no usable ``time`` are counted in ``n_no_time`` and excluded.
 
-    Every returned :class:`LoadedPid` shares one ``session_ends`` map covering the
-    whole scope, which is what lets a PID's final run be closed at the moment its
-    *session* stopped recording rather than at its own last capture.
+    Every returned :class:`LoadedPid` shares one ``session_ends`` map covering the whole scope,
+    so a PID's final run closes when its *session* stopped recording, not at its own last capture.
     """
     keys = [(e.upper(), str(p).upper()) for e, p in specs]
     wanted = set(keys)
     ends = None
     if entries is None:  # read only the wanted PIDs; the loader reports where each session ends
-        entries, ends = load_with_session_ends(captures_dir, wanted, profile=profile)
+        window = scope_window(since, until)
+        entries, ends = load_with_session_ends(captures_dir, wanted, window=window, profile=profile)
     entries = filter_by_date_range(entries, since, until)
     entries = filter_by_text(entries, state=state, label=label, profile=profile)
     if one_revision:

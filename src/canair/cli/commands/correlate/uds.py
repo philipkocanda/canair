@@ -34,6 +34,7 @@ from canair.analysis.cross_signal import (
 )
 from canair.analysis.fill import FILL_HOLD, FORCED_HOLD_WARNING, JoinTiming, join_timing
 from canair.analysis.stats import categorical_method_nudge, partial_correlation
+from canair.captures.dates import scope_window
 from canair.captures.keepmode import CHANGES_BANNER
 from canair.captures.store import load_all_captures
 from canair.cli.args.join import fill_policy_from_args, fill_summary_line, timing_note
@@ -75,7 +76,7 @@ def run(args) -> int:
 
     notation = resolve_notation(args.notation)
     # Read the store once: scope discovery and every series draw on the same rows.
-    entries = load_all_captures(profile=active())
+    entries = load_all_captures(window=scope_window(since, until), profile=active())
     specs = discover_signal_specs(
         args.query,
         since=since,

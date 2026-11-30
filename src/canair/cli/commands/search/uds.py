@@ -9,7 +9,7 @@ plausible string.
 
 from __future__ import annotations
 
-from canair.captures.dates import filter_by_date_range, filter_by_text
+from canair.captures.dates import filter_by_date_range, filter_by_text, scope_window
 from canair.captures.store import load_all_captures
 from canair.cli.args.notation import resolve_notation
 from canair.cli.args.query import parse_canonical_query
@@ -111,7 +111,9 @@ def run(args) -> int:
         return _error(str(e))
 
     entries = filter_by_text(
-        filter_by_date_range(load_all_captures(profile=active()), since, until),
+        filter_by_date_range(
+            load_all_captures(window=scope_window(since, until), profile=active()), since, until
+        ),
         state=args.state,
         label=args.label,
         profile=active(),
