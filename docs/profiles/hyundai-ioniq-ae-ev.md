@@ -102,6 +102,17 @@ the blower power draw, and it awaits a breath test or an in-cabin hygrometer. `2
 the thermal node at `2201A2` B43 stay undecoded; none is a verified preconditioning-on signal. The
 VCU departure schedule is broadcast on P-CAN `0x57A`, not copied into an HVAC UDS PID.
 
+`2201A0` B55 is a candidate driver-only state: it changed from 0 to 0x0B during the narrated
+2026-07-26 driver-only toggle while the passenger door moved to its driver-only position, then
+returned to 0 on exit. It appears in one episode only, so it remains unverified and off-device;
+no button or LED meaning is confirmed.
+
+`2201A0` B53 is a coarse airflow-mode code candidate (10/20), strongly associated with the
+`220100` mode-door feedback but not a one-to-one code for every outlet combination. B49 and B35,
+along with B25 and B58:B59, are unverified control-state leads; the saved tests do not establish
+them as button, LED or auto-defog status. B35=0xFF followed a noted front-button press, but also
+appears in heating and preconditioning captures.
+
 `2201A1` carries unverified compressor candidates: commanded and measured speed, a state code (no
 HV, standby, running) and a temperature. `220100` B42 tracks compressor-power presence during both
 A/C cooling and heat-pump heating, but stays off during a PTC-only interval. `2201A3` carries the

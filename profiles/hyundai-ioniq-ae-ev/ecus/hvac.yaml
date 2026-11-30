@@ -414,11 +414,17 @@ HVAC:
         HVAC_A0_UNKNOWN_B25:
           expression: "B25"
           max: "1"
-          source: "Monitor session 2026-04-17; HVAC audit 2026-10-22"
+          source: HVAC control-state comparisons, 2026-07-21 to 2026-07-30
           notes: >-
-            0/1. 1 in 372 of 375 rows with B06 (the HVAC_HEAT_DEMAND high byte) at 1 and in every
-            row with it at 2; at 0 it reads 0 in 1534 rows and 1 in 217 (time-joined, before
-            2026-11-07).
+            0/1 candidate. Earlier time joins found 1 in 372 of 375 rows with B06=1 and every row
+            with B06=2; with B06=0, it was 0 in 1,534 and 1 in 217 rows. In selected tests it
+            switched to 1 shortly before compressor power began on 2026-07-21, stayed 1 through A/C
+            and cleared after shutdown; it was 1 throughout 2026-07-22 PTC heating and switched on
+            during the 2026-07-30 defroster session. It stayed 0 through the 2026-07-26
+            airflow/recirculation-only test. Candidate general HVAC request/operating state, not a
+            specific A/C, heat, defroster, ADS or button signal; unverified.
+          verified: false
+          ship: false
 
         HVAC_HEAT_DEMAND:
           expression: "[B06:B07]"
@@ -442,12 +448,18 @@ HVAC:
           type: numeric
 
         HVAC_DEFROST_FLAGS:
-          expression: (B58 << 8) | B59
+          expression: (B58<<8)|B59
           display: "f'0x{v:04X}'"
           max: "65535"
           notes: >-
-            Reads 0x0000, or 0x00FF in 40 of 2256 captures (the 2026-04-17 defogger test and
-            2026-07-21). B58 is 0 in every capture. Bits not decoded.
+            Unverified two-state field candidate: reads 0x0000 or 0x00FF; B58 stayed 0 in observed
+            records, so no individual bit is decoded. 0x00FF appeared during the 2026-04-17
+            defog/defrost test and the 2026-07-21 A/C-on interval, but remained 0 in the explicitly
+            noted 2026-07-30 defroster/front-button sessions. It is not a reliable front-defrost or
+            ADS indicator; AC/request meaning is also unproven.
+          source: HVAC defog/AC captures, 2026-04-17 to 2026-07-30
+          verified: false
+          ship: false
         HVAC_ACTUATOR_TARGET_1:
           expression: B5
           max: "255"
@@ -586,6 +598,64 @@ HVAC:
             220100 HVAC_PHOTO_SENSOR at about twice the resolution: B33 = 1.94 x 220100 B14 + 0.35
             (r=0.989, n=4915 no-fill rows); 0-107. Live in IG3-only captures, unlike most of this
             page. Same sun-heating confound as B14.
+          ship: false
+        HVAC_DRIVER_ONLY_STATE_B55:
+          expression: B55
+          type: enum
+          values:
+            0: inactive
+            11: active_candidate
+          source: Narrated HVAC mode cycle, 2026-07-26
+          verified: false
+          notes: >-
+            Candidate driver-only HVAC state/readout, not known to be the button or LED. In the
+            narrated 2026-07-26 mode cycle, B55 changed 0 to 0x0B at 17:11:50 as 220100 B20 moved to
+            4.70 V while driver-door B17 stayed at 1.37 V; it returned to 0 at 17:12:51 as B20 left
+            4.70 V. These were the only 20 stored nonzero rows across 6,875 stored records, all in
+            one episode; no independent repeat yet.
+          ship: false
+        HVAC_AIRFLOW_MODE_CLASS_B53:
+          expression: B53
+          type: enum
+          values:
+            10: mode_group_10
+            20: mode_group_20
+          min: "10"
+          max: "20"
+          source: HVAC mode cycle and cross-correlation, 2026-07-26
+          verified: false
+          notes: >-
+            Coarse airflow-mode code candidate. In the narrated 2026-07-26 cycle, 20 accompanied
+            VENT/BI-LEVEL and 10 FLOOR/MIX; it stayed 20 through the driver-only toggle. Across
+            4,915 joined rows it has Cramers V 0.982 against the driver mode-door feedback. The
+            2026-07-30 DEF position also read 20, so these codes do not identify every outlet
+            combination or a button state. Only 10 and 20 observed; unverified.
+          ship: false
+        HVAC_A0_UNKNOWN_B49:
+          expression: B49
+          min: "0"
+          max: "255"
+          source: HVAC mode/control comparisons, 2026-07-26 to 2026-07-30
+          verified: false
+          notes: >-
+            Unclassified control/mode-state candidate. In the narrated 2026-07-26 mode cycle, B49
+            was 0xFF when B53 was 20 and 0 when B53 was 10. Across the corpus it takes 0, 1, 254 and
+            255; its association with the door mode is weaker than B53 (Cramers V 0.645 against the
+            passenger feedback). It also changed during the 2026-07-30 front-button session while
+            the door mode stayed at DEF. Not a stable door-position or button decode.
+          ship: false
+        HVAC_A0_UNKNOWN_B35:
+          expression: B35
+          min: "0"
+          max: "255"
+          source: HVAC mode, defroster and front-button sessions, 2026-07-26 to 2026-07-30
+          verified: false
+          notes: >-
+            Unclassified mode/status candidate. In the narrated 2026-07-26 airflow cycle, B35 moved
+            3→2→1→0 around the outlet-mode changes, then returned to 3. During the 2026-07-30
+            defroster session it again moved to 0; after the noted front-button press it became
+            0xFF. However 0xFF also occurs in preconditioning/heating sessions and 0xFD during a
+            drive. It is not a confirmed front-button, ADS or outlet-mode signal.
           ship: false
     2201A1:
       response_frames: 9
