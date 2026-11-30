@@ -446,18 +446,20 @@ def _print_one(
             )
     if not rep.canonical:
         print(
-            f"      {ansi.DIM}note: window is padded (a constant zero high byte or a "
-            f"constant low byte) — the real counter may be narrower{ansi.RESET}"
+            f"      {ansi.DIM}note: window is padded (a constant zero high byte, a constant "
+            f"low byte, or a low byte that only changes when the bytes above it do) — the "
+            f"real counter may be narrower{ansi.RESET}"
         )
     elif rep.n_varying < rep.width:
         # Canonical only checks the OUTERMOST bytes, so a constant non-zero high
         # byte (or a constant interior one) still passes while inflating the
         # magnitude by 256 per byte — the printed first→last then reads as
-        # millions where the informative range is a couple of counts.
+        # millions where the informative range is a couple of counts. A constant high
+        # byte can also be real magnitude (70,047 km needs it), so it is not padding.
         print(
-            f"      {ansi.DIM}note: only {rep.n_varying} of {rep.width} bytes vary — the "
-            f"constant one(s) inflate the magnitude; read the varying byte(s) alone "
-            f"for the real count{ansi.RESET}"
+            f"      {ansi.DIM}note: only {rep.n_varying} of {rep.width} bytes vary — a "
+            f"constant byte is unconfirmed width: it multiplies the magnitude by 256 if it "
+            f"is padding, and is real if it is the high byte of a large count{ansi.RESET}"
         )
     if members:
         subsumed = ", ".join(_display_label(m, notation, sub_bytes) for m in members[:10])
