@@ -11,8 +11,10 @@ import json as _json
 import sys
 
 from canair.analysis.align import (
+    PreparedSeries,
     detrend_by_session,
     discover_signal_specs,
+    join_indices,
     join_nearest_triple,
     join_prepared,
     load_reference_file,
@@ -30,10 +32,10 @@ from canair.analysis.cross_signal import (
     reference_is_bimodal,
     transform_ref,
 )
-from canair.analysis.fill import FILL_HOLD, FORCED_HOLD_WARNING
+from canair.analysis.fill import FILL_HOLD, FORCED_HOLD_WARNING, JoinTiming, join_timing
 from canair.analysis.stats import categorical_method_nudge, partial_correlation
 from canair.captures.keepmode import CHANGES_BANNER
-from canair.cli.args.join import fill_policy_from_args, fill_summary_line
+from canair.cli.args.join import fill_policy_from_args, fill_summary_line, timing_note
 from canair.cli.args.notation import resolve_notation
 from canair.cli.args.scope import resolve_scope_bounds
 from canair.cli.commands._analysis_warning import warn_analysis
@@ -52,6 +54,12 @@ from .render import (
 from .series import _fill_json, _gather_series, _scope_keep_flags
 
 NAME = "correlate"
+
+
+def _row_timing(ref: PreparedSeries, points, tol_s: float) -> JoinTiming:
+    cand = prepare_series(points)
+    ref_idx, cand_idx = join_indices(ref.ts, cand.ts, tol_s, cand.hold_ts)
+    return join_timing(ref.ts, cand.ts, ref_idx, cand_idx, tol_s)
 
 
 def run(args) -> int:
@@ -295,6 +303,13 @@ def run(args) -> int:
                 else ref_unit_for(args.against, profile=active()),
             )
         rows = rows[: args.top]
+        # How far apart the two samples of a row sit, and how many are held values. Only the
+        # plain join has one: a lag scan shifts it, and a control joins three series.
+        timings = (
+            {}
+            if args.lag_scan or control_series is not None
+            else {name: _row_timing(ref_prepared, series[name], args.join_tol) for name, *_ in rows}
+        )
         if args.json:
             _json.dump(
                 {
@@ -304,7 +319,14 @@ def run(args) -> int:
                     "fill": _fill_json(fill, fills),
                     "lag_scan": args.lag_scan,
                     "hits": [
-                        {"signal": n, "r": r, "n": nn, "lag_seconds": lag} for n, r, nn, lag in rows
+                        {
+                            "signal": n,
+                            "r": r,
+                            "n": nn,
+                            "lag_seconds": lag,
+                            **({"join": timings[n].as_json()} if n in timings else {}),
+                        }
+                        for n, r, nn, lag in rows
                     ],
                 },
                 sys.stdout,
@@ -321,9 +343,11 @@ def run(args) -> int:
         )
         for name, r, n, lag in rows:
             lag_str = f"  {ansi.DIM}lag={lag:+.1f}s{ansi.RESET}" if lag is not None else ""
+            t = timings.get(name)
+            when = timing_note(n, t.n_held, t.median_dt_s) if t else ""
             print(
                 f"    {_color_r(r)}  {relabel_signal(name, notation, payload_lens=plens)}  "
-                f"{ansi.DIM}n={n}{ansi.RESET}{lag_str}"
+                f"{ansi.DIM}n={n}{when}{ansi.RESET}{lag_str}"
             )
         if not rows:
             hint = weak_correlation_hint(

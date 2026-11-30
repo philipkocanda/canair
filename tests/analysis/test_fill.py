@@ -16,9 +16,11 @@ from canair.analysis.fill import (
     FILL_NONE,
     FORCED_HOLD_WARNING,
     FillPolicy,
+    JoinTiming,
     forced_hold_warning,
     format_hold_duration,
     hold_until_vector,
+    join_timing,
     parse_fill_mode,
     session_end_times,
     session_key,
@@ -274,3 +276,22 @@ class TestFormatHoldDuration:
     )
     def test_readable(self, seconds, want):
         assert format_hold_duration(seconds) == want
+
+
+class TestJoinTiming:
+    def test_rows_beyond_the_tolerance_are_the_held_ones(self):
+        ref = [0.0, 10.0, 20.0, 30.0]
+        cand = [0.5, 12.0, 20.0, 5.0]
+        timing = join_timing(ref, cand, [0, 1, 2, 3], [0, 1, 2, 3], tol_s=1.0)
+        assert timing == JoinTiming(n=4, n_held=2, median_dt_s=1.25, max_dt_s=25.0)
+
+    def test_an_empty_join_has_no_timing(self):
+        assert join_timing([], [], [], [], 1.0) == JoinTiming(0, 0, 0.0, 0.0)
+
+    def test_as_json_rounds_the_offsets(self):
+        assert JoinTiming(3, 1, 0.12345, 9.87654).as_json() == {
+            "n": 3,
+            "n_held": 1,
+            "median_dt_s": 0.123,
+            "max_dt_s": 9.877,
+        }

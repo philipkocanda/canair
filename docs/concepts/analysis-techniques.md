@@ -209,6 +209,12 @@ recording, not at the last capture of the PID.
   `--json`.
 - `correlate`/`hunt`/`investigate` name the run-length signals they carried forward, in text and
   in a `--json` `fill` block.
+- Each `correlate --against` and `investigate` hit also shows `Δt 0.4s`, the median time offset
+  between the two samples of its rows, and `(N held)` when rows were carried forward. A held row
+  lies beyond `--join-tol` by definition, so the tolerance does not bound its offset. `hunt`
+  prints one `join:` line, because all of its hits share the same two clocks. A `--json` result
+  carries the same figures: a `join` block (`n`, `n_held`, `median_dt_s`, `max_dt_s`) on `hunt` and
+  on each `correlate` hit, and `anchor_held` and `anchor_dt_s` on `investigate`.
 - `--csv` stays a pure numeric table and reports the carry on stderr instead.
 
 !!! warning "A narrow time window can hide a run-length signal entirely"

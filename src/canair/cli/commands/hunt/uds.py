@@ -7,7 +7,7 @@ import sys
 
 from canair.analysis.align import (
     TimePoint,
-    join_prepared,
+    join_indices,
     load_reference_file,
     load_signal_captures,
     longest_payload_len,
@@ -22,7 +22,12 @@ from canair.analysis.cross_signal import (
     reference_is_bimodal,
     transform_ref,
 )
-from canair.analysis.fill import forced_hold_warning
+from canair.analysis.fill import (
+    JoinTiming,
+    forced_hold_warning,
+    format_hold_duration,
+    join_timing,
+)
 from canair.analysis.physical.unit_guess import resolve_unit_candidates
 from canair.analysis.stats import categorical_method_nudge
 from canair.cli.args.join import (
@@ -166,7 +171,7 @@ def run(args) -> int:
     if forced:
         warn_analysis(forced)
     fills = fill_summaries([lp], fill, args.join_tol)
-    _warn_thin_reference_join(args, lp, ref_series, ref_label)
+    timing = _reference_join_timing(args, lp, ref_series, ref_label, fill)
 
     hits = hunt_byte(
         lp,
@@ -193,6 +198,7 @@ def run(args) -> int:
                 "target": f"{ecu}:{pid}",
                 "reference": ref_label,
                 "join_tol_s": args.join_tol,
+                "join": timing.as_json() if timing else None,
                 "fill": {
                     "mode": fill.mode,
                     "max_hold_s": fill.max_hold_s,
@@ -231,6 +237,8 @@ def run(args) -> int:
     fill_line = fill_summary_line(fills, fill)
     if fill_line:
         print(f"  {ansi.DIM}{fill_line}{ansi.RESET}")
+    if timing and timing.n:
+        print(f"  {ansi.DIM}{_timing_line(timing, args.join_tol)}{ansi.RESET}")
     for h in hits:
         color = ansi.GREEN if abs(h.r) >= 0.7 else ansi.YELLOW if abs(h.r) >= 0.3 else ansi.DIM
         unit = f"  {ansi.DIM}{h.unit_guess}{ansi.RESET}" if h.unit_guess else ""
@@ -261,26 +269,40 @@ def run(args) -> int:
     return 0
 
 
-def _warn_thin_reference_join(args, lp, ref_series, ref_label: str) -> None:
-    """Warn when the reference barely time-aligns onto the target's captures.
+def _reference_join_timing(args, lp, ref_series, ref_label: str, fill) -> JoinTiming | None:
+    """The reference's join onto the target's captures, with a warning when it is thin.
 
     Every byte interpretation of a PID is read from the same frames, so the
     reference-vs-frames nearest join bounds every candidate's realised ``n``. If
     that bound is 0 (or under ``--min-n``), the sweep can only come back empty —
-    for a *scope/tolerance* reason, not because nothing correlates.
+    for a *scope/tolerance* reason, not because nothing correlates. The join carries
+    the frames' validity windows, as the sweep does, so a filled row counts.
     """
     frames = lp.timed_frames()
     if not frames or not ref_series:
-        return
-    target = prepare_series([TimePoint(dt, 0.0) for dt, _fr in frames])
-    _xs, _ys, n = join_prepared(prepare_series(ref_series), target, tol_s=args.join_tol)
+        return None
+    holds = lp.timed_holds(fill)
+    target = prepare_series(
+        [TimePoint(dt, 0.0, hold) for (dt, _fr), hold in zip(frames, holds, strict=True)]
+    )
+    ref = prepare_series(ref_series)
+    ref_idx, cand_idx = join_indices(ref.ts, target.ts, args.join_tol, target.hold_ts)
     msg = thin_join_warning(
         command="hunt",
         ref_label=ref_label,
-        n_joined=n,
+        n_joined=len(ref_idx),
         n_candidates=len(ref_series),
         tol_s=args.join_tol,
         min_n=args.min_n,
     )
     if msg:
         warn_analysis(msg)
+    return join_timing(ref.ts, target.ts, ref_idx, cand_idx, args.join_tol)
+
+
+def _timing_line(timing: JoinTiming, tol_s: float) -> str:
+    held = f", {timing.n_held} held beyond {tol_s:g}s" if timing.n_held else ""
+    return (
+        f"join: {timing.n} row(s){held}; median time offset {timing.median_dt_s:.1f}s, "
+        f"largest {format_hold_duration(timing.max_dt_s)}"
+    )

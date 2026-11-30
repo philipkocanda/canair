@@ -1,5 +1,6 @@
 
   Hunt AAF 2181 vs ESC:22C101:REAL_SPEED_KMH (nearest-join ≤5s)
+  join: 77 row(s); median time offset 0.0s, largest 4s
     r=+0.996  B12 (u8)  fit y=0.6157·x-0.01 resid=0.16 n=77  slope≈0.6157 ⇒ raw×1.609 (mph→km/h)
     r=+0.996  [B11:B12] (u16)  fit y=0.6157·x-0.01 resid=0.16 n=77  slope≈0.6157 ⇒ raw×1.609 (mph→km/h)
     r=+0.996  B10 | (B11 << 8) | (B12 << 16) (u24 LE)  fit y=40352.9240·x-306.67 resid=10379.19 n=77

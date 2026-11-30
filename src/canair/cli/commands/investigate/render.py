@@ -19,6 +19,7 @@ import sys
 from canair.analysis.align import longest_payload_len
 from canair.captures.dates import entry_datetime
 from canair.captures.keepmode import CHANGES_BANNER, scope_is_keep_changes, scope_is_keep_unique
+from canair.cli.args.join import timing_note
 from canair.cli.args.notation import resolve_notation
 from canair.expression.decode_value import decode_typed, render
 from canair.expression.notation import relabel_signal
@@ -97,7 +98,7 @@ def print_report(
             anchor_label = relabel_signal(r.anchor, notation)
             anchor = (
                 f"  {rc}r={r.anchor_r:+.3f}{ansi.RESET} vs {anchor_label} "
-                f"{ansi.DIM}n={r.anchor_n}{fit}{ansi.RESET}{session_note(r.anchor_sessions)}{unit}"
+                f"{ansi.DIM}n={r.anchor_n}{timing_note(r.anchor_n, r.anchor_held, r.anchor_dt_s)}{fit}{ansi.RESET}{session_note(r.anchor_sessions)}{unit}"
             )
         signed = f" {ansi.DIM}signed{ansi.RESET}" if r.signed else ""
         drv = ""

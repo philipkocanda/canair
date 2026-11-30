@@ -240,6 +240,45 @@ def next_gap_starts(
     return out
 
 
+@dataclass(frozen=True)
+class JoinTiming:
+    """How far apart in time the two samples of each joined row sit.
+
+    ``--join-tol`` bounds a strict nearest join, so a row beyond it can only be a held one:
+    forward fill takes the last stored value when nothing lies within the tolerance. The
+    median says how skewed the typical row is, the held count how many rows are reconstructed.
+    """
+
+    n: int
+    n_held: int
+    median_dt_s: float
+    max_dt_s: float
+
+    def as_json(self) -> dict[str, float | int]:
+        return {
+            "n": self.n,
+            "n_held": self.n_held,
+            "median_dt_s": round(self.median_dt_s, 3),
+            "max_dt_s": round(self.max_dt_s, 3),
+        }
+
+
+def join_timing(
+    ref_ts: Sequence[float],
+    cand_ts: Sequence[float],
+    ref_idx: Sequence[int],
+    cand_idx: Sequence[int],
+    tol_s: float,
+) -> JoinTiming:
+    """Time offsets of a join given as the index lists of :func:`canair.analysis.align.join_indices`."""
+    gaps = sorted(abs(ref_ts[k] - cand_ts[j]) for k, j in zip(ref_idx, cand_idx, strict=True))
+    if not gaps:
+        return JoinTiming(0, 0, 0.0, 0.0)
+    mid = len(gaps) // 2
+    median = gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2
+    return JoinTiming(len(gaps), sum(1 for g in gaps if g > tol_s), median, gaps[-1])
+
+
 def format_hold_duration(seconds: float) -> str:
     """A carry length a reader can judge at a glance (``12s`` / ``4m`` / ``2h58m``).
 

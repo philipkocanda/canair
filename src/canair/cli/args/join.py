@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from canair.analysis.align import DEFAULT_JOIN_TOL_S, LoadedPid
 from canair.analysis.fill import FILL_MODES, FillPolicy, format_hold_duration, parse_fill_mode
 from canair.analysis.mirrors import DEFAULT_MIRROR_MATCH
+from canair.render import ansi
 
 __all__ = [
     "FillSummary",
@@ -226,3 +227,18 @@ def fill_summary_line(
         "rows at instants these signals were not sampled are reconstructed, "
         f"not measured (--fill none to disable){cut_note}"
     )
+
+
+def timing_note(n: int, n_held: int | None, median_dt_s: float | None) -> str:
+    """`` Δt 0.4s`` after a hit's row count, and `` (1313 held)`` when rows were carried forward.
+
+    A held row pairs a stored value with an instant it was not sampled at, so the tolerance
+    no longer bounds its offset. Yellow when over a quarter of the rows are held.
+    """
+    if median_dt_s is None:
+        return ""
+    note = f" Δt {median_dt_s:.1f}s"
+    if n_held:
+        color = ansi.YELLOW if 4 * n_held > n else ansi.DIM
+        note += f" {color}({n_held} held){ansi.RESET}{ansi.DIM}"
+    return note

@@ -21,8 +21,10 @@ from canair.analysis.align import (
 )
 from canair.analysis.corrmatrix import best_partners
 from canair.analysis.cross_signal import correlation, discriminability, linear_fit, sniff_unit
+from canair.analysis.fill import join_timing
 from canair.analysis.stats import session_agreement
 from canair.analysis.triage import WordCandidate
+from canair.cli.args.join import timing_note
 from canair.expression.notation import ByteNotation, ByteRef, relabel_signal
 from canair.render import ansi
 from canair.uds.byteindex import wican_to_isotp
@@ -51,6 +53,8 @@ class _ByteReport:
     lag1: float | None = None  # lag-1 (sample) autocorrelation
     anchor_score: float | None = None  # lower confidence bound on |anchor_r|
     anchor_sessions: tuple[int, int] | None = None  # (sessions that agree, sessions that can tell)
+    anchor_held: int | None = None  # rows carried forward, not sampled at the instant
+    anchor_dt_s: float | None = None  # median time offset of the joined rows
     alternates: list[AnchorHit] = field(default_factory=list)  # next-best anchors
     signed: bool = False  # the anchors are for the byte read as signed (S), not unsigned (B)
 
@@ -93,6 +97,8 @@ class AnchorHit(NamedTuple):
     n_eff: float = 0.0  # independent-sample equivalent of n
     score: float = 0.0  # lower confidence bound on |r| from n_eff; what ranks the anchor
     sessions: tuple[int, int] = (0, 0)  # (sessions where r holds, sessions that can tell)
+    n_held: int = 0  # rows carried forward from an earlier stored value (beyond the tolerance)
+    median_dt_s: float = 0.0  # median time offset between the two samples of a row
 
 
 def best_anchors(
@@ -126,7 +132,22 @@ def best_anchors(
             m, c = (fit[0], fit[1]) if fit else (None, None)
             unit = sniff_unit(xs, ys, (anchor_units or {}).get(p.label), unit_candidates)
             sessions = session_agreement([anchor.ts[k] for k in ref_idx], xs, ys, p.r)
-            hits[name].append(AnchorHit(p.label, p.r, p.n, m, c, unit, p.n_eff, p.score, sessions))
+            timing = join_timing(anchor.ts, target.ts, ref_idx, cand_idx, tol)
+            hits[name].append(
+                AnchorHit(
+                    p.label,
+                    p.r,
+                    p.n,
+                    m,
+                    c,
+                    unit,
+                    p.n_eff,
+                    p.score,
+                    sessions,
+                    timing.n_held,
+                    timing.median_dt_s,
+                )
+            )
     return hits
 
 
@@ -152,7 +173,7 @@ def alternate_lines(hits: list[AnchorHit], min_r: float, notation: ByteNotation)
     """One dim ``also r=… vs …`` line per runner-up anchor that clears ``min_r``."""
     return [
         f"        {ansi.DIM}also r={h.r:+.3f} vs {relabel_signal(h.label, notation)} "
-        f"n={h.n}{ansi.RESET}{session_note(h.sessions)}"
+        f"n={h.n}{timing_note(h.n, h.n_held, h.median_dt_s)}{ansi.RESET}{session_note(h.sessions)}"
         for h in hits
         if abs(h.r) >= min_r
     ]
@@ -170,6 +191,8 @@ def anchor_fields(hits: list[AnchorHit]) -> dict:
         "unit_guess": best.unit_guess if best else None,
         "anchor_score": best.score if best else None,
         "anchor_sessions": best.sessions if best else None,
+        "anchor_held": best.n_held if best else None,
+        "anchor_dt_s": best.median_dt_s if best else None,
         "alternates": hits[1:],
     }
 
