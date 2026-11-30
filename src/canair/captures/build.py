@@ -1,9 +1,9 @@
 """Building a capture session from the results of one live operation."""
 
 from collections.abc import Sequence
-from datetime import datetime
 
 from canair.captures.actuations import Actuation
+from canair.captures.clock import stamp
 from canair.captures.keepmode import KeepMode, persisted_keep_mode
 from canair.captures.link_events import LinkEvent
 from canair.captures.types import (
@@ -25,7 +25,7 @@ IMPORT_TRANSPORT = "import"
 
 
 def _today() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    return stamp().date
 
 
 def _session_meta(
@@ -124,7 +124,7 @@ def build_query_session(
         # A payload capture is a time-series sample: it must always carry a
         # timestamp so cross-signal time-alignment can use it (Tranche 2.6). Fall
         # back to the current time when the caller didn't supply one.
-        capture["time"] = ts or datetime.now().strftime("%H:%M:%S")
+        capture["time"] = ts or stamp(ms=False).time
         if elapsed_ms is not None:
             capture["elapsed_ms"] = elapsed_ms
         captures.append(capture)
@@ -222,7 +222,7 @@ def build_raw_session(
         # time-series sample, so it must carry a timestamp or it is silently
         # excluded from every time-aligned analysis. The raw path has no caller
         # timestamp to pass through, so it stamps acquisition time here.
-        capture["time"] = datetime.now().strftime("%H:%M:%S")
+        capture["time"] = stamp(ms=False).time
     else:
         # A non-answer (NRC / error) is not a sample and is deliberately untimed.
         capture["response"] = non_answer_text(response)

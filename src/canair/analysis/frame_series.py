@@ -14,8 +14,6 @@ diagnostic PIDs. WiCAN expressions and the diagnostic path are untouched.
 
 from __future__ import annotations
 
-from datetime import datetime
-
 from canair.analysis.align import TimePoint, join_nearest
 from canair.analysis.cross_signal import (
     HuntHit,
@@ -25,6 +23,7 @@ from canair.analysis.cross_signal import (
     sniff_unit,
 )
 from canair.captures.can_logs import detect_format, iter_frames
+from canair.captures.clock import microsecond_epoch
 from canair.expression.inspect_bytes import (
     INSPECT_TYPES,
     NO_EXPR,
@@ -62,9 +61,9 @@ def build_frame_series(
     for msg in iter_frames(p, resolved):
         if id_filter is not None and msg.arbitration_id not in id_filter:
             continue
-        dt = datetime.fromtimestamp(msg.timestamp) if msg.timestamp else None
-        if dt is None:
+        if not msg.timestamp:
             continue
+        dt = microsecond_epoch(msg.timestamp)
         idl = _id_label(msg.arbitration_id)
         for k, byte in enumerate(msg.data):
             series.setdefault(f"{idl}:r{k}", []).append(TimePoint(dt, float(byte)))
@@ -92,9 +91,9 @@ def build_frame_bit_series(
     for msg in iter_frames(p, resolved):
         if id_filter is not None and msg.arbitration_id not in id_filter:
             continue
-        dt = datetime.fromtimestamp(msg.timestamp) if msg.timestamp else None
-        if dt is None:
+        if not msg.timestamp:
             continue
+        dt = microsecond_epoch(msg.timestamp)
         idl = _id_label(msg.arbitration_id)
         for k, byte in enumerate(msg.data):
             for b in range(8):
@@ -174,12 +173,12 @@ def hunt_frame(
 
     p = Path(path)
     resolved = detect_format(p, fmt)
-    frames: list[tuple[datetime, bytes]] = []
+    frames: list[tuple[float, bytes]] = []
     max_len = 0
     for msg in iter_frames(p, resolved):
         if msg.arbitration_id != target_id or not msg.timestamp:
             continue
-        frames.append((datetime.fromtimestamp(msg.timestamp), bytes(msg.data)))
+        frames.append((microsecond_epoch(msg.timestamp), bytes(msg.data)))
         max_len = max(max_len, len(msg.data))
     if not frames:
         return []

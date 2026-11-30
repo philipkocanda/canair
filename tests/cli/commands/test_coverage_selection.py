@@ -287,7 +287,7 @@ class TestRun:
         assert run_coverage(argv, rows)[0] == 0
         assert seen["state"] == ["READY"]
         assert seen["label"] == "x"
-        assert seen["since"] == datetime(2026, 8, 9, 11, 30)
+        assert seen["since"] == datetime(2026, 8, 9, 11, 30).astimezone()
 
     def test_variable_length_flag_is_read_from_the_profile(self):
         data = {"ecus": {"hvac": {"pids": {"220102": {"variable_length": True}, "2101": {}}}}}

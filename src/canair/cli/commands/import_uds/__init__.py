@@ -48,6 +48,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from canair.captures.build import build_manual_session
+from canair.captures.clock import stamp
 from canair.captures.save import save_session
 from canair.captures.types import CaptureRecord
 from canair.cli.commands.import_uds.log import run_from_log
@@ -136,7 +137,7 @@ def run(args) -> int:
         # sweep, where the calendar span IS the evidence). An imported reading has
         # no true acquisition time, so it is stamped like --date is: the import
         # instant, overridable with --time.
-        capture["time"] = args.time or datetime.now().strftime("%H:%M:%S")
+        capture["time"] = args.time or stamp(ms=False).time
         if args.capture_note:
             capture["notes"] = args.capture_note
         captures.append(capture)

@@ -199,7 +199,7 @@ class TestCrossSignalCorrelation:
 
         series = calc._local_series(self._results_with_time(), "B")
         assert [tp.value for tp in series] == [10.0, 20.0]
-        assert series[0].dt == datetime(2026, 7, 22, 9, 0, 0)
+        assert series[0].dt == datetime(2026, 7, 22, 9, 0, 0).astimezone()
 
     def test_local_series_drops_untimed(self):
         results = [
@@ -213,8 +213,8 @@ class TestCrossSignalCorrelation:
         from canair.analysis.align import TimePoint
 
         ref = [
-            TimePoint(datetime(2026, 7, 22, 9, 0, 0, 300000), 10.0),
-            TimePoint(datetime(2026, 7, 22, 9, 0, 2, 200000), 20.0),
+            TimePoint.at(datetime(2026, 7, 22, 9, 0, 0, 300000), 10.0),
+            TimePoint.at(datetime(2026, 7, 22, 9, 0, 2, 200000), 20.0),
         ]
         analysis.print_correlations(
             self._results_with_time(),
@@ -357,7 +357,7 @@ class TestCorrTransform:
 
         from canair.analysis.align import TimePoint
 
-        s = [TimePoint(datetime(2026, 7, 22, 9, 0, i), float(i * i)) for i in range(4)]
+        s = [TimePoint.at(datetime(2026, 7, 22, 9, 0, i), float(i * i)) for i in range(4)]
         out = calc._transform_series(s, "delta")
         # delta of [0,1,4,9] = [0,1,3,5]
         assert [tp.value for tp in out] == [0.0, 1.0, 3.0, 5.0]

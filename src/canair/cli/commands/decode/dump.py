@@ -15,13 +15,14 @@ import sys
 
 from canair.captures.dates import entry_datetime
 from canair.expression.notation import ByteNotation, ByteRef
+from canair.render.clock import in_display_zone
 from canair.uds.byteindex import payload_to_wican_bytes, wican_to_isotp
 
 
 def _entry_dt(cap: dict):
-    """Real datetime for a capture (session date + per-capture time), or None."""
-
-    return entry_datetime(cap)
+    """A capture's instant in the display zone, or None."""
+    at = entry_datetime(cap)
+    return None if at is None else in_display_zone(at)
 
 
 def _dump_column_label(

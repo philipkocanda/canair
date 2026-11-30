@@ -7,9 +7,9 @@ segment rotation and a run start open their journal the same way.
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from pathlib import Path
 
+from canair.captures.clock import stamp
 from canair.captures.journal import CaptureJournal
 from canair.captures.keepmode import KeepMode, persisted_keep_mode
 from canair.captures.types import Quality
@@ -37,7 +37,7 @@ def merge_history(
         entries = list(hex_history.get(key, []))
         cur = prev_hex.get(key, "")
         if cur and cur not in [h for h, _ts in entries]:
-            ts = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+            ts = stamp().time
             entries.append((cur, ts))
         if entries:
             merged[key] = entries

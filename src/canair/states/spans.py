@@ -161,8 +161,8 @@ def state_resolver(
     session_states: Sequence[str],
     spans: Sequence[Mapping[str, Any]],
     keys: Sequence[float] | None = None,
-) -> Callable[[Any], tuple[list[str], bool]]:
-    """A function from a capture's time to its states, as ``(states, resolved)``.
+) -> Callable[[float | None], tuple[list[str], bool]]:
+    """A function from a capture's position on the session clock to its states.
 
     The single seam that makes every state-aware analysis command temporally
     correct without changing any of them. A session's ``vehicle_states`` is a
@@ -178,6 +178,11 @@ def state_resolver(
        flagged ``resolved=False``. The imprecision is reported, never assumed
        away: see :func:`unresolved_state_summary`.
 
+    ``keys`` are the spans' positions in the unit the caller resolves in: the capture store
+    passes milliseconds from its session clock (:mod:`canair.captures.clock`). They default to
+    :func:`span_keys`, seconds since midnight. The function takes a position in that unit, or
+    None for an untimed capture, and returns ``(states, resolved)``.
+
     Each distinct answer is built once, so the captures of one span share one list.
     Callers must not change it in place.
     """
@@ -187,9 +192,11 @@ def state_resolver(
     fallback = (union, len(union) <= 1)
     by_span: dict[int, tuple[list[str], bool]] = {}
 
-    def resolve(when: Any) -> tuple[list[str], bool]:
-        idx = span_index(spans, when, keys)
-        if idx is None:
+    def resolve(when: float | None) -> tuple[list[str], bool]:
+        if not spans or when is None or keys is None:
+            return fallback
+        idx = bisect_right(keys, when) - 1
+        if idx < 0:
             return fallback
         answer = by_span.get(idx)
         if answer is None:
@@ -205,8 +212,11 @@ def resolve_capture_states(
     keys: Sequence[float] | None,
     when: Any,
 ) -> tuple[list[str], bool]:
-    """One capture's states, as ``(states, resolved)`` (see :func:`state_resolver`)."""
-    return state_resolver(session_states, spans, keys)(when)
+    """One capture's states at the time of day ``when`` (see :func:`state_resolver`).
+
+    ``keys`` are from :func:`span_keys`.
+    """
+    return state_resolver(session_states, spans, keys)(parse_time_key(when))
 
 
 def span_state_union(spans: Sequence[Mapping[str, Any]]) -> set[str]:

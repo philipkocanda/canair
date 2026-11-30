@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from canair.analysis.align import DEFAULT_JOIN_TOL_S, LoadedPid
 from canair.analysis.fill import FILL_MODES, FillPolicy, format_hold_duration, parse_fill_mode
 from canair.analysis.mirrors import DEFAULT_MIRROR_MATCH
+from canair.captures.clock import wall_seconds_between
 from canair.render import ansi
 
 __all__ = [
@@ -174,10 +175,10 @@ def fill_summaries(
         uncut = lp.timed_holds(policy, respect_gaps=False)
         spans: list[float] = []
         n_cut = 0
-        for (dt, _frame), h, u in zip(lp.timed_frames(), holds, uncut, strict=True):
-            if h is not None and (span := (h - dt).total_seconds()) > tol_s:
+        for (at, _frame), h, u in zip(lp.timed_frames(), holds, uncut, strict=True):
+            if h is not None and (span := wall_seconds_between(at, h)) > tol_s:
                 spans.append(span)
-            if u is not None and (u - (h or dt)).total_seconds() > tol_s:
+            if u is not None and wall_seconds_between(h or at, u) > tol_s:
                 n_cut += 1
         if not spans and not n_cut:
             continue

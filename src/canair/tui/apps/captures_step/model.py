@@ -29,7 +29,6 @@ from typing import Any
 
 from rich.text import Text
 
-from canair.captures.dates import entry_datetime
 from canair.captures.entries import (
     capture_key,
     dedupe_payloads,
@@ -53,7 +52,7 @@ from canair.profile.model import Profile
 from canair.states.tokens import join_states as _join_states
 
 from .gaps import FINDERS, actuations_before, between_lines, frame_pair, gaps_before
-from .join import JoinFrame, build_join_frames
+from .join import JoinFrame, build_join_frames, capture_time
 from .render import (
     capture_block_text,
     frame_header_text,
@@ -344,7 +343,7 @@ class StepModel:
         i = self.frame_idx if n is None else n
         if self.stacked:
             return self.frames[i].anchor_dt
-        return entry_datetime(self.captures[i])
+        return capture_time(self.captures[i])
 
     def current_time(self) -> datetime | None:
         """Timestamp of the current frame (its anchor), or None when empty/untimed."""
@@ -445,7 +444,7 @@ class StepModel:
         nowhere. Such a note is omitted (and counted) rather than listed; the
         interleaved view, which needs no timestamps, still lists and reaches it.
         """
-        return entry_datetime(e) is not None or not self.stacked
+        return capture_time(e) is not None or not self.stacked
 
     def _note_block(self, e: CaptureEntry) -> str:
         """Why a *listed* noted capture can't be jumped to, or ``""``.
@@ -559,7 +558,7 @@ class StepModel:
         if self.stacked:
             times = [f.anchor_dt for f in self.frames]
         else:
-            times = [entry_datetime(c) or datetime.min for c in self.captures]
+            times = [capture_time(c) or datetime.min for c in self.captures]
         self.frame_idx = min(bisect_left(times, when), total - 1)
 
     def move_block(self, delta: int) -> None:
@@ -715,7 +714,7 @@ class StepModel:
 
     def _dt_label(self, idx: int, anchor: datetime) -> str:
         """``Δt`` of a block's capture relative to the frame anchor."""
-        dt = entry_datetime(self.captures[idx])
+        dt = capture_time(self.captures[idx])
         if dt is None:
             return ""
         return f"Δt={(dt - anchor).total_seconds():+.2f}s"
@@ -768,7 +767,7 @@ class StepModel:
                     blocks.append(None)
                     continue
                 block = entry_to_dict(self.captures[idx], profile=self.profile)
-                dt = entry_datetime(self.captures[idx])
+                dt = capture_time(self.captures[idx])
                 block["key"] = key_label(key)
                 block["dt_s"] = (
                     round((dt - anchor).total_seconds(), 3)

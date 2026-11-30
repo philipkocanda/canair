@@ -5,8 +5,8 @@ The building blocks for correlating signals *across* different PIDs and ECUs —
 
 canair polls one connection sequentially, so different ECUs are sampled with a
 small (~0.3-3 s) skew. To compare a signal on ECU A against one on ECU B we
-join by **nearest timestamp within a tolerance**, using the real ``datetime``
-built by :func:`capture_dates.entry_datetime`. Captures with no usable ``time``
+join by **nearest timestamp within a tolerance**, on each capture's instant in epoch
+seconds (:func:`capture_dates.entry_epoch`). Captures with no usable ``time``
 (one-shot scan/probe/identity reads) are dropped from time joins — but retained
 by value/state views elsewhere.
 
@@ -19,7 +19,7 @@ import bisect
 import csv
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from functools import cached_property
 from pathlib import Path
 
@@ -30,7 +30,8 @@ from canair.analysis.fill import (
     load_with_session_ends,
     session_end_times,
 )
-from canair.captures.dates import entry_datetime, filter_by_date_range, filter_by_text
+from canair.captures.clock import as_epoch_s, microsecond_epoch, wall_seconds_between
+from canair.captures.dates import entry_epoch, filter_by_date_range, filter_by_text
 from canair.captures.store import load_all_captures
 from canair.captures.types import CaptureEntry
 from canair.expression import evaluate_expression
@@ -112,22 +113,33 @@ class SignalRef:
 
 @dataclass(slots=True)
 class TimePoint:
-    """One decoded sample: a timestamp, a numeric value, and how long it holds.
+    """One decoded sample: an instant, a numeric value, and how long it holds.
 
-    ``hold_until`` is the instant the value stops being known — set only for a
-    run-length (``keep:changes``) sample, by :func:`canair.analysis.fill.hold_until_vector`.
-    ``None`` means "point sample": the value is known at ``dt`` and nowhere else,
-    which is how every non-run-length series behaves and what the joins did
-    unconditionally before filling existed.
+    ``ts`` is the instant in POSIX epoch seconds. A series built from a :class:`LoadedPid`
+    refers to the PID's own epoch floats (:attr:`LoadedPid.epochs`), so no series converts a
+    timestamp again. ``hold_ts`` is the epoch second the value stops being known, set only
+    for a run-length (``keep:changes``) sample by :func:`canair.analysis.fill.hold_until_vector`.
+    ``None`` means "point sample": the value is known at ``ts`` and nowhere else.
 
     Carrying it on the sample (rather than passing a policy into each join) is what
     keeps the join primitives ignorant of keep modes: a series that may be held
-    says so, and every joiner honours it the same way.
+    says so, and every joiner honours it the same way. :meth:`at` builds one from datetimes.
     """
 
-    dt: datetime
+    ts: float
     value: float
-    hold_until: datetime | None = None
+    hold_ts: float | None = None
+
+    @classmethod
+    def at(cls, dt: datetime, value: float, hold_until: datetime | None = None) -> TimePoint:
+        """A sample at ``dt`` (a naive datetime is local wall time)."""
+        hold = None if hold_until is None else as_epoch_s(hold_until)
+        return cls(as_epoch_s(dt), value, hold)
+
+    @property
+    def dt(self) -> datetime:
+        """The instant as a UTC datetime, for a view."""
+        return datetime.fromtimestamp(self.ts, UTC)
 
 
 def detrend_by_session(
@@ -151,11 +163,11 @@ def detrend_by_session(
     """
     if not series:
         return []
-    ordered = sorted(series, key=lambda tp: tp.dt)
+    ordered = sorted(series, key=lambda tp: tp.ts)
     out: list[TimePoint] = []
     seg: list[TimePoint] = [ordered[0]]
     for tp in ordered[1:]:
-        if (tp.dt - seg[-1].dt).total_seconds() > gap_s:
+        if wall_seconds_between(seg[-1].ts, tp.ts) > gap_s:
             out.extend(_demean_segment(seg))
             seg = [tp]
         else:
@@ -168,7 +180,7 @@ def _demean_segment(seg: list[TimePoint]) -> list[TimePoint]:
     if len(seg) < 2:
         return list(seg)
     mean = sum(tp.value for tp in seg) / len(seg)
-    return [TimePoint(tp.dt, tp.value - mean, tp.hold_until) for tp in seg]
+    return [TimePoint(tp.ts, tp.value - mean, tp.hold_ts) for tp in seg]
 
 
 @dataclass(frozen=True)
@@ -176,8 +188,8 @@ class DecodedCapture:
     """One capture reduced to the form every analysis pass actually reads.
 
     ``frame`` is the reconstructed WiCAN frame (ISO-TP PCI bytes re-inserted, via
-    :func:`byteindex.payload_to_wican_bytes`), ``dt`` the capture's timestamp
-    (:func:`capture_dates.entry_datetime`), and ``payload`` the original hex —
+    :func:`byteindex.payload_to_wican_bytes`), ``ts`` the capture's instant in epoch
+    seconds (:func:`capture_dates.entry_epoch`), and ``payload`` the original hex —
     kept because the length-aware byte-role helpers
     (:func:`byteindex.mappable_data_indices`) need the raw payload, not the frame.
 
@@ -187,7 +199,7 @@ class DecodedCapture:
     where the rows still exist, instead of leaking into the joins.
     """
 
-    dt: datetime | None
+    ts: float | None
     frame: bytes
     payload: str
     entry: CaptureEntry
@@ -218,22 +230,18 @@ class LoadedPid:
     # scope-wide rather than per-PID (see :func:`canair.analysis.fill.session_end_times`), so
     # the loader computes it once and shares the one dict with every ``LoadedPid``
     # it returns.
-    session_ends: dict[SessionKey, datetime] = field(default_factory=dict, repr=False)
-    _hold_cache: dict[tuple[FillPolicy, bool], list[datetime | None]] = field(
+    session_ends: dict[SessionKey, float] = field(default_factory=dict, repr=False)
+    _hold_cache: dict[tuple[FillPolicy, bool], list[float | None]] = field(
         default_factory=dict, repr=False, compare=False
     )
 
     @cached_property
     def decoded(self) -> list[DecodedCapture]:
-        """Every capture's timestamp + reconstructed WiCAN frame, decoded **once**.
+        """Every capture's instant + reconstructed WiCAN frame, decoded **once**.
 
         Each analysis pass over a PID reads the same two derived values from every
-        capture: the timestamp and the PCI-reinserted frame. Deriving them at each
-        call site made the work O(passes x captures) — and a pass is per *series*,
-        so ``investigate --bits`` (hundreds of byte/bit series over one PID) re-ran
-        the same hex decode and timestamp parse hundreds of thousands of times.
-        :func:`build_byte_series` already hoisted it within its own body; this
-        lifts it to the object so every consumer shares one decode.
+        capture, and a pass is per *series*: ``investigate --bits`` builds hundreds of
+        byte/bit series over one PID, so every consumer shares this one decode.
 
         Captures whose payload is missing or not valid hex are dropped (the store
         can legitimately hold a stored ``NO DATA`` or a mis-transcribed capture);
@@ -249,14 +257,19 @@ class LoadedPid:
                 frame = _payload_to_wican_bytes(payload)
             except Exception:
                 continue
-            out.append(DecodedCapture(entry_datetime(cap), frame, str(payload), cap))
+            out.append(DecodedCapture(entry_epoch(cap), frame, str(payload), cap))
         return out
 
     @cached_property
     def _timed(self) -> list[DecodedCapture]:
-        return [d for d in self.decoded if d.dt is not None]
+        return [d for d in self.decoded if d.ts is not None]
 
-    def timed_frames(self) -> list[tuple[datetime, bytes]]:
+    @cached_property
+    def epochs(self) -> list[float]:
+        """The epoch second of each :meth:`timed_frames` row: the PID's one clock."""
+        return [d.ts for d in self._timed if d.ts is not None]
+
+    def timed_frames(self) -> list[tuple[float, bytes]]:
         """``(timestamp, frame)`` for every decodable capture that has a time.
 
         The input shape for time-joined work (byte/bit series, byte hunts). An
@@ -264,11 +277,11 @@ class LoadedPid:
         excluded — see :func:`load_signal_captures`, which counts those in
         ``n_no_time`` and already keeps them out of ``captures``.
         """
-        return [(d.dt, d.frame) for d in self._timed if d.dt is not None]
+        return [(d.ts, d.frame) for d in self._timed if d.ts is not None]
 
     def timed_holds(
         self, policy: FillPolicy | None, *, respect_gaps: bool = True
-    ) -> list[datetime | None]:
+    ) -> list[float | None]:
         """Each :meth:`timed_frames` row's ``hold_until``, under ``policy``.
 
         Parallel to :meth:`timed_frames`, so a series builder can zip the two and
@@ -283,15 +296,9 @@ class LoadedPid:
             return [None] * len(self._timed)
         cached = self._hold_cache.get((policy, respect_gaps))
         if cached is None:
-            entries: list[CaptureEntry] = []
-            dts: list[datetime] = []
-            for d in self._timed:
-                assert d.dt is not None  # _timed filters on exactly this
-                entries.append(d.entry)
-                dts.append(d.dt)
             cached = hold_until_vector(
-                entries,
-                dts,
+                [d.entry for d in self._timed],
+                self.epochs,
                 session_ends=self.session_ends,
                 policy=policy,
                 respect_gaps=respect_gaps,
@@ -333,7 +340,7 @@ def discover_signal_specs(
     for e in entries:
         ecu = str(e.get("ecu", "")).upper()
         pid = str(e.get("pid", "")).upper()
-        if not e.get("payload") or entry_datetime(e) is None:
+        if not e.get("payload") or entry_epoch(e) is None:
             continue
         if q is not None and not q.matches(ecu, pid):
             continue
@@ -390,7 +397,7 @@ def load_signal_captures(
         if key not in wanted or not e.get("payload"):
             continue  # another PID, or a scan/probe/identity capture (not a time series)
         lp = result[key]
-        if entry_datetime(e) is None:
+        if entry_epoch(e) is None:
             lp.n_no_time += 1
             continue
         lp.captures.append(e)
@@ -467,26 +474,24 @@ def extract_series(
 
     out: list[TimePoint] = []
     holds = loaded.timed_holds(fill)
-    for (dt, frame), hold in zip(loaded.timed_frames(), holds, strict=True):
+    for (ts, frame), hold in zip(loaded.timed_frames(), holds, strict=True):
         try:
             val = evaluate_expression(expr, frame)
         except Exception:
             continue
         if isinstance(val, (int, float)):
-            out.append(TimePoint(dt, float(val), hold))
-    out.sort(key=lambda tp: tp.dt)
+            out.append(TimePoint(ts, float(val), hold))
+    out.sort(key=lambda tp: tp.ts)
     return out
 
 
-def _parse_reference_timestamp(raw: str) -> datetime | None:
-    """Parse one external-reference timestamp cell into a **naive** datetime.
+def _parse_reference_timestamp(raw: str) -> float | None:
+    """Parse one external-reference timestamp cell into epoch seconds, to the microsecond.
 
     Accepts ISO-8601 (``2026-07-22T09:06:37`` / ``…09:06:37.007`` / with a space),
     ``YYYY-MM-DD HH:MM:SS[.fff]``, and epoch seconds (``1753171597`` /
-    ``1753171597.5``). Timezone-aware ISO strings are converted to local wall
-    clock and made naive, because capture timestamps
-    (:func:`capture_dates.entry_datetime`) are naive local — mixing the two would
-    raise on comparison. Returns ``None`` when nothing parses (e.g. a header cell).
+    ``1753171597.5``). An ISO string with no zone is local wall clock, as a legacy capture's
+    time is. Returns ``None`` when nothing parses (e.g. a header cell).
     """
     raw = raw.strip()
     if not raw:
@@ -499,16 +504,13 @@ def _parse_reference_timestamp(raw: str) -> datetime | None:
         pass
     else:
         try:
-            return datetime.fromtimestamp(epoch)
+            return microsecond_epoch(epoch)
         except (OverflowError, OSError, ValueError):
             return None
     try:
-        dt = datetime.fromisoformat(raw)
-    except ValueError:
+        return as_epoch_s(datetime.fromisoformat(raw))
+    except (OverflowError, OSError, ValueError):
         return None
-    if dt.tzinfo is not None:
-        dt = dt.astimezone().replace(tzinfo=None)
-    return dt
 
 
 def load_reference_file(
@@ -541,30 +543,31 @@ def load_reference_file(
     for row in csv.reader(text.splitlines()):
         if len(row) < 2:
             continue
-        dt = _parse_reference_timestamp(row[0])
-        if dt is None:
+        ts = _parse_reference_timestamp(row[0])
+        if ts is None:
             continue  # header or malformed timestamp
         try:
             value = float(row[1].strip())
         except ValueError:
             continue
-        out.append(TimePoint(dt, value))
+        out.append(TimePoint(ts, value))
 
     if not out:
         raise ValueError(
             f"reference file {p} has no usable 'timestamp,value' rows "
             "(expected an absolute-clock timestamp in column 1 and a number in column 2)"
         )
-    out.sort(key=lambda tp: tp.dt)
+    out.sort(key=lambda tp: tp.ts)
     # A log whose timestamps are all pre-2000 is almost certainly relative /
     # zero-based (many raw-CAN exporters start at t=0), which won't align to the
     # captures' absolute wall clock — warn rather than silently join to nothing.
-    if out[-1].dt.year < 2000:
+    latest = out[-1].dt.astimezone().replace(tzinfo=None)
+    if latest.year < 2000:
         import sys
 
         print(
             f"warning: reference file {p.name} timestamps look relative/zero-based "
-            f"(latest is {out[-1].dt.isoformat()}); it must be on the captures' absolute "
+            f"(latest is {latest.isoformat()}); it must be on the captures' absolute "
             "clock or the join yields n=0.",
             file=sys.stderr,
         )
@@ -585,7 +588,7 @@ def join_nearest(
     """
     if not ref or not cand:
         return [], [], 0
-    return join_nearest_presorted(ref, sorted(cand, key=lambda tp: tp.dt), tol_s)
+    return join_nearest_presorted(ref, sorted(cand, key=lambda tp: tp.ts), tol_s)
 
 
 def join_nearest_presorted(
@@ -629,15 +632,12 @@ class PreparedSeries:
 
 def prepare_series(points: list[TimePoint]) -> PreparedSeries:
     """Sort ``points`` by time and flatten to epoch-seconds + value arrays."""
-    ordered = sorted(points, key=lambda tp: tp.dt)
+    ordered = sorted(points, key=lambda tp: tp.ts)
     hold_ts: list[float] | None = None
-    if any(tp.hold_until is not None for tp in ordered):
-        hold_ts = [
-            tp.hold_until.timestamp() if tp.hold_until is not None else tp.dt.timestamp()
-            for tp in ordered
-        ]
+    if any(tp.hold_ts is not None for tp in ordered):
+        hold_ts = [tp.ts if tp.hold_ts is None else tp.hold_ts for tp in ordered]
     return PreparedSeries(
-        ts=[tp.dt.timestamp() for tp in ordered],
+        ts=[tp.ts for tp in ordered],
         values=[tp.value for tp in ordered],
         hold_ts=hold_ts,
     )
@@ -890,7 +890,7 @@ def join_nearest_triple(
     xs: list[float] = []
     ys: list[float] = []
     zs: list[float] = []
-    ref_sorted = sorted(ref, key=lambda tp: tp.dt)
+    ref_sorted = sorted(ref, key=lambda tp: tp.ts)
     for rp, cy, cz in zip(ref_sorted, cols["c"], cols["z"], strict=True):
         if cy is not None and cz is not None:
             xs.append(rp.value)

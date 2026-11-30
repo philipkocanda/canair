@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json as _json
 import sys
+from itertools import pairwise
 
 from canair.analysis.align import longest_payload_len
 from canair.captures.dates import entry_datetime
@@ -24,6 +25,7 @@ from canair.cli.args.notation import resolve_notation
 from canair.expression.decode_value import decode_typed, render
 from canair.expression.notation import relabel_signal
 from canair.render import ansi, messages
+from canair.render.clock import display_wall
 from canair.uds.byteindex import payload_to_wican_bytes, wican_to_isotp
 from canair.uds.layout import subfunction_bytes_for_pid
 
@@ -150,7 +152,7 @@ def iter_edges(lp, mapped, mapped_bit, *, bits: bool):
     frames = []
     max_len = 0
     for cap in lp.captures:
-        dt = entry_datetime(cap)
+        dt = display_wall(entry_datetime(cap))
         if dt is None:
             continue
         try:
@@ -232,7 +234,7 @@ def iter_field_edges(lp, param: dict):
     """
     frames = []
     for cap in lp.captures:
-        dt = entry_datetime(cap)
+        dt = display_wall(entry_datetime(cap))
         if dt is None:
             continue
         try:
@@ -377,9 +379,7 @@ def _median(xs: list[float]) -> float:
 
 def _poll_interval_s(lp) -> float | None:
     """Median gap (s) between consecutive timed captures — the sampling cadence."""
-    from itertools import pairwise
-
-    dts = sorted(dt for cap in lp.captures if (dt := entry_datetime(cap)) is not None)
+    dts = sorted(display_wall(dt) for cap in lp.captures if (dt := entry_datetime(cap)))
     gaps = [(b - a).total_seconds() for a, b in pairwise(dts)]
     gaps = [g for g in gaps if g > 0]
     return _median(gaps) if gaps else None

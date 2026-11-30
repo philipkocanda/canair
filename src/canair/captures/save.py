@@ -2,11 +2,11 @@
 
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import cast
 
 from canair.captures import io as capture_io
+from canair.captures.clock import stamp
 from canair.captures.io import write_lock
 from canair.captures.session_edit import annotate_session_spans, set_session_field
 from canair.captures.tags import capture_tag
@@ -169,7 +169,7 @@ def save_session(
     # actually acquired; fall back to "now" when the session has no usable date,
     # so a malformed one can never name a path outside ``captures_dir``.
     raw_date = str(session.get("date") or "").strip()[:10]
-    file_date = raw_date if _FILE_DATE.fullmatch(raw_date) else datetime.now().strftime("%Y-%m-%d")
+    file_date = raw_date if _FILE_DATE.fullmatch(raw_date) else stamp().date
     capture_file = captures_dir / f"{file_date}{capture_io.CAPTURE_SUFFIX}"
 
     # Read, append, write and annotate as one step: two sessions saving into the same day's

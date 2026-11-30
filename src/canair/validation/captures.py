@@ -10,7 +10,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.protocols import Validator
 
 from canair.captures import io as capture_io
-from canair.captures.dates import entry_datetime
+from canair.captures.clock import session_clock
 from canair.captures.payload_corpus import load_payload_corpus
 from canair.captures.sensitive_purge import sensitive_findings
 from canair.ecus.registry import SENTINELS, build_rx_index, parse_ecu_ref
@@ -405,12 +405,11 @@ def _capture_missing_time_warnings(path: Path) -> list[CaptureWarning]:
     for si, session in enumerate(data.get("sessions", []) or []):
         if not isinstance(session, dict):
             continue
-        date = session.get("date", "")
+        clock = session_clock(session)
         for ci, cap in enumerate(session.get("captures", []) or []):
             if not isinstance(cap, dict) or not cap.get("payload"):
                 continue  # only payload (time-series) captures; scans exempt
-            # entry_datetime needs the session date + capture time.
-            if entry_datetime({"date": date, "time": cap.get("time", "")}) is None:
+            if clock.epoch_of(cap.get("time")) is None:
                 warnings.append(
                     CaptureWarning(
                         f"sessions[{si}].captures[{ci}] "

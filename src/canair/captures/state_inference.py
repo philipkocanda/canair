@@ -27,7 +27,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from canair.captures.dates import entry_datetime
+from canair.captures.clock import parse_offset_ms
+from canair.captures.dates import entry_epoch
 from canair.captures.store import resolve_pid_defs
 from canair.expression.decoding import decode_param_rows
 from canair.profile.model import Profile
@@ -78,22 +79,22 @@ def _bucket_cycles(
     timed_caps = []
     untimed_caps = []
     for cap in captures:
-        dt = entry_datetime(cap)
-        if dt is None:
+        offset = parse_offset_ms(cap.get("time"))
+        if offset is None or entry_epoch(cap) is None:
             untimed_caps.append(cap)
         else:
-            timed_caps.append((dt, cap))
+            timed_caps.append((offset, cap))
 
     cycles: list[list[Mapping[str, Any]]] = []
     timed_caps.sort(key=lambda pair: pair[0])
     current: list[Mapping[str, Any]] = []
     anchor = None
-    for dt, cap in timed_caps:
-        if anchor is None or (dt - anchor).total_seconds() > cycle_tol:
+    for at, cap in timed_caps:
+        if anchor is None or at - anchor > cycle_tol * 1000:
             if current:
                 cycles.append(current)
             current = [cap]
-            anchor = dt
+            anchor = at
         else:
             current.append(cap)
     if current:

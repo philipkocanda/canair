@@ -37,6 +37,7 @@ from canair.analysis.fill import FillPolicy
 from canair.analysis.physical.default_bands import DEFAULT_PHYSICAL_BANDS
 from canair.analysis.physical.unit_guess import sniff_unit, unit_dimension
 from canair.analysis.stats import correlation, linear_fit, partial_correlation, pearson
+from canair.captures.clock import wall_seconds_between, wall_shifted_epoch
 from canair.captures.types import CaptureEntry
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.expression.inspect_bytes import (
@@ -167,9 +168,9 @@ def transform_ref(ref: list[TimePoint], mode: str | None) -> list[TimePoint]:
     if not mode or mode == "raw" or not ref:
         return ref
 
-    ordered = sorted(ref, key=lambda tp: tp.dt)
+    ordered = sorted(ref, key=lambda tp: tp.ts)
     vals = apply_transform([tp.value for tp in ordered], mode)
-    return [TimePoint(tp.dt, v, tp.hold_until) for tp, v in zip(ordered, vals, strict=True)]
+    return [TimePoint(tp.ts, v, tp.hold_ts) for tp, v in zip(ordered, vals, strict=True)]
 
 
 def build_param_series(
@@ -210,11 +211,9 @@ def build_byte_series(
     """
 
     skip_offsets = set(skip_offsets or set())
-    # Each capture's WiCAN frame + timestamp is decoded ONCE by LoadedPid.decoded
-    # (shared with every other pass over this PID), then every byte offset is read
-    # by indexing the frame. Calling extract_series per offset would re-parse
-    # (payload_to_wican_bytes + evaluate_expression + entry_datetime) every capture
-    # once per byte — O(bytes * captures) redundant parsing.
+    # Each capture's WiCAN frame + instant is decoded ONCE by LoadedPid.decoded (shared with
+    # every other pass over this PID), then every byte offset is read by indexing the frame.
+    # Calling extract_series per offset would decode every capture once per byte.
     rows = list(zip(loaded.timed_frames(), loaded.timed_holds(fill), strict=True))
     max_len = max((len(fr) for (_dt, fr), _h in rows), default=0)
     if not max_len:
@@ -422,9 +421,9 @@ def lag_scan(
     """
     if not ref or not cand:
         return None
-    ref_sorted = sorted(ref, key=lambda tp: tp.dt)
+    ref_sorted = sorted(ref, key=lambda tp: tp.ts)
     diffs = sorted(
-        (ref_sorted[i + 1].dt - ref_sorted[i].dt).total_seconds()
+        wall_seconds_between(ref_sorted[i].ts, ref_sorted[i + 1].ts)
         for i in range(len(ref_sorted) - 1)
     )
     step = diffs[len(diffs) // 2] if diffs else 0.0
@@ -435,9 +434,9 @@ def lag_scan(
         shift = timedelta(seconds=k * step)
         shifted = [
             TimePoint(
-                tp.dt + shift,
+                wall_shifted_epoch(tp.ts, shift),
                 tp.value,
-                None if tp.hold_until is None else tp.hold_until + shift,
+                None if tp.hold_ts is None else wall_shifted_epoch(tp.hold_ts, shift),
             )
             for tp in cand
         ]
@@ -507,7 +506,7 @@ def hunt_byte(
     merely track the control). The linear fit stays on the raw (ref, cand) pairs.
     """
 
-    # (datetime, frame) per timed capture, decoded once by LoadedPid.decoded. A
+    # (epoch seconds, frame) per timed capture, decoded once by LoadedPid.decoded. A
     # non-hex payload (a stored "NO DATA", a mis-transcribed capture) is dropped
     # there rather than aborting the sweep — every sibling series builder agrees.
     frames = loaded.timed_frames()

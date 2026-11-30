@@ -117,7 +117,7 @@ class TestSessionEnds:
         whole = session_end_times(load_all_captures(tmp_path, profile=active()))
         rows, ends = load_with_session_ends(tmp_path, [("BMS", "2101")], profile=active())
         assert ends == whole
-        assert ends[("2026-01-01.json", 0)] == datetime(2026, 1, 1, 10, 20, 0)
+        assert ends[("2026-01-01.json", 0)] == datetime(2026, 1, 1, 10, 20, 0).timestamp()
         assert all(r["pid"] == "2101" for r in rows)
 
     def test_a_session_with_no_timed_capture_has_no_end(self, tmp_path):

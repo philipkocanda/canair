@@ -43,7 +43,7 @@ BASE = datetime(2026, 7, 22, 9, 0, 0)
 
 def _points(values, start=0.0, step=1.0):
     return [
-        TimePoint(BASE + timedelta(seconds=start + i * step), float(v))
+        TimePoint.at(BASE + timedelta(seconds=start + i * step), float(v))
         for i, v in enumerate(values)
     ]
 

@@ -68,7 +68,7 @@ def _apply_gate(ref_series, gate_expr, tol, *, since, until, state, label, entri
         profile=active(),
     )
     _, cols = align_many(ref_series, {"g": gate_series}, tol_s=tol)
-    ref_sorted = sorted(ref_series, key=lambda tp: tp.dt)
+    ref_sorted = sorted(ref_series, key=lambda tp: tp.ts)
     return [
         tp for tp, g in zip(ref_sorted, cols["g"], strict=True) if g is not None and op_fn(g, value)
     ]

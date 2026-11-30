@@ -32,12 +32,13 @@ from __future__ import annotations
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 from canair.captures import io as capture_io
-from canair.captures.dates import entry_date, entry_datetime
+from canair.captures.clock import session_clock, wall_shifted_epoch
+from canair.captures.dates import entry_epoch
 from canair.captures.keepmode import KEEP_CHANGES, KEEP_UNIQUE, scope_is_keep_unique
 from canair.captures.link_events import gap_intervals
 from canair.captures.store import load_all_captures
@@ -130,8 +131,8 @@ def session_key(entry: CaptureEntry) -> SessionKey:
     return (str(entry.get("file", "")), int(entry.get("_session_idx", -1)))
 
 
-def session_end_times(entries: Iterable[CaptureEntry]) -> dict[SessionKey, datetime]:
-    """The last timestamp seen in each session, across *every* PID it recorded.
+def session_end_times(entries: Iterable[CaptureEntry]) -> dict[SessionKey, float]:
+    """The last instant (epoch seconds) seen in each session, across *every* PID it recorded.
 
     The closing bound for a session's final run: the value is known to have held
     at least as long as the recording continued, and no longer. Deliberately
@@ -140,21 +141,21 @@ def session_end_times(entries: Iterable[CaptureEntry]) -> dict[SessionKey, datet
     absence of a later row is what proves the value held), so its own last
     timestamp would close the run far too early.
     """
-    ends: dict[SessionKey, datetime] = {}
+    ends: dict[SessionKey, float] = {}
     for e in entries:
-        dt = entry_datetime(e)
-        if dt is None:
+        at = entry_epoch(e)
+        if at is None:
             continue
         key = session_key(e)
         prev = ends.get(key)
-        if prev is None or dt > prev:
-            ends[key] = dt
+        if prev is None or at > prev:
+            ends[key] = at
     return ends
 
 
 def load_with_session_ends(
     captures_dir: Path | None, pairs: Iterable[tuple[str, str]], *, profile: Profile
-) -> tuple[list[CaptureEntry], dict[SessionKey, datetime]]:
+) -> tuple[list[CaptureEntry], dict[SessionKey, float]]:
     """The rows of ``pairs`` and, from the same read, where every session ends.
 
     :func:`session_end_times` over the rows of a few PIDs would close each run at that
@@ -163,13 +164,13 @@ def load_with_session_ends(
     whole session, whatever the scope filters later keep. A filtered scope can only close
     a run later than before, and never inside the scope, so no join changes.
     """
-    ends: dict[SessionKey, datetime] = {}
+    ends: dict[SessionKey, float] = {}
 
     def note_end(path: Path, index: int, session: Mapping[str, Any]) -> None:
-        date = session.get("date", "")
+        clock = session_clock(session)
         captures = capture_io.session_captures(session, path, index)
-        times = (entry_datetime({"date": date, "time": c.get("time", "")}) for c in captures)
-        last = max((dt for dt in times if dt is not None), default=None)
+        times = (clock.epoch_of(c.get("time")) for c in captures)
+        last = max((at for at in times if at is not None), default=None)
         if last is not None:
             ends[(path.name, index)] = last
 
@@ -179,17 +180,17 @@ def load_with_session_ends(
 
 def hold_until_vector(
     entries: Sequence[CaptureEntry],
-    dts: Sequence[datetime],
+    dts: Sequence[float],
     *,
-    session_ends: dict[SessionKey, datetime],
+    session_ends: dict[SessionKey, float],
     policy: FillPolicy,
     respect_gaps: bool = True,
-) -> list[datetime | None]:
+) -> list[float | None]:
     """When each row's value stops being known, aligned with ``entries``/``dts``.
 
-    ``entries`` and ``dts`` are parallel (the caller has already decoded and
-    dropped untimed rows, so the timestamps are non-optional and need not be
-    re-derived). Returns a same-length list where ``None`` means "point sample" —
+    ``entries`` and ``dts`` (epoch seconds) are parallel: the caller has already decoded and
+    dropped untimed rows, so the instants are non-optional and need not be re-derived.
+    Returns a same-length list of epoch seconds where ``None`` means "point sample" —
     not eligible for filling, or with nothing to fill into.
 
     The window is ``min(next capture of this PID in the same session, that
@@ -203,7 +204,7 @@ def hold_until_vector(
     order** so a caller can zip it against an unsorted frame list.
     """
     n = len(entries)
-    holds: list[datetime | None] = [None] * n
+    holds: list[float | None] = [None] * n
     if not policy.enabled or n == 0:
         return holds
 
@@ -230,7 +231,7 @@ def hold_until_vector(
         if cut is not None and (until is None or cut < until):
             until = cut
         if cap is not None:
-            capped = dts[i] + cap
+            capped = wall_shifted_epoch(dts[i], cap)
             if until is None or capped < until:
                 until = capped
         # A run with no width carries nothing (the session ended on this row).
@@ -238,16 +239,14 @@ def hold_until_vector(
     return holds
 
 
-def next_gap_starts(
-    entries: Sequence[CaptureEntry], dts: Sequence[datetime]
-) -> list[datetime | None]:
+def next_gap_starts(entries: Sequence[CaptureEntry], dts: Sequence[float]) -> list[float | None]:
     """For each row, the start of the first gap covering it at or after its timestamp.
 
     Parallel to ``entries``/``dts``. A gap covers a row when it is one of the row's own
     session's link events and is unscoped, or scoped to the row's ECU (and PID).
     """
-    cache: dict[tuple[SessionKey, str, str], list[datetime]] = {}
-    out: list[datetime | None] = []
+    cache: dict[tuple[SessionKey, str, str], list[float]] = {}
+    out: list[float | None] = []
     for entry, dt in zip(entries, dts, strict=True):
         events = entry.get("session_link_events") or []
         if not events:
@@ -258,12 +257,12 @@ def next_gap_starts(
         key = (session_key(entry), rx, pid)
         starts = cache.get(key)
         if starts is None:
+            clock = session_clock(entry)
             starts = []
-            day = entry_date(entry)
-            if day is not None:
-                midnight = datetime.combine(day, time())
-                for start, _end in gap_intervals(events, rx or None, pid or None):
-                    starts.append(midnight + timedelta(seconds=start))
+            for start, _end in gap_intervals(events, rx or None, pid or None):
+                at = clock.epoch_s(start * 1000)
+                if at is not None:
+                    starts.append(at)
             cache[key] = starts
         idx = bisect_left(starts, dt)
         out.append(starts[idx] if idx < len(starts) else None)

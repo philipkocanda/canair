@@ -20,6 +20,7 @@ import io
 from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
+from canair.captures.clock import stamp
 from canair.captures.keepmode import KEEP_CHANGES, KEEP_LAST
 from canair.captures.types import Quality
 from canair.expression.results import EcuFrame
@@ -163,9 +164,7 @@ class MonitorRecorder:
                 # Also carry the acquisition date so a monitor session crossing
                 # midnight reconciles into the correct per-day capture files.
                 acq = entry.get("acquired_at")
-                dt = datetime.fromtimestamp(acq) if acq else datetime.now()
-                ts = dt.strftime("%H:%M:%S.%f")[:-3]
-                ts_date = dt.strftime("%Y-%m-%d")
+                ts_date, ts = stamp(acq or None)
                 keep_n = c.keep_n if c.keep_mode == KEEP_LAST else None
                 if self.journal is not None:
                     # Journaled: the write-ahead log is the source of truth on exit,

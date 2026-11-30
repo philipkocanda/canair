@@ -39,6 +39,7 @@ ROW_KEYS = [
     "scan_results",
     "notes",
     "time",
+    "epoch_s",
     "label",
     "_path",
     "_session_idx",

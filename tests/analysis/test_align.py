@@ -1,7 +1,7 @@
 """Tests for the time-aligned cross-signal analysis primitives (canair.analysis.align)."""
 
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -55,7 +55,7 @@ class TestSignalRefParse:
 # join_nearest
 # ---------------------------------------------------------------------------
 def _tp(sec: float, val: float) -> TimePoint:
-    return TimePoint(datetime(2026, 7, 22, 9, 0, 0) + _sec(sec), val)
+    return TimePoint.at(datetime(2026, 7, 22, 9, 0, 0) + _sec(sec), val)
 
 
 def _sec(s: float):
@@ -218,7 +218,7 @@ class TestTimestampsDisjoint:
 def _held(sec: float, val: float, until: float) -> TimePoint:
     """A sample at ``sec`` whose value is known to hold until ``until``."""
     base = datetime(2026, 7, 22, 9, 0, 0)
-    return TimePoint(base + _sec(sec), val, base + _sec(until))
+    return TimePoint.at(base + _sec(sec), val, base + _sec(until))
 
 
 class TestForwardFill:
@@ -272,7 +272,7 @@ class TestTimePointLayout:
         assert not hasattr(_tp(0.0, 1.0), "__dict__")
 
     def test_a_sample_defaults_to_a_point_sample(self):
-        assert _tp(0.0, 1.0).hold_until is None
+        assert _tp(0.0, 1.0).hold_ts is None
 
 
 class TestJoinFillStats:
@@ -470,16 +470,16 @@ class TestExtractSeriesFill:
 
     def test_no_policy_means_point_samples(self, tmp_path):
         series = extract_series(self._run_length(tmp_path), "B4")
-        assert all(tp.hold_until is None for tp in series)
+        assert all(tp.hold_ts is None for tp in series)
 
     def test_auto_holds_a_run_length_session(self, tmp_path):
         series = extract_series(self._run_length(tmp_path), "B4", fill=FillPolicy())
-        assert series[0].hold_until == series[1].dt
-        assert series[-1].hold_until is None  # last row of the session — nothing to carry
+        assert series[0].hold_ts == series[1].ts
+        assert series[-1].hold_ts is None  # last row of the session — nothing to carry
 
     def test_max_hold_caps_the_segment(self, tmp_path):
         series = extract_series(self._run_length(tmp_path), "B4", fill=FillPolicy(max_hold_s=60))
-        assert (series[0].hold_until - series[0].dt).total_seconds() == 60
+        assert series[0].hold_ts - series[0].ts == 60
 
     def test_holds_come_from_the_capture_timeline_not_the_decoded_series(self, tmp_path):
         """A capture that fails to decode still closes the previous run: a stored row
@@ -508,7 +508,7 @@ class TestLoadReferenceFile:
         assert [tp.value for tp in series] == [225.0, 231.0, 222.0]
         # header row skipped, sorted by time
         assert series[0].dt < series[1].dt < series[2].dt
-        assert series[0].dt == datetime(2026, 7, 22, 9, 0, 0)
+        assert series[0].dt == datetime(2026, 7, 22, 9, 0, 0).astimezone()
 
     def test_epoch_seconds(self, tmp_path):
         p = tmp_path / "epoch.csv"
@@ -517,15 +517,17 @@ class TestLoadReferenceFile:
         p.write_text(f"{epoch},1.0\n{epoch + 2},2.0\n")
         series, _ = load_reference_file(p)
         assert [tp.value for tp in series] == [1.0, 2.0]
-        assert series[0].dt == base
+        assert series[0].dt == base.astimezone()
 
     def test_naive_datetimes_join_with_captures(self, tmp_path):
-        # External ref timestamps must be naive so they compare with capture
-        # datetimes (which are naive local); a tz-aware ISO string is coerced.
+        # A zoned ISO string is used as the instant it names; a naive one is local wall time,
+        # as a legacy capture's time is.
         p = tmp_path / "tz.csv"
-        p.write_text("2026-07-22T09:00:00+00:00,5.0\n")
+        p.write_text("2026-07-22T09:00:00+00:00,5.0\n2026-07-22T09:00:01,6.0\n")
         series, _ = load_reference_file(p)
-        assert series[0].dt.tzinfo is None
+        by_value = {tp.value: tp.dt for tp in series}
+        assert by_value[5.0] == datetime(2026, 7, 22, 9, 0, 0, tzinfo=UTC)
+        assert by_value[6.0] == datetime(2026, 7, 22, 9, 0, 1).astimezone()
 
     def test_malformed_rows_skipped(self, tmp_path):
         p = tmp_path / "messy.csv"
@@ -590,8 +592,8 @@ class TestDetrendBySession:
         # Two sessions (a day apart) share the same in-session ramp but sit on
         # very different DC baselines — the case Pearson misranks across sessions.
         base = datetime(2026, 7, 22, 9, 0, 0)
-        s1 = [TimePoint(base + _sec(i), 100.0 + i) for i in range(5)]
-        s2 = [TimePoint(base + timedelta(days=1) + _sec(i), 400.0 + i) for i in range(5)]
+        s1 = [TimePoint.at(base + _sec(i), 100.0 + i) for i in range(5)]
+        s2 = [TimePoint.at(base + timedelta(days=1) + _sec(i), 400.0 + i) for i in range(5)]
         out = detrend_by_session(s1 + s2, gap_s=300.0)
         vals = [tp.value for tp in out]
         # Each session de-meaned to the same zero-centred ramp (mean of 0..4 = 2).
@@ -604,11 +606,11 @@ class TestDetrendBySession:
         base = datetime(2026, 7, 22, 9, 0, 0)
         # Reference ramps identically in both sessions; candidate tracks it but on
         # a different per-session offset. Raw pearson is wrecked by the offset.
-        ref = [TimePoint(base + _sec(i), float(i)) for i in range(5)] + [
-            TimePoint(base + timedelta(days=1) + _sec(i), float(i)) for i in range(5)
+        ref = [TimePoint.at(base + _sec(i), float(i)) for i in range(5)] + [
+            TimePoint.at(base + timedelta(days=1) + _sec(i), float(i)) for i in range(5)
         ]
-        cand = [TimePoint(base + _sec(i), 100.0 + i) for i in range(5)] + [
-            TimePoint(base + timedelta(days=1) + _sec(i), 400.0 + i) for i in range(5)
+        cand = [TimePoint.at(base + _sec(i), 100.0 + i) for i in range(5)] + [
+            TimePoint.at(base + timedelta(days=1) + _sec(i), 400.0 + i) for i in range(5)
         ]
         raw_r = pearson([t.value for t in ref], [t.value for t in cand])
         dref = detrend_by_session(ref)

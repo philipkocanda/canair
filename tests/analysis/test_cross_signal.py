@@ -14,7 +14,7 @@ from canair.cli.profile_context import active
 
 
 def _tp(sec, val):
-    return TimePoint(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val)
+    return TimePoint.at(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val)
 
 
 def _temp_ecu_profile(tmp_path, filename: str, ecu: str = "AAF", pid: str = "2181"):
@@ -531,7 +531,7 @@ class TestHuntByte:
             # other bytes constant (SID 0x61 + zero data).
             payload = "61" + "00" * (8 + i)
             lp.captures.append({"date": "2026-07-22", "time": f"09:00:{i:02d}", "payload": payload})
-            ref.append(TimePoint(datetime.combine(date(2026, 7, 22), time(9, 0, i)), float(i)))
+            ref.append(TimePoint.at(datetime.combine(date(2026, 7, 22), time(9, 0, i)), float(i)))
 
         hits = cross_signal.hunt_byte(lp, ref, tol_s=1.0, min_n=10)
         pci = {j for j in range(64) if wican_to_isotp(j) is None}
@@ -562,7 +562,7 @@ class TestHuntByte:
             lp.captures.append(
                 {"date": "2026-07-22", "time": f"09:00:{i:02d}", "payload": pb.hex()}
             )
-            ref.append(TimePoint(datetime.combine(date(2026, 7, 22), time(9, 0, i)), float(val)))
+            ref.append(TimePoint.at(datetime.combine(date(2026, 7, 22), time(9, 0, i)), float(val)))
 
         hits = cross_signal.hunt_byte(lp, ref, tol_s=1.0, min_n=10, all_interps=True)
         assert any("skip-PCI" in h.interp for h in hits), "no PCI-skip candidates generated"
@@ -584,7 +584,7 @@ class TestHuntByte:
             lp.captures.append(
                 {"date": "2026-07-22", "time": f"09:00:{i:02d}", "payload": pb.hex()}
             )
-            ref.append(TimePoint(datetime.combine(date(2026, 7, 22), time(9, 0, i)), float(i)))
+            ref.append(TimePoint.at(datetime.combine(date(2026, 7, 22), time(9, 0, i)), float(i)))
         hits = cross_signal.hunt_byte(lp, ref, tol_s=1.0, min_n=10, per_session=True)
         assert hits  # runs and returns candidates with per-session detrending on
 

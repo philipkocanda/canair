@@ -56,19 +56,19 @@ class TestEntryDate:
 class TestEntryDatetime:
     def test_seconds(self):
         dt = entry_datetime({"date": "2026-07-22", "time": "09:02:19"})
-        assert dt == datetime(2026, 7, 22, 9, 2, 19)
+        assert dt == datetime(2026, 7, 22, 9, 2, 19).astimezone()
 
     def test_milliseconds(self):
         dt = entry_datetime({"date": "2026-07-22", "time": "12:14:52.432"})
-        assert dt == datetime(2026, 7, 22, 12, 14, 52, 432000)
+        assert dt == datetime(2026, 7, 22, 12, 14, 52, 432000).astimezone()
 
     def test_hh_mm_only(self):
         dt = entry_datetime({"date": "2026-07-22", "time": "09:02"})
-        assert dt == datetime(2026, 7, 22, 9, 2, 0)
+        assert dt == datetime(2026, 7, 22, 9, 2, 0).astimezone()
 
     def test_date_suffix_still_combines(self):
         dt = entry_datetime({"date": "2026-04-17-b", "time": "17:43:35"})
-        assert dt == datetime(2026, 4, 17, 17, 43, 35)
+        assert dt == datetime(2026, 4, 17, 17, 43, 35).astimezone()
 
     def test_missing_time_is_none(self):
         assert entry_datetime({"date": "2026-07-22"}) is None
@@ -194,7 +194,7 @@ class TestFilterByDateRangeTimeAware:
         ]
         anchors = session_anchors(entries)
         assert anchors[("d.json", 0)] < anchors[("d.json", 1)] < anchors[("d.json", 2)]
-        assert anchors[("d.json", 1)] > datetime(2026, 7, 22, 8, 0, 0)
+        assert anchors[("d.json", 1)] > datetime(2026, 7, 22, 8, 0, 0).astimezone()
 
     def test_microsecond_precision(self):
         entries = [
@@ -292,10 +292,10 @@ class TestResolveScopeBounds:
         monkeypatch.setattr("canair.captures.dates.load_all_captures", lambda *a, **k: entries)
         since, _until, err = resolve_scope_bounds(self._args(last_sessions=1))
         assert err is None
-        assert since == datetime(2026, 7, 22, 14, 0, 0)
+        assert since == datetime(2026, 7, 22, 14, 0, 0).astimezone()
         # Last 2 sessions -> cutoff at the earlier session's start.
         since2, _, _ = resolve_scope_bounds(self._args(last_sessions=2))
-        assert since2 == datetime(2026, 7, 20, 8, 0, 0)
+        assert since2 == datetime(2026, 7, 20, 8, 0, 0).astimezone()
 
     @staticmethod
     def _store(monkeypatch, entries):
@@ -347,7 +347,7 @@ class TestResolveScopeBounds:
         monkeypatch.setattr("canair.captures.dates.load_all_captures", lambda *a, **k: entries)
         since, _, err = resolve_scope_bounds(self._args(last_sessions=5))
         assert err is None
-        assert since == datetime(2026, 7, 20, 8, 0, 0)
+        assert since == datetime(2026, 7, 20, 8, 0, 0).astimezone()
 
 
 class TestFilterByText:

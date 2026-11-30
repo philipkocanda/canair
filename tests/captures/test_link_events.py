@@ -700,10 +700,11 @@ class TestScopedFill:
                     "session_link_events": events,
                 }
             )
-        dts = [_at(0), _at(600)]
-        return hold_until_vector(
+        dts = [_at(0).timestamp(), _at(600).timestamp()]
+        holds = hold_until_vector(
             rows, dts, session_ends=session_end_times(rows), policy=FillPolicy()
         )
+        return [None if h is None else datetime.fromtimestamp(h) for h in holds]
 
     def test_a_silent_ecu_cuts_only_its_own_rows(self):
         events = [{"at": "14:00:30.000", "kind": "ecu_silent", "rx": "0x7EC"}]

@@ -29,7 +29,8 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any, Literal, NotRequired, TypedDict, get_args
 
-from canair.captures.link_events import format_time, is_rx
+from canair.captures.clock import stamp
+from canair.captures.link_events import is_rx
 from canair.states.spans import parse_time_key
 
 ActuationKind = Literal["iocontrol", "routine"]
@@ -80,8 +81,8 @@ def actuation_record(
     """The journal record of one actuation (``date`` and ``at`` from ``at``)."""
     rec: dict = {
         "type": JOURNAL_ACTUATION,
-        "date": at.strftime("%Y-%m-%d"),
-        "at": format_time(at),
+        "date": stamp(at).date,
+        "at": stamp(at).time,
         "rx": rx,
         "kind": kind,
         "id": ident.upper(),

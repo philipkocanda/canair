@@ -12,6 +12,7 @@ presentation.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 
 from canair.analysis.align import (
@@ -28,7 +29,7 @@ from canair.analysis.mirrors import (
     find_column_mirrors,
     frame_columns,
 )
-from canair.captures.dates import entry_datetime
+from canair.captures.dates import entry_epoch
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.expression.inspect_bytes import apply_transform
@@ -67,18 +68,17 @@ def _paired_timed(all_results: list[dict], ref: str, name: str) -> tuple[list[fl
     Needed for order-sensitive reference transforms (``delta``/``cumsum``): the
     capture-list order is not guaranteed to be chronological (recovered journals,
     edits), so a positional pairing would corrupt a rate. Undated captures sort
-    last (``datetime.max``) so they never split a dated run.
+    last so they never split a dated run.
     """
-    from datetime import datetime
-
-    triples: list[tuple[datetime, float, float]] = []
+    triples: list[tuple[float, float, float]] = []
     for r in all_results:
         d = r["decoded"]
         rv = d.get(ref, {}).get("value")
         pv = d.get(name, {}).get("value")
         if rv is None or pv is None:
             continue
-        triples.append((entry_datetime(r.get("capture") or {}) or datetime.max, rv, pv))
+        at = entry_epoch(r.get("capture") or {})
+        triples.append((math.inf if at is None else at, rv, pv))
     triples.sort(key=lambda t: t[0])
     return [t[1] for t in triples], [t[2] for t in triples]
 
@@ -94,10 +94,10 @@ def _local_series(all_results: list[dict], name: str) -> list:
         v = r["decoded"].get(name, {}).get("value")
         if v is None:
             continue
-        dt = entry_datetime(r["capture"])
-        if dt is None:
+        at = entry_epoch(r["capture"])
+        if at is None:
             continue
-        out.append(TimePoint(dt, float(v)))
+        out.append(TimePoint(at, float(v)))
     return out
 
 
@@ -168,9 +168,9 @@ def axis_group_keys(
     # forward-fill) rule as every other join.
     timed: list[tuple[float, dict]] = []
     for r in all_results:
-        dt = entry_datetime(r["capture"])
-        if dt is not None:
-            timed.append((dt.timestamp(), r))
+        at = entry_epoch(r["capture"])
+        if at is not None:
+            timed.append((at, r))
     timed.sort(key=lambda t: t[0])
 
     keys: dict[int, str | None] = {id(r): None for r in all_results}
@@ -224,4 +224,4 @@ def find_mirrors(
 def _transform_series(series: list[TimePoint], mode: str) -> list[TimePoint]:
     """Apply a POST_TRANSFORMS mode to a TimePoint series (preserving times)."""
     vals = apply_transform([tp.value for tp in series], mode)
-    return [TimePoint(tp.dt, v) for tp, v in zip(series, vals, strict=True)]
+    return [TimePoint(tp.ts, v) for tp, v in zip(series, vals, strict=True)]

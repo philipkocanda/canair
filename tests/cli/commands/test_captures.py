@@ -806,8 +806,8 @@ class TestNearestWithin:
         cand_offsets = [0.4, 4.0, 20.0]
         tol = 2.5
 
-        ref = prepare_series([TimePoint(t0 + timedelta(seconds=o), o) for o in ref_offsets])
-        cand = prepare_series([TimePoint(t0 + timedelta(seconds=o), o) for o in cand_offsets])
+        ref = prepare_series([TimePoint.at(t0 + timedelta(seconds=o), o) for o in ref_offsets])
+        cand = prepare_series([TimePoint.at(t0 + timedelta(seconds=o), o) for o in cand_offsets])
         _rv, cand_vals, n_dropped = join_prepared(ref, cand, tol_s=tol)
 
         cand_ts = [t0.timestamp() + o for o in cand_offsets]

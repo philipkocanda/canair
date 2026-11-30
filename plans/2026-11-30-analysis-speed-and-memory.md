@@ -1,7 +1,7 @@
 # Analysis commands: processor time and memory
 
-Status: **in progress** (2026-11-30): groups 1 to 4 are built, see "Built". Written from a
-profiling pass over the offline analysis commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only.
+Status: **in progress** (2026-11-30): groups 1 to 4 and item 9 are built, see "Built". Written from
+a profiling pass over the offline analysis commands on `profiles/hyundai-ioniq-ae-ev/`. Read-only.
 No profile data changed and nothing was sent to the car. The reason for the pass: the commands run
 slowly on less powerful hardware.
 
@@ -38,8 +38,13 @@ this work does not cause them.
 
 Group 4 (items 10, 11 and the `slots=True` step of 12) is committed as `db315787`. The six
 reports above are byte-identical to the recording of the tree before it, with `--until
-2026-11-29`, and the full suite passes. Next: the capture-clock plan. The order of the two plans is
-in "Order against the capture-clock plan".
+2026-11-29`, and the full suite passes.
+
+Item 9 is built inside stage 1 of the capture-clock plan: each row carries its epoch second,
+`LoadedPid.epochs` is the PID's one clock, and `TimePoint` holds epoch seconds, so no series
+converts a timestamp. That plan's "Built" section has the checks and the cost. Next: stages 2
+and 3 of that plan, then item 7 and group 5. The order of the two plans is in "Order against the
+capture-clock plan".
 
 Choices made while building group 4:
 
@@ -257,7 +262,7 @@ capture-clock plan" says otherwise.
 | 3 | 6 | **done**, `ca982dfc` | It changes what the loader builds for a caller, so it has its own tests for `_capture_idx` and the session ends. | Group 2 |
 | 4 | 10, 11, and the `slots=True` step of 12 | **done**, `db315787` | Small, identical output, and independent of the capture-clock plan. | Group 1 |
 | 5 | 13 | decided, waits | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
-| 6 | 9, then 7 | waits | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
+| 6 | 9, then 7 | 9 **done** (clock stage 1), 7 waits | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
 | 7 | 12 | waits | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
 | Any time | 15 | needs decision 4 | It touches only the version output and the docs. | – |
 
@@ -290,7 +295,7 @@ The sequence from here:
 | Step | Work | Why here |
 |---|---|---|
 | 1 | Group 4 of this plan (**done**) | Small, identical output, and it ends the edits to `analysis/align.py` and `analysis/corrmatrix.py` that this plan needs before the clock work starts. |
-| 2 | Clock plan, stage 1, **with item 9 inside it** | Stage 1 puts the instant on each row and keeps legacy output identical. Item 9 is the same change seen from the cost side: build one instant per capture and one list of epoch seconds per PID, and add no second cache. |
+| 2 | Clock plan, stage 1, **with item 9 inside it** (**done**) | Stage 1 puts the instant on each row and keeps legacy output identical. Item 9 is the same change seen from the cost side: build one instant per capture and one list of epoch seconds per PID, and add no second cache. |
 | 3 | Clock plan, stages 2 and 3 | The new format, then the migration of the bundled profiles. |
 | 4 | Item 7, and group 5 (item 13) | Item 7 skips files by date, so it needs the file rule that stage 3 settles. Item 13 changes report values, so it goes after the clock work that needs identical reports. Build it as its own commit. |
 | 5 | Clock plan, stage 4 | It is independent of this plan. Build it at any point after stage 3. |

@@ -18,6 +18,7 @@ from canair.cli.commands._hints import ecu_completer as _ecu_completer
 from canair.cli.profile_context import active, dir_profile
 from canair.query import QueryError
 from canair.render import messages
+from canair.render.clock import format_bound
 from canair.states.selectors import format_state_selector
 from canair.tui.apps.captures_step.model import (
     AUTO_STACK_MAX_KEYS,
@@ -286,8 +287,8 @@ def _scope(args, since, until) -> list[CaptureEntry] | int:
 
     if since or until:
         entries = filter_by_date_range(entries, since, until)
-        lo = since.isoformat() if since else "earliest"
-        hi = until.isoformat() if until else "latest"
+        lo = format_bound(since) if since else "earliest"
+        hi = format_bound(until) if until else "latest"
         if not entries:
             if args.json:
                 print("[]")

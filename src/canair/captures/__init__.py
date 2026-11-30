@@ -16,12 +16,19 @@ change keeps:
   that is comparable only within one session's ``transport``.
 * A multi-frame reply shorter than its ISO-TP First Frame length is rejected when it is read
   (``uds/parse.py``), so a misaligned payload is never saved.
+* Every stored time is read through the session clock (``clock``): a row's instant is its
+  ``epoch_s`` (put on each row by ``store``), and ``dates.entry_datetime`` gives it as a UTC
+  datetime. Every producer takes its time fields from ``clock.stamp``. Code outside this package
+  and ``states`` does not read a ``time``, ``at`` or ``until`` field
+  (``scripts/check/capture_clock.py`` counts the reads). Design:
+  ``plans/2026-11-30-utc-capture-clock.md``.
 * Same-day recordings from two machines union-merge through the git merge driver (``merge``).
   Git never loads a driver from a tracked file, so each clone runs
   ``canair captures merge-driver --install`` once.
 
 Belongs: capture files and entries: building (``build``), saving (``save``, ``oneshot``), editing
-(``session_edit``), format, store, layers, journal, merge, grouping, timelines.
+(``session_edit``), format, store, layers, journal, merge, grouping, timelines, the session clock
+(``clock``).
 Not here: other computing over captures (``analysis/``), the DTC log (``dtc/``), flag parsing.
 Imports: the definitions (``states``, ``ecus``, ``variants``, ``profile``, ``privacy``) and below.
 """

@@ -42,7 +42,7 @@ from canair.analysis.stats import correlation, effective_n, pearson, r_lower_bou
 
 
 def _tp(sec: float, val: float) -> TimePoint:
-    return TimePoint(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val)
+    return TimePoint.at(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val)
 
 
 # ---------------------------------------------------------------------------
@@ -471,7 +471,7 @@ def _partner_corpus() -> tuple[dict, dict]:
             if hold:
                 until = datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec + 1.5)
             pts.append(
-                TimePoint(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val, until)
+                TimePoint.at(datetime(2026, 7, 22, 9, 0, 0) + timedelta(seconds=sec), val, until)
             )
         return pts
 
@@ -486,7 +486,7 @@ def _partner_corpus() -> tuple[dict, dict]:
         "BMS:2101:T2": mk("skew", -1.0),
         "BMS:2101:T3": mk("sparse", 0.5),
         "BMS:2101:HELD": mk("sparse", 1.0, hold=True),
-        "BMS:2101:FLAT": [TimePoint(tp.dt, 3.0) for tp in mk("even", 1.0)],
+        "BMS:2101:FLAT": [TimePoint.at(tp.dt, 3.0) for tp in mk("even", 1.0)],
     }
     return (
         {n: prepare_series(p) for n, p in anchors.items()},
@@ -516,7 +516,7 @@ class TestFilledRows:
         start = datetime(2026, 7, 22, 9, 0, 0)
         ref = [_tp(float(i), rng.gauss(0.0, 1.0)) for i in range(120)]
         held = [
-            TimePoint(
+            TimePoint.at(
                 start + timedelta(seconds=sec),
                 rng.gauss(0.0, 1.0),
                 start + timedelta(seconds=sec + 9),
@@ -536,7 +536,7 @@ class TestFilledRows:
 
     def test_counts_nothing_for_a_candidate_without_holds(self):
         series = self._series()
-        series["B:2101:HELD"] = [TimePoint(tp.dt, tp.value) for tp in series["B:2101:HELD"]]
+        series["B:2101:HELD"] = [TimePoint.at(tp.dt, tp.value) for tp in series["B:2101:HELD"]]
         hits = correlate_matrix(series, tol_s=1.0, min_r=0.0, min_n=2, include_intra=True)
         assert [h.n_filled for h in hits] == [0]
 

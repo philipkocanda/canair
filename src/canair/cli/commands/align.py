@@ -39,6 +39,7 @@ from canair.cli.commands._analysis_warning import warn_analysis
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
 from canair.render import ansi, messages
+from canair.render.clock import in_display_zone
 
 NAME = "align"
 
@@ -155,7 +156,7 @@ def run(args) -> int:
     ref_label = labels[0]
     ref_series = series_by_label[ref_label]
     others = {lbl: series_by_label[lbl] for lbl in labels[1:]}
-    ref_sorted = sorted(ref_series, key=lambda tp: tp.dt)
+    ref_sorted = sorted(ref_series, key=lambda tp: tp.ts)
     _ref_vals, cols = align_many(ref_series, others, tol_s=args.join_tol)
 
     ref_prepared = prepare_series(ref_series)
@@ -165,7 +166,7 @@ def run(args) -> int:
     }
     _warn_thin_joins(cols, labels, len(ref_sorted), args.join_tol)
 
-    rows: list[tuple] = []  # (datetime, {label: value|None}, {labels carried forward})
+    rows: list[tuple] = []  # (display time, {label: value|None}, {labels carried forward})
     for i, tp in enumerate(ref_sorted):
         values: dict[str, float | None] = {ref_label: tp.value}
         filled: set[str] = set()
@@ -173,7 +174,7 @@ def run(args) -> int:
             values[lbl] = cols[lbl][i]
             if i in fills[lbl].filled_rows:
                 filled.add(lbl)
-        rows.append((tp.dt, values, filled))
+        rows.append((in_display_zone(tp.dt), values, filled))
 
     if args.json:
         _emit_json(rows, labels)

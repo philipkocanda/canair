@@ -145,7 +145,7 @@ def session_level_finding(points: Sequence[TimePoint]) -> Finding | None:
     """
     if len({tp.value for tp in points}) < MIN_LEVELS:
         return None
-    ts = [tp.dt.timestamp() for tp in points]
+    ts = [tp.ts for tp in points]
     spans = [
         (a, b)
         for a, b in split_sessions(ts, gap_s=DEFAULT_SESSION_GAP_S)
@@ -183,7 +183,7 @@ def duplicate_groups(series: Mapping[str, Sequence[TimePoint]]) -> list[list[str
     for name, points in series.items():
         if len(points) < MIN_ROWS or len({tp.value for tp in points}) < 2:
             continue
-        seen.setdefault(tuple((tp.dt, tp.value) for tp in points), []).append(name)
+        seen.setdefault(tuple((tp.ts, tp.value) for tp in points), []).append(name)
     return [names for names in seen.values() if len(names) > 1]
 
 
@@ -201,7 +201,7 @@ def signed_reading(series: Sequence[TimePoint]) -> list[TimePoint] | None:
     if not any(tp.value >= 128 for tp in series):
         return None
     return [
-        TimePoint(tp.dt, tp.value - 256 if tp.value >= 128 else tp.value, tp.hold_until)
+        TimePoint(tp.ts, tp.value - 256 if tp.value >= 128 else tp.value, tp.hold_ts)
         for tp in series
     ]
 

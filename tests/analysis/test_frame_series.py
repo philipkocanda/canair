@@ -193,7 +193,7 @@ class TestHuntFrame:
         from canair.analysis.align import TimePoint
 
         log = _write_hunt_log(tmp_path)
-        ref = [TimePoint(datetime.fromtimestamp(i * 0.1), float(i % 256)) for i in range(40)]
+        ref = [TimePoint.at(datetime.fromtimestamp(i * 0.1), float(i % 256)) for i in range(40)]
         hits = frame_series.hunt_frame(log, None, 0x220, ref, tol_s=0.05, min_n=15, top=5)
         assert hits
         top = hits[0]

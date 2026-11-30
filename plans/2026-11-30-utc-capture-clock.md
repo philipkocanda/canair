@@ -1,17 +1,92 @@
 # Capture clock: a UTC session start plus an offset per row
 
-Status: **proposed** (2026-11-30). Design note for items 7 and 8 of
-`plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It changes the
-capture format and what several commands print, so it is user-facing.
+Status: **stage 1 built** (2026-11-30), see "Built". Stages 2 to 4 are open. Design note for
+items 7 and 8 of `plans/2026-11-30-analysis-confounds-and-missed-signals.md` (its finding C3). It
+changes the capture format and what several commands print, so it is user-facing.
 
-Related: `plans/2026-11-30-analysis-speed-and-memory.md`. Its groups 1 to 3 are built
-(`ca982dfc`) and rewrote the loader this plan builds on. Its group 4 goes before stage 1 here, and
-its item 9 is built inside stage 1. See "Order against the analysis speed plan".
+Related: `plans/2026-11-30-analysis-speed-and-memory.md`. Its groups 1 to 4 are built and
+rewrote the loader this plan builds on. Its item 9 is built inside stage 1. See "Order against
+the analysis speed plan".
 
 **Proposal.** A session stores the instant it started, in Coordinated Universal Time (UTC). Each
 capture, state span, link event and actuation stores its distance from that instant in
 milliseconds. Local time exists only where a person reads or types a time. No time zone and no
 UTC offset is stored, so a capture file carries no location data.
+
+## Built
+
+### Stage 1: seams, no format change
+
+The capture files are unchanged. The reference output was recorded on the tree before stage 1
+(`3e437968`), with `--until 2026-11-29` where a report covers the whole store. Stage 1 prints
+the same bytes for all 26 recorded outputs:
+
+- the `--json` reports of `investigate BMS 2101`, `investigate BMS 2101 --bits`, `investigate
+  BMS` and `correlate`, and the text of `captures uds --summary`, `decode BMS 2101` and `decode
+  BMS` (the set the speed plan uses);
+- `captures uds --sessions` (text and `--json`), `hunt VCU 2101 --against BMS:2101:SOC_BMS`, the
+  same with `--per-session`, `align` as CSV and as `--json`, and with a sub-day `--since` and
+  `--until`;
+- on 2026-10-25, the day with the repeated hour: `investigate --counters`, `--events`, `--dwell`,
+  `investigate BMS 2101`, `decode --dump-bytes` and `decode --corr`;
+- `decode BMS 2101 --last-session`;
+- four of the above again under `TZ=UTC`.
+
+What is in the tree:
+
+- **The session clock** is `captures/clock.py`. It reads legacy sessions only: the relative
+  answer is the milliseconds since local midnight, the absolute answer the epoch second, by the
+  formula of `datetime.timestamp()`, so a value equals the old one to the bit. A day with a
+  daylight saving change reads each time through the zone rules. `tests/captures/test_clock.py`
+  checks the equality for every minute of a normal day and both transition days, in three zones.
+- **The instant on each entry.** `flatten_session` puts `epoch_s` on each row, parsed once
+  together with the offset that resolves the row's state span. `dates.entry_epoch` reads it, and
+  `dates.entry_datetime` returns it as a UTC datetime. The scope filters and `session_anchors`
+  compare epochs. A `--last-session` start is a UTC datetime.
+- **Speed item 9.** `TimePoint` holds `ts` and `hold_ts` in epoch seconds (`dt` is a property
+  for views). `LoadedPid.epochs` is the PID's one list of epoch seconds, and every series built
+  from the PID holds those float objects. The fill vectors, the session ends and
+  `payload_matrix` are in epoch seconds. `prepare_series` converts nothing.
+- **The display helper** is `render/clock.py`. `align`, `decode --dump-bytes`, the `investigate`
+  timelines and counters, the scope banners and the captures stepper print through it.
+- **The writer seam** is `clock.stamp`. The capture builders, the journal, the save path, the
+  actuation record, the read and monitor recorders and `import uds` take their time fields from
+  it, and it still writes the legacy fields.
+- **The ratchets** are `capture_time_reads` (45) and `zoneless_clock_calls` (27) in
+  `tests/contracts/baseline.json`, counted by `scripts/check/capture_clock.py`. The scan skips
+  `device`, `uds` and the memory packages, whose `at` keys are not capture times. The two clock
+  modules load when the parser is built, so `parser_build_modules` went from 657 to 659, with
+  the user's approval.
+
+Choices made while building:
+
+- **The wall clock stays where the old code subtracted naive datetimes.** Before stage 1, a
+  difference of two capture times was the local wall clock's difference, while the joins used epoch
+  seconds. At the end of the repeated hour the two differ by an hour. With elapsed time in the
+  session split, `hunt --per-session` cut the overnight recording of 2026-10-24 to 25 in another
+  place, and its `r` values moved in the eighth digit. To keep output identical,
+  `clock.wall_seconds_between` and `clock.wall_shifted_epoch` give the wall-clock reading for the
+  session split, the lag step, the fill summary and the `--max-hold` cap. The views that step
+  through captures or measure durations (`investigate --events` and `--dwell`, the counter span, the
+  stepper) read the display zone's wall clock. Stage 3 removes these with the legacy sessions.
+- **Not yet through the clock:** `parse_time_key` still serves `link_events`, `actuations`,
+  `inferred_gaps`, the stepper's gap list, `captures --sessions` and the explorer export, which
+  all read `at` and `time` strings inside one session. `live/monitor/link_events.py` and the
+  monitor's actuation pane still take naive local datetimes, which the seam writes unchanged.
+  These are in the two counts.
+- **Cost.** Three runs each, medians, on the tree before and after stage 1:
+
+  | Command | Before | After |
+  |---|---|---|
+  | `decode BMS 2101` | 2.63 s, 365 MB | 2.69 s, 367 MB |
+  | `captures uds --summary` | 3.60 s, 692 MB | 3.65 s, 710 MB |
+  | `investigate uds BMS` (sweep) | 9.11 s, 728 MB | 8.77 s, 744 MB |
+  | `investigate uds BMS 2101` | 24.7 s, 2.08 GB | 20.2 s, 1.74 GB |
+  | `correlate uds` | 30.1 s, 1.79 GB | 25.9 s, 1.46 GB |
+  | `investigate uds BMS 2101 --bits` | 57.4 s, 3.83 GB | 48.8 s, 3.15 GB |
+
+  The last three are one run each. The loader parses the time of every row now, which costs
+  about 200 ns per row. A memo of each `HH:MM` per session cut the parse by about a third.
 
 ## Problem (measured 2026-11-30)
 
@@ -288,11 +363,10 @@ Each stage leaves the tree working and is one reviewable change.
 
 `plans/2026-11-30-analysis-speed-and-memory.md` edits the same functions as this plan:
 `captures/store.py::flatten_session`, `captures/dates.py::entry_datetime` and
-`analysis/align.py`. Its groups 1 to 3 are built. The sequence from here:
+`analysis/align.py`. Its groups 1 to 4 are built. The sequence from here:
 
-1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). It is small, keeps output
-   identical, and ends its edits to `analysis/align.py` before stage 1 begins.
-2. **Stage 1 of this plan, with speed item 9 inside it.**
+1. **Speed group 4** (items 10 and 11, and `slots=True` on `TimePoint`). **Done**, `db315787`.
+2. **Stage 1 of this plan, with speed item 9 inside it.** **Done**, see "Built".
 3. **Stages 2 and 3.**
 4. **Speed item 7**, which skips capture files by date. It needs the file rule that stage 3
    settles, because a session can then run past the date of its file.

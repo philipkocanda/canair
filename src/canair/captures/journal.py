@@ -47,6 +47,7 @@ from typing import cast
 
 from canair.captures.actuations import actuations_by_date
 from canair.captures.build import build_query_session
+from canair.captures.clock import stamp
 from canair.captures.io import (
     journal_in_use,
     lock_journal,
@@ -66,7 +67,6 @@ from canair.captures.link_events import (
     JOURNAL_EVENT_END,
     LinkEventKind,
     events_by_date,
-    format_time,
 )
 from canair.captures.save import apply_capture_tag, current_capture_tag, save_session
 from canair.captures.session_edit import set_session_field
@@ -142,7 +142,7 @@ class CaptureJournal:
         meta: dict = {
             "v": JOURNAL_VERSION,
             "type": "meta",
-            "date": datetime.now().strftime("%Y-%m-%d"),
+            "date": stamp().date,
             "label": label or "",
             "vehicle_states": state_tokens(vehicle_states),
             "notes": notes or "",
@@ -214,9 +214,9 @@ class CaptureJournal:
         single per-DID reads carry it.
         """
         rec: dict = {"type": "capture", "rx": ecu_ref, "pid": pid, "payload": hex_val.upper()}
-        now = datetime.now()
-        rec["date"] = date or now.strftime("%Y-%m-%d")
-        rec["time"] = time or now.strftime("%H:%M:%S")
+        now = stamp(ms=False)
+        rec["date"] = date or now.date
+        rec["time"] = time or now.time
         if elapsed_ms is not None:
             rec["elapsed_ms"] = elapsed_ms
         self._write(rec)
@@ -229,7 +229,7 @@ class CaptureJournal:
         only the ``date`` (which day's file it lands in) is recorded.
         """
         rec: dict = {"type": "response", "rx": ecu_ref, "pid": pid, "response": response}
-        rec["date"] = date or datetime.now().strftime("%Y-%m-%d")
+        rec["date"] = date or stamp().date
         self._write(rec)
 
     def append_session(self, session: CaptureSession) -> None:
@@ -254,8 +254,7 @@ class CaptureJournal:
         if event_id is not None:
             rec["id"] = event_id
         rec.update({k: v for k, v in scope.items() if v is not None})
-        rec["date"] = at.strftime("%Y-%m-%d")
-        rec["at"] = format_time(at)
+        rec["date"], rec["at"] = stamp(at)
         self._write(rec, durable=True)
 
     def append_event_end(self, event_id: int, at: datetime) -> None:
@@ -263,8 +262,8 @@ class CaptureJournal:
         rec = {
             "type": JOURNAL_EVENT_END,
             "id": event_id,
-            "date": at.strftime("%Y-%m-%d"),
-            "at": format_time(at),
+            "date": stamp(at).date,
+            "at": stamp(at).time,
         }
         self._write(rec, durable=True)
 

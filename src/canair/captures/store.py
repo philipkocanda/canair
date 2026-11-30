@@ -28,6 +28,7 @@ from typing import Any, NamedTuple
 from canair.captures import io as capture_io
 from canair.captures import merge as captures_merge
 from canair.captures.actuations import session_actuations
+from canair.captures.clock import session_clock
 from canair.captures.decode import _decode_payload
 from canair.captures.link_events import session_link_events
 from canair.captures.types import CaptureEntry
@@ -71,9 +72,7 @@ def _decoder(profile: Profile) -> tuple[Any, Any] | None:
 def decoded_preview(entry: Mapping[str, Any], *, profile: Profile) -> dict | None:
     """Regenerate decoded parameter values for a capture entry, or None.
 
-    Lazily loads PID definitions on first use. Returns a dict of
-    ``param_name -> "value unit (formatted)"`` strings, matching the format
-    previously stored in the (now removed) ``decoded`` field.
+    Lazily loads PID definitions on first use. Returns ``param_name -> "value unit"`` strings.
     """
     payload = entry.get("payload")
     ecu = entry.get("ecu")
@@ -99,11 +98,9 @@ def decoded_preview(entry: Mapping[str, Any], *, profile: Profile) -> dict | Non
 def session_spans(session: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """The ``state_spans.spans`` list of a session, or ``[]``.
 
-    Tolerant accessor in the spirit of :func:`capture_io.capture_rx`, so callers
-    never reach through the nested provenance wrapper themselves. A malformed
-    block (hand-edited, or a shape from a future version) yields no spans rather
-    than raising — the ladder in :func:`resolve_capture_states` then degrades to
-    the session union and flags the row.
+    A malformed block (hand-edited, or from a future version) yields no spans rather than
+    raising: :func:`canair.states.spans.state_resolver` then falls back to the session union
+    and flags the row.
     """
     block = session.get("state_spans")
     if not isinstance(block, Mapping):
@@ -153,8 +150,8 @@ def flatten_session(
     session (a save-time hook annotating what it just wrote) can resolve it
     without paying for the whole store.
 
-    Takes the file's ``path`` so each row carries the display ``file`` and the ``_path``.
-
+    Takes the file's ``path`` so each row carries the display ``file`` and the ``_path``. Each
+    row carries its instant as ``epoch_s`` (:mod:`canair.captures.clock`), derived once here.
     ``pairs`` (upper-case ``(ECU, PID)``) builds a row only for a capture of one of them. A
     skipped capture still counts: ``_capture_idx`` is the capture's position in the whole
     session, so a row names the same capture with or without the filter.
@@ -165,10 +162,11 @@ def flatten_session(
     version = session.get("version", "")
     vehicle_states = state_tokens(session.get("vehicle_states"))
     spans = session_spans(session)
-    resolve_states = state_resolver(vehicle_states, spans)
+    clock = session_clock(session)
+    span_at = [clock.offset_ms(s.get("at")) or 0.0 for s in spans]
+    resolve_states = state_resolver(vehicle_states, spans, span_at)
     session_notes = session.get("notes", "")
-    keep_mode = session.get("keep_mode", "")
-    transport = session.get("transport", "")
+    keep_mode, transport = session.get("keep_mode", ""), session.get("transport", "")
     quality = session.get("quality") or None
     link_events, actuations = session_link_events(session), session_actuations(session)
     # Everything below is the session's, not the capture's: built once, and shared by its rows.
@@ -191,7 +189,8 @@ def flatten_session(
         if pairs is not None and (ecu.upper(), str(cap.get("pid", "")).upper()) not in pairs:
             continue
         cap_time = cap.get("time", "")
-        states, resolved = resolve_states(cap_time)
+        offset, epoch = clock.read(cap_time)
+        states, resolved = resolve_states(offset)
         entries.append(
             {
                 "file": path.name,
@@ -217,6 +216,7 @@ def flatten_session(
                 "scan_results": cap.get("scan_results"),
                 "notes": cap.get("notes", ""),
                 "time": cap_time,
+                "epoch_s": epoch,
                 "label": cap.get("label", ""),
                 "_path": path_str,
                 "_session_idx": session_idx,
@@ -261,11 +261,10 @@ def load_all_captures(
 ) -> list[CaptureEntry]:
     """Load all capture files and return a flat list of (session, capture) tuples.
 
-    Each entry is a dict with keys:
-        file, date, session_label, session_version, vehicle_states,
-        session_states, states_resolved, session_notes, keep_mode, transport,
-        quality, ecu, ecu_addr, pid, payload, response, scan_results, notes,
-        time, label
+    Each entry is a :class:`~canair.captures.types.CaptureEntry` dict: file, date, session_label,
+    session_version, vehicle_states, session_states, states_resolved, session_notes, keep_mode,
+    transport, quality, ecu, ecu_addr, pid, payload, response, scan_results, notes, time,
+    epoch_s, label.
 
     ``vehicle_states`` is the capture's states **resolved to its own timestamp**
     through the session's ``state_spans`` (:func:`canair.states.spans.state_resolver`), which
@@ -467,7 +466,7 @@ def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
     views and the ``capture_dates`` scope filters read: ``file``, ``date``,
     ``label`` (the *session* label), ``vehicle_states`` (resolved per capture),
     ``session_states``, ``states_resolved``, ``payload``, ``notes``, ``time``,
-    ``keep_mode``. Captures with no payload are skipped.
+    ``epoch_s``, ``keep_mode``. Captures with no payload are skipped.
     """
     entries: list[dict] = []
     for e in load_all_captures(pairs=[(ecu, pid)], profile=profile):
@@ -484,6 +483,7 @@ def load_pid_captures(ecu: str, pid: str, *, profile: Profile) -> list[dict]:
                 "payload": e["payload"],
                 "notes": e.get("notes", ""),
                 "time": e.get("time", ""),
+                "epoch_s": e.get("epoch_s"),
                 "keep_mode": e.get("keep_mode", ""),
                 "_path": e.get("_path", ""),
                 "_session_idx": e.get("_session_idx", 0),

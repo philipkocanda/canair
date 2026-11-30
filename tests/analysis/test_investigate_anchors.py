@@ -14,7 +14,7 @@ BASE = datetime(2026, 7, 22, 9, 0, 0)
 
 def _series(vals, step=1.0, start=0.0, hold=None):
     return [
-        TimePoint(
+        TimePoint.at(
             BASE + timedelta(seconds=start + i * step),
             float(v),
             BASE + timedelta(seconds=start + i * step + hold) if hold is not None else None,

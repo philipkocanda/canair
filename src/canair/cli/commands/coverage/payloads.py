@@ -37,7 +37,7 @@ from canair.analysis.align import (
 )
 from canair.analysis.cross_signal import build_param_series
 from canair.captures.build import IMPORT_TRANSPORT
-from canair.captures.dates import entry_datetime, filter_by_date_range, filter_by_text
+from canair.captures.dates import entry_epoch, filter_by_date_range, filter_by_text
 from canair.captures.store import load_all_captures
 from canair.captures.types import CaptureEntry
 from canair.cli.profile_context import active
@@ -305,7 +305,7 @@ class CaptureScope:
         rows = filter_by_text(rows, state=self.state, label=self.label, profile=active())
         out: dict[tuple[str, str], list[CaptureEntry]] = {}
         for e in rows:
-            if e.get("payload") and entry_datetime(e) is None:
+            if e.get("payload") and entry_epoch(e) is None:
                 key = (str(e.get("ecu", "")).upper(), str(e.get("pid", "")).upper())
                 out.setdefault(key, []).append(e)
         return out

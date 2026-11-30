@@ -9,6 +9,7 @@ use, so the three of them cannot drift apart.
 from __future__ import annotations
 
 from canair.render import ansi
+from canair.render.clock import format_bound
 from canair.states.selectors import format_state_selector
 
 
@@ -41,8 +42,8 @@ def scope_banner(since, until, state, label, first, last) -> str:
     """Human-readable summary of active scope filters (empty when none active)."""
     parts = []
     if since or until:
-        lo = since.isoformat() if since else "earliest"
-        hi = until.isoformat() if until else "latest"
+        lo = format_bound(since) if since else "earliest"
+        hi = format_bound(until) if until else "latest"
         parts.append(f"{lo} .. {hi}")
     if state:
         parts.append(f"state={format_state_selector(state)}")

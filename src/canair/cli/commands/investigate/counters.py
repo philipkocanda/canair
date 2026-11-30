@@ -18,7 +18,7 @@ from __future__ import annotations
 import json as _json
 import sys
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from canair.analysis.align import DEFAULT_SESSION_GAP_S, LoadedPid
 from canair.analysis.counters import (
@@ -33,6 +33,7 @@ from canair.cli.args.notation import resolve_notation
 from canair.cli.args.scope import active_scope_flags
 from canair.expression.notation import ByteNotation, ByteRef
 from canair.render import ansi, messages
+from canair.render.clock import display_wall
 from canair.uds.byteindex import mapped_offsets, wican_to_isotp
 from canair.uds.layout import subfunction_bytes_for_pid
 
@@ -169,7 +170,7 @@ def run_counters(ecu: str, pid: str, lp: LoadedPid, args, params_def: dict) -> i
 
     scan = scan_counters(pid, lp, args, params_def)
     if scan is None:
-        usable = sum(1 for d in lp.decoded if d.dt is not None)
+        usable = sum(1 for d in lp.decoded if d.ts is not None)
         messages.error(
             f"not enough timed captures for {ecu} {pid} to test monotonicity ({usable} usable)"
         )
@@ -266,8 +267,8 @@ def scan_counters(pid: str, lp: LoadedPid, args, params_def: dict) -> CounterSca
 
     Returns ``None`` when there are too few timed captures to test monotonicity.
     """
-    dts, payloads = _payload_matrix(lp)
-    if len(dts) < 2:
+    ts, payloads = _payload_matrix(lp)
+    if len(ts) < 2:
         return None
 
     # Columns keyed by ISO-TP offset, ascending — contiguous by construction, so
@@ -275,7 +276,6 @@ def scan_counters(pid: str, lp: LoadedPid, args, params_def: dict) -> CounterSca
     columns: list[tuple[object, list[int]]] = [
         (i, [p[i] for p in payloads]) for i in range(len(payloads[0]))
     ]
-    ts = [d.timestamp() for d in dts]
     # Per-byte bit-flip rates — the boundary-gradient tie-break for cluster_counters
     # (a real multi-byte counter's low bits flip far more than its high bits).
     bit_flip = {key: bit_flip_rates(vals) for key, vals in columns}
@@ -315,6 +315,8 @@ def scan_counters(pid: str, lp: LoadedPid, args, params_def: dict) -> CounterSca
         default=None,
     )
 
+    # Shown as the display zone's wall clock, which is also what the day count and span read.
+    dts = [display_wall(datetime.fromtimestamp(t, UTC)) for t in ts]
     n_days = len({d.date() for d in dts})
     return CounterScan(
         groups=groups,
@@ -439,7 +441,8 @@ def _print_one(
             f"slope cv {rep.slope_cv:.0%}, resets to {rep.reset_frac:.1%}){ansi.RESET}"
         )
         for fit in rep.sessions[:2]:
-            when = datetime.fromtimestamp(fit.start_t).isoformat(sep=" ", timespec="seconds")
+            start = display_wall(datetime.fromtimestamp(fit.start_t, UTC))
+            when = start.isoformat(sep=" ", timespec="seconds")
             print(
                 f"        {ansi.DIM}{when}  n={fit.n} dur={fit.duration_s:.0f}s "
                 f"{_fmt(fit.lo)}→{_fmt(fit.hi)} slope={fit.slope:.4g} r={fit.r:.4f}{ansi.RESET}"

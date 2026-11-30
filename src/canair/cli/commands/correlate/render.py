@@ -25,7 +25,7 @@ from canair.analysis.align import (
 from canair.analysis.cross_signal import build_bit_series, build_byte_series, build_param_series
 from canair.analysis.mirrors import EDGE_SHARE_LOW, find_series_mirrors
 from canair.analysis.stats import format_coefficient
-from canair.captures.dates import entry_datetime
+from canair.captures.dates import entry_epoch
 from canair.cli.args.join import fill_policy_from_args
 from canair.cli.profile_context import active
 from canair.ecus.pids import build_ecu_index, load_pids
@@ -71,9 +71,9 @@ def _print_overlap(specs, since, until, state, label, tol, min_n, as_json, entri
     )
     stamps: dict[str, list] = {}
     for (ecu, pid), lp in loaded.items():
-        ts = [TimePoint(dt, 0.0) for c in lp.captures if (dt := entry_datetime(c)) is not None]
+        ts = [TimePoint(at, 0.0) for c in lp.captures if (at := entry_epoch(c)) is not None]
         if ts:
-            stamps[f"{ecu}:{pid}"] = sorted(ts, key=lambda tp: tp.dt)
+            stamps[f"{ecu}:{pid}"] = sorted(ts, key=lambda tp: tp.ts)
 
     names = sorted(stamps)
     prepared = {name: prepare_series(stamps[name]) for name in names}

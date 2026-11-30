@@ -21,6 +21,13 @@ from datetime import datetime
 from canair.captures.dates import entry_datetime
 from canair.captures.entries import capture_key
 from canair.captures.types import CaptureEntry
+from canair.render.clock import display_wall
+
+
+def capture_time(entry: CaptureEntry) -> datetime | None:
+    """A capture's instant as the display zone's wall clock reads it: the stepper's clock."""
+    at = entry_datetime(entry)
+    return None if at is None else display_wall(at)
 
 
 @dataclass(frozen=True)
@@ -86,7 +93,7 @@ def build_join_frames(
         bucket = per_key.get(capture_key(e))
         if bucket is None:
             continue
-        dt = entry_datetime(e)
+        dt = capture_time(e)
         if dt is None:
             n_no_time += 1
             continue

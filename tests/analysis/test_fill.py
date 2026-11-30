@@ -25,6 +25,7 @@ from canair.analysis.fill import (
     session_end_times,
     session_key,
 )
+from canair.captures.clock import as_epoch_s
 
 BASE = datetime(2026, 8, 5, 12, 0, 0)
 
@@ -39,8 +40,9 @@ def _entry(*, sec: float, keep="changes", file="2026-08-05.json", session=0):
     }
 
 
-def _at(sec: float) -> datetime:
-    return BASE + timedelta(seconds=sec)
+def _at(sec: float) -> float:
+    """The epoch second ``sec`` after BASE (local wall time), as the fill vectors hold it."""
+    return as_epoch_s(BASE + timedelta(seconds=sec))
 
 
 class TestParseFillMode:

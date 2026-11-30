@@ -14,10 +14,11 @@ and (for captures) ``session_label`` keys, so any capture-shaped dict works.
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
+from canair.captures.clock import as_epoch_s, as_instant, parse_day, session_clock
 from canair.captures.store import load_all_captures
 from canair.profile.model import Profile
 from canair.render import messages
@@ -33,8 +34,10 @@ from canair.states.vocabulary import allowed_states
 
 __all__ = [
     "Scope",
+    "bound_epoch",
     "entry_date",
     "entry_datetime",
+    "entry_epoch",
     "filter_by_date_range",
     "filter_by_text",
     "resolve_date_bounds",
@@ -80,97 +83,41 @@ def entry_date(entry: Mapping[str, Any]) -> date | None:
     falling back to the leading ``YYYY-MM-DD`` portion, so those captures still
     sort into the correct day when a date filter is active.
     """
-    raw = str(entry.get("date", "")).strip()
-    if not raw:
-        return None
-    return _parse_date_cached(raw)
+    return parse_day(entry.get("date"))
 
 
-# Session dates repeat across every capture in a file; time-aligned analysis
-# parses them millions of times, so memoize the (small, bounded) date strings.
-# strptime is comparatively slow (it recompiles format regexes internally), so a
-# direct fast-path parse plus this cache removes it from the hot loop.
-_date_cache: dict[str, date | None] = {}
+def entry_epoch(entry: Mapping[str, Any]) -> float | None:
+    """A capture entry's instant as POSIX epoch seconds, or ``None`` when it has no time.
 
-
-def _parse_date_cached(raw: str) -> date | None:
-    if raw in _date_cache:
-        return _date_cache[raw]
-    result = _parse_date(raw)
-    _date_cache[raw] = result
-    return result
-
-
-def _parse_date(raw: str) -> date | None:
-    """Fast ``YYYY-MM-DD`` parse (tolerating a trailing suffix), strptime fallback."""
-    head = raw[:10]
-    if len(head) == 10 and head[4] == "-" and head[7] == "-":
-        y, m, d = head[:4], head[5:7], head[8:10]
-        if y.isdigit() and m.isdigit() and d.isdigit():
-            try:
-                return date(int(y), int(m), int(d))
-            except ValueError:
-                return None
-    for candidate in (raw, raw[:10]):
-        try:
-            return datetime.strptime(candidate, "%Y-%m-%d").date()
-        except ValueError:
-            continue
-    return None
+    The loader puts it on each row (``epoch_s``, see :mod:`canair.captures.clock`). A row
+    built by hand, with only a ``date`` and a ``time``, is read through the session clock.
+    """
+    if "epoch_s" in entry:
+        return entry["epoch_s"]
+    return session_clock(entry).epoch_of(entry.get("time"))
 
 
 def entry_datetime(entry: Mapping[str, Any]) -> datetime | None:
-    """Combine a capture entry's session ``date`` + per-capture ``time`` into a
-    ``datetime``, or ``None`` if either is absent/unparseable.
+    """A capture entry's instant as a UTC ``datetime``, or ``None`` if it has no usable time.
 
     This is the join key for time-aligned cross-signal analysis (``canair
     correlate``/``hunt`` and cross-ECU ``--corr``). Captures with no usable
     ``time`` — one-shot scan/probe/identity reads where a timestamp was never
     meaningful — return ``None`` and are dropped from time joins (but retained
-    for value/state analysis). Accepts ``HH:MM:SS`` and ``HH:MM:SS.fff``.
+    for value/state analysis). A view prints it through :mod:`canair.render.clock`.
     """
-    d = entry_date(entry)
-    if d is None:
-        return None
-    raw = str(entry.get("time", "")).strip()
-    if not raw:
-        return None
-    t = _parse_time(raw)
-    if t is None:
-        return None
-    return datetime.combine(d, t)
+    return as_instant(entry_epoch(entry))
 
 
-def _parse_time(raw: str) -> time | None:
-    """Fast ``HH:MM:SS[.ffffff]`` / ``HH:MM`` parse, strptime fallback.
+def bound_epoch(bound: date | datetime) -> tuple[float, float]:
+    """The first and last epoch second a scope bound covers (a date covers its whole day).
 
-    strptime dominates time-aligned analysis (called once per capture per build
-    pass, i.e. millions of times); the fixed capture formats parse directly with
-    no regex, and only exotic inputs fall through to strptime.
+    A naive bound is read in this machine's zone, as a typed ``--since`` is.
     """
-    parts = raw.split(":")
-    try:
-        if len(parts) == 3:
-            hh, mm = int(parts[0]), int(parts[1])
-            sec = parts[2]
-            if "." in sec:
-                whole, frac = sec.split(".", 1)
-                ss = int(whole)
-                # Right-pad/truncate the fraction to microseconds (6 digits).
-                micro = int((frac + "000000")[:6])
-            else:
-                ss, micro = int(sec), 0
-            return time(hh, mm, ss, micro)
-        if len(parts) == 2:
-            return time(int(parts[0]), int(parts[1]))
-    except (ValueError, IndexError):
-        pass
-    for fmt in ("%H:%M:%S.%f", "%H:%M:%S", "%H:%M"):
-        try:
-            return datetime.strptime(raw, fmt).time()
-        except ValueError:
-            continue
-    return None
+    if isinstance(bound, datetime):
+        at = as_epoch_s(bound)
+        return at, at
+    return as_epoch_s(_as_lower_datetime(bound)), as_epoch_s(_as_upper_datetime(bound))
 
 
 def _session_key(entry: Mapping[str, Any]) -> tuple[str, int]:
@@ -189,10 +136,19 @@ def session_anchors(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int
     an identity read, an import) is placed just after everything recorded before it in the
     same file, because a day's sessions are appended in the order they were recorded; the
     first session of a file with no earlier timed one starts at midnight. Sessions without a
-    usable date have no place and are left out.
+    usable date have no place and are left out. The anchors are UTC datetimes.
     """
-    first: dict[tuple[str, int], datetime] = {}
-    last: dict[tuple[str, int], datetime] = {}
+    anchors = _session_anchor_epochs(entries)
+    return {key: datetime.fromtimestamp(at, UTC) for key, at in anchors.items()}
+
+
+_MICROSECOND = timedelta(microseconds=1)
+
+
+def _session_anchor_epochs(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int], float]:
+    """:func:`session_anchors` in epoch seconds."""
+    first: dict[tuple[str, int], float] = {}
+    last: dict[tuple[str, int], float] = {}
     day: dict[tuple[str, int], date] = {}
     for e in entries:
         key = _session_key(e)
@@ -200,13 +156,13 @@ def session_anchors(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int
         if d is None:
             continue
         day.setdefault(key, d)
-        dt = entry_datetime(e)
-        if dt is not None:
-            first[key] = min(first.get(key, dt), dt)
-            last[key] = max(last.get(key, dt), dt)
+        at = entry_epoch(e)
+        if at is not None:
+            first[key] = min(first.get(key, at), at)
+            last[key] = max(last.get(key, at), at)
 
-    anchors: dict[tuple[str, int], datetime] = {}
-    latest: dict[str, datetime] = {}
+    anchors: dict[tuple[str, int], float] = {}
+    latest: dict[str, float] = {}
     for key in sorted(day):
         path = key[0]
         if key in first:
@@ -215,7 +171,9 @@ def session_anchors(entries: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int
         else:
             after = latest.get(path)
             anchors[key] = (
-                after + timedelta(microseconds=1) if after else _as_lower_datetime(day[key])
+                as_epoch_s(datetime.fromtimestamp(after, UTC) + _MICROSECOND)
+                if after is not None
+                else bound_epoch(day[key])[0]
             )
             latest[path] = anchors[key]
     return anchors
@@ -256,21 +214,21 @@ def filter_by_date_range[Row: Mapping[str, Any]](
             out.append(e)
         return out
 
-    lo = _as_lower_datetime(since) if since is not None else None
-    hi = _as_upper_datetime(until) if until is not None else None
+    lo = bound_epoch(since)[0] if since is not None else None
+    hi = bound_epoch(until)[1] if until is not None else None
     out = []
-    anchors: dict[tuple[str, int], datetime] | None = None
+    anchors: dict[tuple[str, int], float] | None = None
     for e in entries:
-        dt = entry_datetime(e)
-        if dt is None:
+        at = entry_epoch(e)
+        if at is None:
             if anchors is None:
-                anchors = session_anchors(entries)
-            dt = anchors.get(_session_key(e))
-            if dt is None:
+                anchors = _session_anchor_epochs(entries)
+            at = anchors.get(_session_key(e))
+            if at is None:
                 continue
-        if lo is not None and dt < lo:
+        if lo is not None and at < lo:
             continue
-        if hi is not None and dt > hi:
+        if hi is not None and at > hi:
             continue
         out.append(e)
     return out

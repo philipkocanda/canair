@@ -20,7 +20,9 @@ kind (docs/development/architecture.md, rule 7). Each entry has a ``ceiling`` an
 
 One check has no baseline: a protocol byte written as a literal outside ``canair.uds``.
 The calls that read the process-global active profile outside ``canair.cli`` have a ceiling
-(``ambient_profile_calls``, scripts/check/ambient_profile.py).
+(``ambient_profile_calls``, scripts/check/ambient_profile.py). Reads of a capture's time-of-day
+fields outside ``canair.captures`` and ``canair.states``, and clock reads with no zone, have
+ceilings too (``capture_time_reads``, ``zoneless_clock_calls``, scripts/check/capture_clock.py).
 The CLI/TUI output rules (``scripts/check/ui_standards.py``, tested in test_ui_standards.py) keep
 a per-file ceiling for each check under ``ui_standards``; ``--write`` lowers those too.
 
@@ -63,6 +65,7 @@ def _load_check(name: str):
 graph = _load_check("import_graph")
 protocol_literals = _load_check("protocol_literals")
 ambient_profile = _load_check("ambient_profile")
+capture_clock = _load_check("capture_clock")
 ui_standards = _load_check("ui_standards")
 deferred = _load_check("deferred_scan")
 agent_guide = _load_check("agent_guide")
@@ -249,6 +252,31 @@ def test_library_code_does_not_read_the_active_profile():
     )
 
 
+def test_capture_times_are_read_through_the_session_clock():
+    """Code outside ``canair.captures`` and ``canair.states`` asks the session clock for times.
+
+    The scan is scripts/check/capture_clock.py, the plan is
+    plans/2026-11-30-utc-capture-clock.md. Both counts go to zero with its stages.
+    """
+    reads, calls = capture_clock.scan()
+    base = _baseline()
+    problems = []
+    if len(reads) > base["capture_time_reads"]:
+        problems.append(
+            f"{len(reads)} reads of a capture's time, at or until field outside canair.captures "
+            f"and canair.states (ceiling {base['capture_time_reads']}). Use "
+            "canair.captures.dates.entry_epoch, entry_datetime or the session clock "
+            "(canair.captures.clock):\n" + "\n".join(f"    {f}" for f in reads)
+        )
+    if len(calls) > base["zoneless_clock_calls"]:
+        problems.append(
+            f"{len(calls)} clock reads with no zone (ceiling {base['zoneless_clock_calls']}). "
+            "Pass a zone (datetime.now(UTC)), or take the time fields from "
+            "canair.captures.clock.stamp:\n" + "\n".join(f"    {f}" for f in calls)
+        )
+    assert not problems, "\n".join(problems)
+
+
 def test_deferred_imports_do_not_grow(scan):
     total = sum(scan.deferred.values())
     ceiling = _baseline()["deferred_internal_imports"]
@@ -420,6 +448,9 @@ def _fresh_baseline(old: dict) -> dict:
     new["root_init_internal_imports"] = min(old["root_init_internal_imports"], _root_reexports())
     new["parser_build_modules"] = min(old["parser_build_modules"], len(deferred.loaded_modules()))
     new["ambient_profile_calls"] = min(old["ambient_profile_calls"], len(ambient_profile.scan()))
+    reads, calls = capture_clock.scan()
+    new["capture_time_reads"] = min(old["capture_time_reads"], len(reads))
+    new["zoneless_clock_calls"] = min(old["zoneless_clock_calls"], len(calls))
     new["import_linter_ignores"] = min(old["import_linter_ignores"], _ignore_import_count())
     packages = _packages()
     new["packages_without_charter"] = [
@@ -453,6 +484,8 @@ def _initial_baseline() -> dict:
         "deferred_imports_without_reason": len(_deferred_without_reason()),
         "parser_build_modules": len(deferred.loaded_modules()),
         "ambient_profile_calls": len(ambient_profile.scan()),
+        "capture_time_reads": len(capture_clock.scan()[0]),
+        "zoneless_clock_calls": len(capture_clock.scan()[1]),
         "import_linter_ignores": _ignore_import_count(),
         "packages_without_charter": sorted(p for p, i in packages.items() if not _has_charter(i)),
         "test_to_test_imports": _test_to_test_imports(),

@@ -203,7 +203,7 @@ class TestLayeredScopeKeysByPath:
         _write(layered.base / "captures" / "2026-07-28.json", _session("base", "08:00:00"))
         _write(layered.overlay / "captures" / "2026-07-28.json", _session("mine", "18:00:00"))
         starts = _session_starts(None, None, None, None, profile=active())
-        assert [s.strftime("%H:%M") for s in starts] == ["08:00", "18:00"]
+        assert [s.astimezone().strftime("%H:%M") for s in starts] == ["08:00", "18:00"]
 
     def test_unresolved_state_summary_counts_both_layers_sessions(self, layered):
         from canair.captures.store import load_all_captures, unresolved_state_summary

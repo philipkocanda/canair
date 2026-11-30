@@ -25,7 +25,7 @@ BASE = datetime(2026, 8, 5, 12, 0, 0)
 
 def _series(values, *, step=1.0, offset=0.0):
     return [
-        TimePoint(BASE + timedelta(seconds=offset + i * step), float(v))
+        TimePoint.at(BASE + timedelta(seconds=offset + i * step), float(v))
         for i, v in enumerate(values)
     ]
 
@@ -226,8 +226,8 @@ class TestFindSeriesMirrors:
         vals = [1.0] * 15 + [2.0] * 15
         dense = _series(vals, step=5.0)
         sparse = [
-            TimePoint(BASE, 1.0, BASE + timedelta(seconds=75)),
-            TimePoint(BASE + timedelta(seconds=75), 2.0, BASE + timedelta(seconds=150)),
+            TimePoint.at(BASE, 1.0, BASE + timedelta(seconds=75)),
+            TimePoint.at(BASE + timedelta(seconds=75), 2.0, BASE + timedelta(seconds=150)),
         ]
         # The sparse side must be found whichever way the labels sort: the sweep
         # picks the denser clock as the reference, not the alphabetically first.
@@ -240,7 +240,7 @@ class TestFindSeriesMirrors:
         strict = find_series_mirrors(
             {
                 dense_key: prepare_series(dense),
-                sparse_key: prepare_series([TimePoint(tp.dt, tp.value) for tp in sparse]),
+                sparse_key: prepare_series([TimePoint.at(tp.dt, tp.value) for tp in sparse]),
             },
             tol_s=5.0,
             min_n=10,

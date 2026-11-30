@@ -246,6 +246,9 @@ class CaptureEntry(TypedDict):
     scan_results: ScanResults | None
     notes: str
     time: str
+    # The capture's instant in POSIX epoch seconds (None when untimed), derived once by the
+    # loader through the session clock (canair.captures.clock). Read it, never ``time``.
+    epoch_s: float | None
     label: str
     # -- locator within ``file`` (for in-place edit/delete) --
     _path: str
