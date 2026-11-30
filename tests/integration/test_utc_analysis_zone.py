@@ -19,6 +19,7 @@ from canair import cli
 from canair.captures import io as capture_io
 from canair.cli import profile_context
 from tests.support.golden import FIXTURE_PROFILES_DIR, norm
+from tests.support.profiles import bundled_profile
 
 ZONES = ("UTC", "America/New_York")
 # 23:55 UTC: the recording runs past midnight in UTC and in New York's evening.
@@ -172,3 +173,20 @@ def test_a_converted_session_has_no_hour_long_jump_in_the_repeated_hour(converte
     # 02:59:30 CEST is 00:59:30Z and 02:00:00 CET is 01:00:00Z: the two passes are 30 s apart.
     assert stamps[19] == "2026-10-25T00:59:30.000Z"
     assert stamps[20] == "2026-10-25T01:00:00.000Z"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["align", "BMS:2101:SOC_BMS", "BMS:2101:OPERATING_TIME", "--json"],
+        ["correlate", "uds", "BMS", "--json"],
+        ["hunt", "uds", "BMS", "2101", "--against", "BMS:2101:SOC_BMS", "--json"],
+    ],
+    ids=["align-json", "correlate", "hunt"],
+)
+def test_the_bundled_repeated_hour_reads_the_same_in_every_zone(capsys, argv):
+    """The 2026-10-25 clock change in the converted Ioniq store, read under two ``TZ`` values."""
+    window = ["--since", "2026-10-24T22:00Z", "--until", "2026-10-25T04:00Z"]
+    outputs = [_run(bundled_profile().root, [*argv, *window], z, capsys) for z in ZONES]
+    assert outputs[0].strip(), f"{argv[0]} printed nothing"
+    assert outputs[0] == outputs[1]

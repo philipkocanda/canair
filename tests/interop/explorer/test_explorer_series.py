@@ -117,7 +117,9 @@ def test_values_match_the_shared_decoder(exported):
                     if cap.get("payload")
                     else None
                 )
-                if (ecu, str(cap.get("pid"))) != target or not cap.get("time"):
+                if (ecu, str(cap.get("pid"))) != target or (
+                    cap.get("time") is None and cap.get("t_ms") is None
+                ):
                     continue
                 params = next(
                     p["parameters"] for k, p in ecus[ecu]["pids"].items() if str(k) == target[1]

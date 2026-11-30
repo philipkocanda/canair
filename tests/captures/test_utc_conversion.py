@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import shutil
 from datetime import date
@@ -295,7 +296,7 @@ class TestStore:
 
 
 class TestBundledCorpus:
-    """The day with the repeated hour, copied to a throwaway directory."""
+    """The day with the repeated hour, as the converted bundled profile holds it."""
 
     @pytest.fixture
     def copy(self, tmp_path):
@@ -304,32 +305,17 @@ class TestBundledCorpus:
             shutil.copy(source / f"{name}.json", tmp_path)
         return tmp_path
 
-    def test_session_0_resolves_its_repeated_hour_and_session_2_is_not_a_clock_change(self, copy):
-        before = capture_io.load_capture_file(copy / "2026-10-25.json")["sessions"]
+    def test_the_bundled_profile_is_converted_and_resolves_its_repeated_hour(self, copy):
         conv = plan_conversion(copy, ZONE)
-        assert conv.problems == []
-        by_index = {o.index: o for o in conv.outcomes if o.file == "2026-10-25.json"}
-        assert by_index[0].moves_to == "2026-10-24" and by_index[0].kind == "converted"
-        assert by_index[2].kind == "converted" and not by_index[2].moves_to
-        assert conv.rows_before == conv.rows_after
-
-        apply_conversion(copy, conv)
-        night = capture_io.load_capture_file(copy / "2026-10-24.json")["sessions"][-1]
-        assert (night["date"], night["start"]) == ("2026-10-24", "2026-10-24T22:00:09.017Z")
-        assert len(night["captures"]) == len(before[0]["captures"])
-        # The row after the clock change is on the second pass: 02:00:00.271 CET, six seconds
-        # after 02:59:53.910 CEST.
-        step = next(
-            k
-            for k, (a, b) in enumerate(
-                zip(before[0]["captures"], before[0]["captures"][1:], strict=False)
-            )
-            if a["time"] == "02:59:53.910" and b["time"] == "02:00:00.271"
-        )
-        gap = night["captures"][step + 1]["t_ms"] - night["captures"][step]["t_ms"]
-        assert gap == 6361
+        assert conv.problems == [] and not conv.writes and conv.count("converted") == 0
+        sessions = capture_io.load_capture_file(copy / "2026-10-24.json")["sessions"]
+        night = next(s for s in sessions if s.get("start") == "2026-10-24T22:00:09.017Z")
+        assert night["date"] == "2026-10-24" and len(night["captures"]) == 48_696
         offsets = [c["t_ms"] for c in night["captures"] if "t_ms" in c]
         assert min(offsets) == 0
+        # The clock change was 02:59:53.910 CEST then 02:00:00.271 CET, six seconds apart on
+        # the UTC clock, at 00:59:54Z (10,785 s after the start).
+        assert (10_784_893, 10_791_254) in itertools.pairwise(offsets)
 
     def test_the_converted_files_read_back_to_the_rows_that_were_planned(self, copy):
         conv = plan_conversion(copy, ZONE)
