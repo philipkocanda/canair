@@ -22,7 +22,8 @@ from canair.analysis.align import (
 from canair.analysis.corrmatrix import best_partners
 from canair.analysis.cross_signal import correlation, discriminability, linear_fit, sniff_unit
 from canair.analysis.fill import join_timing
-from canair.analysis.stats import session_agreement
+from canair.analysis.mirrors import EDGE_SHARE_LOW
+from canair.analysis.stats import edge_agreement, session_agreement
 from canair.analysis.triage import WordCandidate
 from canair.cli.args.join import timing_note
 from canair.expression.notation import ByteNotation, ByteRef, relabel_signal
@@ -53,6 +54,7 @@ class _ByteReport:
     lag1: float | None = None  # lag-1 (sample) autocorrelation
     anchor_score: float | None = None  # lower confidence bound on |anchor_r|
     anchor_sessions: tuple[int, int] | None = None  # (sessions that agree, sessions that can tell)
+    anchor_edges: tuple[int, int, int] | None = None  # (coincident, edges of target, of anchor)
     anchor_held: int | None = None  # rows carried forward, not sampled at the instant
     anchor_dt_s: float | None = None  # median time offset of the joined rows
     alternates: list[AnchorHit] = field(default_factory=list)  # next-best anchors
@@ -99,6 +101,7 @@ class AnchorHit(NamedTuple):
     sessions: tuple[int, int] = (0, 0)  # (sessions where r holds, sessions that can tell)
     n_held: int = 0  # rows carried forward from an earlier stored value (beyond the tolerance)
     median_dt_s: float = 0.0  # median time offset between the two samples of a row
+    edges: tuple[int, int, int] | None = None  # two-state pair: (coincident, edges a, edges b)
 
 
 def best_anchors(
@@ -131,7 +134,9 @@ def best_anchors(
             fit = linear_fit(xs, ys)
             m, c = (fit[0], fit[1]) if fit else (None, None)
             unit = sniff_unit(xs, ys, (anchor_units or {}).get(p.label), unit_candidates)
-            sessions = session_agreement([anchor.ts[k] for k in ref_idx], xs, ys, p.r)
+            ref_ts = [anchor.ts[k] for k in ref_idx]
+            sessions = session_agreement(ref_ts, xs, ys, p.r)
+            edges = edge_agreement(ref_ts, xs, ys)
             timing = join_timing(anchor.ts, target.ts, ref_idx, cand_idx, tol)
             hits[name].append(
                 AnchorHit(
@@ -146,6 +151,7 @@ def best_anchors(
                     sessions,
                     timing.n_held,
                     timing.median_dt_s,
+                    edges,
                 )
             )
     return hits
@@ -156,24 +162,34 @@ def signed_wins(unsigned: list[AnchorHit], signed: list[AnchorHit]) -> bool:
     return bool(signed) and (not unsigned or signed[0].score > unsigned[0].score)
 
 
-def session_note(sessions: tuple[int, int] | None) -> str:
-    """``sessions 3/9`` after a hit: how many recordings repeat the pooled r on their own.
+def session_note(
+    sessions: tuple[int, int] | None, edges: tuple[int, int, int] | None = None
+) -> str:
+    """``sessions 3/9 edges 22/25`` after a hit.
 
-    Yellow when under half do, because a pooled r that no single recording shows may only be
-    two signals drifting between recordings.
+    ``sessions``: how many recordings repeat the pooled r on their own. Yellow when under half
+    do, because a pooled r that no single recording shows may only be two signals drifting
+    between recordings. ``edges``: for two two-state signals, how many changes of the busier
+    one the other changes with. Yellow under :data:`EDGE_SHARE_LOW`, where the two more likely
+    hold at the same times than change at the same times.
     """
-    if not sessions or not sessions[1]:
-        return ""
-    agree, total = sessions
-    color = ansi.YELLOW if 2 * agree < total else ansi.DIM
-    return f" {color}sessions {agree}/{total}{ansi.RESET}"
+    note = ""
+    if sessions and sessions[1]:
+        agree, total = sessions
+        color = ansi.YELLOW if 2 * agree < total else ansi.DIM
+        note += f" {color}sessions {agree}/{total}{ansi.RESET}"
+    if edges and max(edges[1:]):
+        coincident, busier = edges[0], max(edges[1:])
+        color = ansi.YELLOW if coincident < EDGE_SHARE_LOW * busier else ansi.DIM
+        note += f" {color}edges {coincident}/{busier}{ansi.RESET}"
+    return note
 
 
 def alternate_lines(hits: list[AnchorHit], min_r: float, notation: ByteNotation) -> list[str]:
     """One dim ``also r=… vs …`` line per runner-up anchor that clears ``min_r``."""
     return [
         f"        {ansi.DIM}also r={h.r:+.3f} vs {relabel_signal(h.label, notation)} "
-        f"n={h.n}{timing_note(h.n, h.n_held, h.median_dt_s)}{ansi.RESET}{session_note(h.sessions)}"
+        f"n={h.n}{timing_note(h.n, h.n_held, h.median_dt_s)}{ansi.RESET}{session_note(h.sessions, h.edges)}"
         for h in hits
         if abs(h.r) >= min_r
     ]
@@ -191,6 +207,7 @@ def anchor_fields(hits: list[AnchorHit]) -> dict:
         "unit_guess": best.unit_guess if best else None,
         "anchor_score": best.score if best else None,
         "anchor_sessions": best.sessions if best else None,
+        "anchor_edges": best.edges if best else None,
         "anchor_held": best.n_held if best else None,
         "anchor_dt_s": best.median_dt_s if best else None,
         "alternates": hits[1:],

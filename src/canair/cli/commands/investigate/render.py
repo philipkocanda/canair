@@ -98,7 +98,7 @@ def print_report(
             anchor_label = relabel_signal(r.anchor, notation)
             anchor = (
                 f"  {rc}r={r.anchor_r:+.3f}{ansi.RESET} vs {anchor_label} "
-                f"{ansi.DIM}n={r.anchor_n}{timing_note(r.anchor_n, r.anchor_held, r.anchor_dt_s)}{fit}{ansi.RESET}{session_note(r.anchor_sessions)}{unit}"
+                f"{ansi.DIM}n={r.anchor_n}{timing_note(r.anchor_n, r.anchor_held, r.anchor_dt_s)}{fit}{ansi.RESET}{session_note(r.anchor_sessions, r.anchor_edges)}{unit}"
             )
         signed = f" {ansi.DIM}signed{ansi.RESET}" if r.signed else ""
         drv = ""

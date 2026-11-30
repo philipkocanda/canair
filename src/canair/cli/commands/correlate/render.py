@@ -23,7 +23,7 @@ from canair.analysis.align import (
     series_time_ranges_disjoint,
 )
 from canair.analysis.cross_signal import build_bit_series, build_byte_series, build_param_series
-from canair.analysis.mirrors import find_series_mirrors
+from canair.analysis.mirrors import EDGE_SHARE_LOW, find_series_mirrors
 from canair.captures.dates import entry_datetime
 from canair.cli.args.join import fill_policy_from_args
 from canair.cli.profile_context import active
@@ -123,7 +123,12 @@ def _print_overlap(specs, since, until, state, label, tol, min_n, as_json) -> in
 
 def _mirror_summary(hit) -> str:
     """How well a reported mirror held (row count, and the agreement that earned it)."""
-    return f"{ansi.DIM}{hit.relation.quality()}{ansi.RESET}"
+    share = getattr(hit, "edge_share", None)
+    if share is None:
+        return f"{ansi.DIM}{hit.relation.quality()}{ansi.RESET}"
+    color = ansi.YELLOW if share < EDGE_SHARE_LOW else ansi.DIM
+    edges = f"{color}edges {hit.edges[0]}/{max(hit.edges[1:])}{ansi.RESET}"
+    return f"{ansi.DIM}{hit.relation.quality()}{ansi.RESET} {edges}"
 
 
 def _mirror_flags(args) -> dict:

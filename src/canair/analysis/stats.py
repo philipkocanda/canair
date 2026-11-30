@@ -365,6 +365,49 @@ def session_agreement(
     return agreeing, informative
 
 
+def edge_agreement(
+    ts: list[float],
+    xs: list[float],
+    ys: list[float],
+    *,
+    gap_s: float = 300.0,
+    slack: int = 1,
+) -> tuple[int, int, int] | None:
+    """``(coincident, edges_x, edges_y)`` for two joined two-state series, or ``None``.
+
+    An edge is a change between consecutive joined rows of one recording (a gap above
+    ``gap_s`` starts a new one, and a step across it is not an edge). An edge of ``xs``
+    coincides with an edge of ``ys`` in the same direction within ``slack`` rows, which absorbs
+    the poll skew between two ECUs. Each edge is used once.
+
+    Two states that merely hold at the same times agree on every row and share few edges. A
+    mirror shares nearly all. ``None`` when either series is not two-state or the busier one
+    has no edge, which gives nothing to compare.
+    """
+    if len(set(xs)) != 2 or len(set(ys)) != 2:
+        return None
+
+    def edges(vals: list[float]) -> dict[int, int]:
+        return {
+            i: 1 if vals[i] > vals[i - 1] else -1
+            for i in range(1, len(vals))
+            if vals[i] != vals[i - 1] and ts[i] - ts[i - 1] <= gap_s
+        }
+
+    ex, ey = edges(xs), edges(ys)
+    if not ex and not ey:
+        return None
+    free = dict(ey)
+    matched = 0
+    for i, direction in sorted(ex.items()):
+        for j in sorted(range(i - slack, i + slack + 1), key=lambda j: abs(j - i)):
+            if free.get(j) == direction:
+                del free[j]
+                matched += 1
+                break
+    return matched, len(ex), len(ey)
+
+
 # ── Descriptive statistics ───────────────────────────────────────────────────
 # Also numpy-free and leaf, shared by decode's stats table and the plot overlay.
 

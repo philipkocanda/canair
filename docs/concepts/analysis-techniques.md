@@ -254,6 +254,12 @@ reported whenever agreement is not unanimous). Without that floor, two flags tha
 99 % of rows "agree" 99 % of the time by construction. On the bundled profile, that turned 3 real
 mirrors into 73 reported pairs.
 
+For two two-state signals, `correlate --find-mirrors` and the `investigate` anchors also show
+`edges 22/25`: how many changes of the busier signal the other one changes with, in the same
+direction and within one poll. A mirror shares nearly all of them. Two states that only hold at the
+same times (the ignition and a lamp that follows it) agree on every row and share few. The count
+turns yellow under three quarters. Pairs with a single recording or no change show nothing.
+
 !!! warning "Bimodal references defeat correlation ranking"
     When a reference signal collapses into **two flat, well-separated clusters**, correlation
     stops being useful for *identifying* a signal. An example is a 12 V bus that sits at ~14.5 V

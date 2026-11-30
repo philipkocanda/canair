@@ -1,6 +1,7 @@
 """Tests for the consolidated correlation statistics (canair.analysis.stats)."""
 
 import math
+from typing import ClassVar
 
 import pytest
 
@@ -192,3 +193,36 @@ class TestEvidence:
         assert stats.session_agreement(ts, up + up, up + down, 0.0 + 1.0) == (1, 2)
         flat = [1.0] * 20
         assert stats.session_agreement(ts, up + flat, up + up, 1.0) == (1, 1)
+
+
+class TestEdgeAgreement:
+    TS: ClassVar[list[float]] = [float(i) for i in range(12)]
+
+    def test_a_mirror_changes_with_its_partner(self):
+        x = [0.0] * 4 + [1.0] * 4 + [0.0] * 4
+        assert stats.edge_agreement(self.TS, x, list(x)) == (2, 2, 2)
+
+    def test_poll_skew_of_one_row_still_coincides(self):
+        x = [0.0] * 4 + [1.0] * 4 + [0.0] * 4
+        y = [0.0] * 5 + [1.0] * 4 + [0.0] * 3
+        assert stats.edge_agreement(self.TS, x, y) == (2, 2, 2)
+
+    def test_two_states_that_overlap_share_few_edges(self):
+        x = [0.0] * 3 + [1.0] * 6 + [0.0] * 3  # on from row 3 to row 8
+        y = [0.0] * 6 + [1.0] * 6  # on from row 6 and still on: they overlap, they do not mirror
+        assert stats.edge_agreement(self.TS, x, y) == (0, 2, 1)
+
+    def test_a_direction_mismatch_is_not_an_edge_in_common(self):
+        x = [0.0] * 6 + [1.0] * 6
+        y = [1.0] * 6 + [0.0] * 6
+        assert stats.edge_agreement(self.TS, x, y) == (0, 1, 1)
+
+    def test_a_step_across_a_recording_gap_is_no_edge(self):
+        ts = [0.0, 1.0, 2.0, 5000.0, 5001.0, 5002.0]
+        x = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+        assert stats.edge_agreement(ts, x, x) is None
+
+    def test_a_signal_with_more_than_two_values_has_none(self):
+        assert (
+            stats.edge_agreement(self.TS, [float(i % 3) for i in range(12)], [0.0, 1.0] * 6) is None
+        )

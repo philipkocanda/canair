@@ -163,6 +163,31 @@ class TestFindSeriesMirrors:
         hits = find_series_mirrors(series, tol_s=5.0, min_n=10, same_source=same_pid)
         assert [(h.a, h.b) for h in hits] == [("A:1:B4", "B:2:B4")]
 
+    def test_a_two_state_mirror_shares_its_edges(self):
+        flag = [0.0] * 6 + [1.0] * 6 + [0.0] * 6 + [1.0] * 6
+        series = self._prepared({"A:1:LOCK": _series(flag), "B:2:LOCK": _series(flag, offset=0.3)})
+        (hit,) = find_series_mirrors(series, tol_s=5.0, min_n=10)
+        assert hit.edges == (3, 3, 3) and hit.edge_share == 1.0
+        assert hit.as_json()["edges"] == {"coincident": 3, "a": 3, "b": 3}
+
+    def test_a_pair_that_only_overlaps_shares_few_edges(self):
+        # Both read the same on 92% of rows, but b flickers three times inside the stretch
+        # where a holds, so most of b's edges have no partner in a.
+        a = [0.0] * 5 + [1.0] * 30 + [0.0] * 5
+        b = list(a)
+        for row in (10, 15, 20):
+            b[row] = 0.0
+        series = self._prepared({"A:1:ON": _series(a), "B:2:ON": _series(b)})
+        (hit,) = find_series_mirrors(series, tol_s=5.0, min_n=10, min_fraction=0.9)
+        assert hit.edges == (2, 2, 8) and hit.edge_share == 0.25
+
+    def test_a_signal_with_many_levels_has_no_edges(self):
+        vals = [float(v) for v in range(20)]
+        series = self._prepared({"A:1:B4": _series(vals), "B:2:B4": _series(vals)})
+        (hit,) = find_series_mirrors(series, min_n=10)
+        assert hit.edges is None and hit.edge_share is None
+        assert "edges" not in hit.as_json()
+
     def test_same_source_pairs_excluded(self):
         vals = [float(v) for v in range(20)]
         series = self._prepared({"A:1:B4": _series(vals), "A:1:B5": _series(vals)})

@@ -51,9 +51,11 @@ from canair.analysis.align import (
     join_indices,
     timestamps_disjoint,
 )
+from canair.analysis.stats import edge_agreement
 
 __all__ = [
     "DEFAULT_MIRROR_MATCH",
+    "EDGE_SHARE_LOW",
     "MIN_KAPPA",
     "MirrorHit",
     "MirrorRelation",
@@ -85,6 +87,10 @@ DEFAULT_MIRROR_MATCH = 0.9
 # Not a user knob: it is a validity floor, not a preference. ``--mirror-match``
 # remains the tunable, intuitive one ("agree on this fraction of rows").
 MIN_KAPPA = 0.8
+
+# Under this share of coincident edges, two two-state signals that agree row by row more
+# likely hold at the same times than change at the same times (``MirrorHit.edge_share``).
+EDGE_SHARE_LOW = 0.75
 
 # Aligned rows used to *propose* an offset/scale. Only ever a search bound: every
 # proposal is verified against the full series.
@@ -149,10 +155,20 @@ class MirrorHit:
     a: str
     b: str
     relation: MirrorRelation
+    # For two two-state signals: (coincident edges, edges of a, edges of b). See edge_agreement.
+    edges: tuple[int, int, int] | None = None
 
     @property
     def n(self) -> int:
         return self.relation.n
+
+    @property
+    def edge_share(self) -> float | None:
+        """Coincident edges over the busier signal's edges: near 1 for a mirror, low for two
+        states that only overlap. ``None`` when the pair is not two-state or has no edge."""
+        if not self.edges or not max(self.edges[1:]):
+            return None
+        return self.edges[0] / max(self.edges[1:])
 
     def as_json(self) -> dict:
         rel = self.relation
@@ -165,6 +181,11 @@ class MirrorHit:
             "kappa": round(rel.kappa, 4),
             "scale": rel.scale,
             "offset": rel.offset,
+            **(
+                {"edges": {"coincident": self.edges[0], "a": self.edges[1], "b": self.edges[2]}}
+                if self.edges
+                else {}
+            ),
         }
 
 
@@ -349,6 +370,7 @@ def find_series_mirrors(
             # bucket pair, so it is built once instead of once per pair it appears in.
             left: dict[str, list[float]] = {}
             right: dict[str, list[float]] = {}
+            ts: list[float] | None = None
             for a in buckets[ref_key]:
                 for b in buckets[cand_key]:
                     if a == b or (same_source is not None and same_source(a, b)):
@@ -366,7 +388,10 @@ def find_series_mirrors(
                         allow_offset=allow_offset,
                     )
                     if rel is not None:
-                        hits.append(MirrorHit(a, b, rel))
+                        if ts is None:
+                            ts = [ref_key[0][k] for k in ref_idx]
+                        edges = edge_agreement(ts, left[a], right[b])
+                        hits.append(MirrorHit(a, b, rel, edges))
     hits.sort(key=lambda h: (-h.relation.kappa, -h.relation.n, h.a, h.b))
     return hits
 

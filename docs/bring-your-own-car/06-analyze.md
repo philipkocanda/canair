@@ -338,7 +338,10 @@ because it matches any drifting byte. Below the best anchor, two dim `also` line
 runners-up. A byte with values of 128 or more is also tried as a signed byte, and a row marked
 `signed` reads better that way. After each anchor, `sessions 3/9` says how many separate
 recordings show the same `r` on their own. The count turns yellow when fewer than half do. Then
-the pooled `r` may only be two signals that drift between recordings.
+the pooled `r` may only be two signals that drift between recordings. For two two-state signals,
+`edges 22/25` counts how many of the busier signal's changes the other shares. A mirror shares
+nearly all. Two states that only hold at the same times share few, and the count turns yellow
+under three quarters.
 
 A **probable multi-byte words** section flags adjacent `[Bn:Bn+1]` pairs that look like a scaled
 16-bit value. The shape is a near-constant high byte next to a full-range low byte. A scaled
