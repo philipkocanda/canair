@@ -745,11 +745,12 @@ HVAC:
           min: "0"
           max: "50"
           source: canair decode --corr over stored captures, 2026-11-27
-          verified: false
+          verified: true
           notes: >-
-            Refrigerant gauge pressure at twice the resolution of 220102 HVAC_REFRIGERANT_PRESSURE:
-            B65 = 2 x 220102 B19 (r=1.000, n=2969 time-joined rows), so 0.1 kgf/cm2 (0.098 bar) per
-            count.
+            Verified against verified HVAC:220102:HVAC_REFRIGERANT_PRESSURE: 4,224 no-fill
+            time-aligned pairs, r=1.000, fit y=0.9989*x+0.05, mean |y-x| 0.057 bar, max 0.49 bar.
+            B65 is twice the-resolution count for the same pressure as 220102 B19; the largest
+            errors occur during rapid pressure changes with up to 5 s poll skew.
         HVAC_COMPRESSOR_DC_LINK_VOLTAGE:
           expression: "[B35:B36]/10"
           unit: V
@@ -1584,6 +1585,27 @@ HVAC:
       what_to_test:
         - Does 0xFFF6 recur, and is it a not-valid placeholder (time since wake, blower state)?
         - HVAC_A2_TEMP_B43 during heat-pump heating and A/C cooling vs the refrigerant pressure's saturation temperature (a refrigerant-line or discharge temperature?)
+    - type: decode
+      target: 2201A1 B61 low-cardinality code
+      status: captured
+      priority: P3
+      vehicle_states: [READY]
+      created: "2026-11-30"
+      updated: "2026-11-30"
+      result: >-
+        B61 takes 0 and 12-15; it tracks ignition/control state, but its meaning is unknown and it
+        does not behave like a 12 V measurement.
+      notes: >-
+        Offline decode --try found values 0, 12, 13, 14 and 15. Cramers V was 0.982 against
+        IGPM:22BC03:IGN1_SWITCH (n=4143) and 0.998 against BMS:2101:MCU_CONTROLLABLE (n=5255; that
+        reference is unverified). On READY rows, Pearson r was -0.169 vs
+        VCU:2102:VCU_LDC_OUTPUT_VOLTAGE and 0.001 vs BMS:2101:AUX_BATTERY_VOLTAGE, so do not name it
+        as a voltage. The state/code meaning is not established.
+      what_to_test:
+        - Compare B61 transitions with IGN1/IGN2, VCU EV_READY/LDC_RUNNING, BMS_MAIN_RELAY and HVAC compressor state over independent OFF/ACC/ON/READY sessions. Determine whether 12-15 are mode or permission codes before defining values.
+      capture_protocol: >-
+        uv run canair --profile hyundai-ioniq-ae-ev monitor 'HVAC:2201A1 IGPM:22BC03 VCU:2101,2102
+        BMS:2101' --save --keep-all --interval 1 --label 'HVAC B61 code'
   # Meanings, causes, thresholds and fail-safes are from the Ioniq Electric 2017 service manual,
   # Air Conditioning System chapter. The manual checks every code only with the ignition on.
   # "Listed as" gives the manual's code with its failure-type byte (B1285-77). The key is the

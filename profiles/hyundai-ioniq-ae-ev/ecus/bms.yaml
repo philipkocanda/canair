@@ -289,12 +289,15 @@ BMS:
           min: "0"
           max: "450"
           source: OBDb Hyundai-IONIQ-Electric (7E4 21 01 bix 408) + canair align 2026-10-27
-          verified: false
+          verified: true
           notes: >-
-            Unsigned 16-bit, volts. r=0.986 vs VCU:2102:VCU_DCLINK_VOLTAGE, slope 1.00. Reads 0 to a
-            few volts with the main relay open. At the end of the 2026-11-03 top-up: 361 V with the
-            relay closed (10:16:18.4), 356 V in the first reply with it open (10:16:20.6), 0 V 2.7 s
-            later, while BATTERY_VOLTAGE stayed at 361.8 V.
+            Verified against VCU:2102:VCU_DCLINK_VOLTAGE: 4,214 READY pairs, r=0.996, fit
+            y=0.9988*x-0.10, mean |y-x| 0.76 V, max 25 V at <=5 s join skew. At
+            2026-11-02T09:08:12.482Z the main relay opened and this value fell 376->0 V while
+            BATTERY_VOLTAGE stayed 377.5 V; the VCU still read 377.05 V and fell to 6.21 V by
+            09:08:36.097Z. On 2026-11-30T16:08:14.156Z it was 0 V with the main relay open and pack
+            at 396 V. This is inverter-capacitor/DC-link voltage, not pack voltage; the VCU value
+            can lag during shutdown.
           unit: V
         BMS_CONTROLLABLE_STATE:
           expression: B14:1
