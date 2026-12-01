@@ -5,8 +5,8 @@
 *Alias: `query`*
 
 ```
-usage: canair read [-h] [--param NAME [NAME ...]] [--session] [--wake]
-                   [--repl] [--security-provider PATH |
+usage: canair read [-h] [--param NAME [NAME ...]] [--actuate ECU DID]
+                   [--session] [--wake] [--repl] [--security-provider PATH |
                    --security-key-file PATH] [--yes] [--save] [--label TEXT]
                    [--state TEXT] [--notes TEXT] [--reveal] [--include-static]
                    [--wican WICAN]
@@ -26,6 +26,9 @@ options:
   -h, --help            show this help message and exit
   --param NAME [NAME ...]
                         Read named signals instead of selectors
+  --actuate ECU DID     Add an IOControl ON step before the STEPs; repeatable.
+                        Outputs are released at the end; scripts must pass
+                        --yes
   --session             Enter extended session (10 03)
   --wake                Wake ECUs from deep sleep first (the ECU's wake:
                         ritual, else 10 01)
@@ -34,7 +37,7 @@ options:
                         Trusted executable to calculate a security key
   --security-key-file PATH
                         File containing a fixed binary security key
-  --yes                 Confirm a SecurityAccess unlock
+  --yes                 Confirm SecurityAccess unlocks and IOControl steps
   --save                Save results to captures/
   --label TEXT          Session label for --save (asked for when omitted; with
                         no terminal the session is saved under a generated
@@ -94,6 +97,7 @@ options:
 
 examples:
   canair read BMS:2101                      Read BMS PID 2101
+  canair read IGPM:BC03 --actuate IGPM BC0C Switch on, then read; release at the end
   canair read BMS:01/0D                     OBD-II mode 01 PID 0D (an undefined bare
                                             010D would read DID 0x010D)
   canair read "VCU:2101 BMS:2101"           Cross-ECU read

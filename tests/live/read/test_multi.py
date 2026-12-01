@@ -530,7 +530,9 @@ class TestExecIocontrolSession:
         sm.terminal.set_header = AsyncMock()
         sm.terminal.send_uds = AsyncMock(return_value={"ok": True, "hex": "6FBC0103"})
 
-        asyncio.run(run_iocontrol_step(sm, "IGPM", "BC01", False, {}, {}, False, profile=active()))
+        asyncio.run(
+            run_iocontrol_step(sm, "IGPM", "BC01", False, {}, {}, False, profile=active(), yes=True)
+        )
         sm.open_session.assert_awaited_once_with(0x770, mode=0x03, force=True, report=False)
         sm.terminal.send_uds.assert_awaited_once()
 
@@ -583,7 +585,9 @@ class TestExecIocontrolPolarity:
         index = self._index(**(cmd_overrides or {}))
         monkeypatch.setattr(multi_exec, "build_iocontrol_index", lambda _pids: index)
         sm = self._sm()
-        asyncio.run(run_iocontrol_step(sm, "IGPM", "BC01", off, {}, {}, False, profile=active()))
+        asyncio.run(
+            run_iocontrol_step(sm, "IGPM", "BC01", off, {}, {}, False, profile=active(), yes=True)
+        )
         return sm
 
     def test_on_request_sends_the_on_command(self, monkeypatch):

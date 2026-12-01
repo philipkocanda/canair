@@ -126,6 +126,7 @@ async def mode_multi(
     security_provider: str | None = None,
     security_key_file: str | None = None,
     security_confirmed: bool = False,
+    yes: bool = False,
     *,
     profile: Profile,
 ):
@@ -160,6 +161,7 @@ async def mode_multi(
             security_provider=security_provider,
             security_key_file=security_key_file,
             security_confirmed=security_confirmed,
+            yes=yes,
             profile=profile,
         )
     results: list[dict] = []
@@ -179,6 +181,7 @@ async def mode_multi(
             security_provider=security_provider,
             security_key_file=security_key_file,
             security_confirmed=security_confirmed,
+            yes=yes,
             profile=profile,
         )
     print(json.dumps({"results": results}, indent=2))
@@ -199,6 +202,7 @@ async def _run_pipeline(
     security_provider: str | None = None,
     security_key_file: str | None = None,
     security_confirmed: bool = False,
+    yes: bool = False,
     *,
     profile: Profile,
 ):
@@ -446,6 +450,7 @@ async def _run_pipeline(
                     verbose,
                     profile=profile,
                     banks=io_banks,
+                    yes=yes,
                 )
 
         # Save collected payloads before any REPL handoff

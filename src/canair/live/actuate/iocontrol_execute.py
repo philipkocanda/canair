@@ -84,7 +84,8 @@ async def mode_iocontrol_execute(
             # Nothing has been sent yet, so there is nothing to release.
             messages.fail(f"{ecu_key} {did_key} ON refused — {refusal}", code=2)
 
-    say(f"\n  {paint(ecu_key, ansi.raw.BOLD + ansi.raw.CYAN)} 0x{tx_id:03X} — {label} — {action}")
+    painted_ecu = paint(ecu_key, ansi.raw.BOLD + ansi.raw.CYAN)
+    say(f"\n  {painted_ecu} 0x{tx_id:03X} — {label} — {action}")
     say(f"  Command: {hex_cmd}")
     if status_param:
         say(f"  Readback PID: {paint(status_param, ansi.raw.CYAN)}")
@@ -197,6 +198,7 @@ async def run_iocontrol_step(
     *,
     profile: Profile,
     banks: IoBanks | None = None,
+    yes: bool = False,
 ):
     """Run the ``read`` pipeline's ``iocontrol ECU DID [--off]`` step.
 
@@ -237,6 +239,12 @@ async def run_iocontrol_step(
         if refusal:
             messages.error(f"{ecu_key} {did_key} ON refused — {refusal}")
             return
+    if not confirm(
+        f"Send {action} to {ecu_key} {did_key} ({label})? This drives an output.",
+        yes=yes,
+        danger=True,
+    ):
+        raise SystemExit(1)
 
     banks = {} if banks is None else banks
     bank = banks.get(ecu_key)

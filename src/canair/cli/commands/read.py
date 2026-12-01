@@ -14,6 +14,7 @@ top-level command — see ``canair monitor``.
 from __future__ import annotations
 
 import argparse
+import shlex
 import sys
 
 from canair.cli.args.session import add_wake_arg
@@ -53,6 +54,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         epilog="""\
 examples:
   canair read BMS:2101                      Read BMS PID 2101
+  canair read IGPM:BC03 --actuate IGPM BC0C Switch on, then read; release at the end
   canair read BMS:01/0D                     OBD-II mode 01 PID 0D (an undefined bare
                                             010D would read DID 0x010D)
   canair read "VCU:2101 BMS:2101"           Cross-ECU read
@@ -76,6 +78,15 @@ examples:
     parser.add_argument(
         "--param", nargs="+", metavar="NAME", help="Read named signals instead of selectors"
     ).completer = param_completer
+    parser.add_argument(
+        "--actuate",
+        action="append",
+        nargs=2,
+        metavar=("ECU", "DID"),
+        default=None,
+        help="Add an IOControl ON step before the STEPs; repeatable. Outputs are released at the "
+        "end; scripts must pass --yes",
+    )
     parser.add_argument("--session", action="store_true", help="Enter extended session (10 03)")
     add_wake_arg(parser)
     parser.add_argument("--repl", action="store_true", help="Drop into REPL after the pipeline")
@@ -86,7 +97,11 @@ examples:
     security.add_argument(
         "--security-key-file", metavar="PATH", help="File containing a fixed binary security key"
     )
-    parser.add_argument("--yes", action="store_true", help="Confirm a SecurityAccess unlock")
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Confirm SecurityAccess unlocks and IOControl steps",
+    )
     parser.add_argument("--save", action="store_true", help="Save results to captures/")
     parser.add_argument(
         "--label",
@@ -118,20 +133,25 @@ examples:
 
 
 def run(args) -> int:
+    if args.actuate and args.param:
+        messages.error("--actuate cannot be combined with --param; use positional STEPs")
+        return 2
     if args.reveal:
         if args.save:
             messages.error("--reveal cannot be combined with --save")
             return 2
 
         set_reveal(True)
-    if args.json and not (args.steps or args.param):
-        messages.error("--json needs a STEP or --param: the interactive REPL has no JSON output")
+    if args.json and not (args.steps or args.param or args.actuate):
+        messages.error(
+            "--json needs a STEP, --param, or --actuate: the interactive REPL has no JSON output"
+        )
         return 2
     if args.json and args.repl:
         messages.error("--json cannot be combined with --repl")
         return 2
     operation = LiveOperation(elm_only.handle_interactive)
-    if args.steps:
+    if args.steps or args.actuate:
         # Expand any @group references into their member selectors before the
         # mini-language parser sees them (composes with ad-hoc selectors).
         try:
@@ -139,7 +159,10 @@ def run(args) -> int:
         except GroupError as e:
             messages.error(str(e))
             return 2
-        args.multi = [to_step(s) for s in args.steps]
+        args.multi = [
+            *(shlex.join(["iocontrol", ecu, did]) for ecu, did in (args.actuate or [])),
+            *(to_step(s) for s in args.steps),
+        ]
         # Validate the mini-language up front so ambiguous/malformed steps fail
         # loudly *before* we acquire the device lock and open a connection.
         try:
@@ -151,7 +174,8 @@ def run(args) -> int:
         # Validate selectors and session ordering before asking for consent or connecting.
         query_steps = [c for c in commands if c["type"] == "query"]
         unlocks = [c for c in commands if c["type"] == "unlock"]
-        pids_data = load_pids(profile=active()) if query_steps or unlocks else {}
+        iocontrol_steps = [c for c in commands if c["type"] == "iocontrol"]
+        pids_data = load_pids(profile=active()) if query_steps or unlocks or iocontrol_steps else {}
         if query_steps:
             ecu_err = query_ecu_error(query_steps, pids_data, profile=active())
             if ecu_err:

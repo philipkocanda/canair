@@ -160,10 +160,13 @@ wake an ECU, open a session and read several PIDs in one command over one connec
 
 An `iocontrol` step switches an actuator on (or off with `--off`) in the session that its entry
 declares. When the pipeline ends, canair releases every actuator that it switched on and did not
-switch off. It does this before it closes the sessions, and also when you press Ctrl-C:
+switch off. It does this before it closes the sessions, and also when you press Ctrl-C. The
+repeatable `--actuate ECU DID` flag is shorthand for prepending an ON step before the positional
+steps. Each IOControl request asks for confirmation; `--yes` answers for scripts.
 
 ```bash
 canair read "iocontrol IGPM BC0C" "sleep 2" IGPM:BC03   # the defogger is released at the end
+canair query IGPM:BC03 --actuate IGPM BC0C             # flag form; actuate, then read
 ```
 
 ## Sessions and keepalive

@@ -307,8 +307,10 @@ canair monitor IGPM:BC03 --actuate IGPM --save --label "rear defogger toggle"
   and later returns to it while the output is still on, the monitor warns once: the output may be
   off, and the ECU may have left its session. A readback that has not moved yet says nothing,
   because some outputs take seconds to show their effect.
-- `--actuate` needs a terminal. In a script, a `canair read` pipeline drives an output with an
-  `iocontrol` step and releases it when the pipeline ends
+- The monitor's `--actuate` needs a terminal. For one-shot reads and scripts, `canair read` and its
+  `query` alias accept repeatable `--actuate ECU DID` flags, equivalent to prepended
+  `iocontrol ECU DID` steps. Each IOControl request asks for confirmation; scripts must pass
+  `--yes`. The pipeline releases outputs it leaves on when it ends
   ([pipelines](query-mini-language.md#pipelines)).
 - With `--save`, canair records every request in the `actuations` list of the session
   ([captures](capture-format.md#what-the-recording-switched-actuations)).
