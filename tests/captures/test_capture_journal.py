@@ -12,6 +12,12 @@ from canair.captures.journal import (
 )
 from canair.cli.profile_context import active
 
+# A BMS 2101 reply recorded while the bundled Ioniq charged.
+BMS_2101_CHARGING = (
+    "6101FFFFFFFF7726482648A3FFE90DFE040304040303040003BA19BA01000094000593A0000591630002057E"
+    "0001F5000163FC650901650000000003E8"
+)
+
 
 def _read_capture_file(captures_dir):
     files = list(captures_dir.glob("*.json"))
@@ -308,6 +314,28 @@ class TestOrphanRecovery:
         assert recover(j.path, discard=True, profile=active()) is None
         assert not j.path.exists()
         assert not list(tmp_path.glob("*.json"))
+
+    def test_recovery_infers_the_states_a_dead_writer_never_wrote(self, tmp_path):
+        j = CaptureJournal.open(tmp_path, label="L", profile=active())
+        j.append("0x7EC", "2101", BMS_2101_CHARGING)
+        j._close_fh()
+        written = recover(j.path, profile=active())
+        assert written is not None
+        sess = capture_io.load_capture_file(written)["sessions"][0]
+        assert "CHARGING" in sess["vehicle_states"]
+
+    def test_recovery_keeps_the_journaled_states(self, tmp_path):
+        j = CaptureJournal.open(tmp_path, label="L", vehicle_states=["READY"], profile=active())
+        j.append("0x7EC", "2101", BMS_2101_CHARGING)
+        j._close_fh()
+        sess = capture_io.load_capture_file(recover(j.path, profile=active()))["sessions"][0]
+        assert sess["vehicle_states"] == ["READY"]
+
+    def test_a_clean_reconcile_infers_no_states(self, tmp_path):
+        j = CaptureJournal.open(tmp_path, label="L", profile=active())
+        j.append("0x7EC", "2101", BMS_2101_CHARGING)
+        sess = capture_io.load_capture_file(j.reconcile())["sessions"][0]
+        assert "vehicle_states" not in sess
 
 
 class TestBuildSessionFromRecords:

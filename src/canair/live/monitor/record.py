@@ -33,6 +33,9 @@ from .record_write import merge_history, open_journal, write_merged
 if TYPE_CHECKING:
     from .controller import MonitorController
 
+#: Seconds between the quality footprints a journaled segment writes while it records.
+QUALITY_CHECKPOINT_S = 60.0
+
 
 class MonitorRecorder:
     """Owns the monitor's capture recording, journaling, and save/segment logic.
@@ -94,6 +97,9 @@ class MonitorRecorder:
         # segment's recorded `quality` reflects only its own span (diff at
         # reconcile). None = start-of-run (baseline is zero → whole run so far).
         self._diag_base: dict[str, int] | None = None
+        # When the journal last got a quality checkpoint (time.monotonic()); the first
+        # cycle writes one.
+        self._quality_written_at = float("-inf")
         # Session/segment timing + history, surfaced by the TUI session-info modal.
         # run_started_at is the whole monitor run's start; segment_started_at resets
         # on each 'n' rotate; segment_frames_base is total_frames at the current
@@ -186,13 +192,41 @@ class MonitorRecorder:
         # the segment's back-fill reflects everything it saw (not just the state
         # active at reconcile time). Cheap; only consulted when no explicit state.
         self._observe_state()
+        self._checkpoint_quality()
 
     def _observe_state(self) -> None:
-        """Fold this cycle's auto-suggested state(s) into ``observed_states``."""
+        """Fold this cycle's auto-suggested state(s) into ``observed_states``.
+
+        When the union grows on a journaled segment with no explicit state, the journal
+        gets it at once: a writer that dies never reaches the back-fill on close, and
+        recovery then reconciles the states this run saw.
+        """
+        grew = False
         with contextlib.suppress(Exception):
             for suggested in self.c.state.suggested_states():
-                self.observed_states.setdefault(suggested, None)
+                if suggested not in self.observed_states:
+                    self.observed_states[suggested] = None
+                    grew = True
                 self._unsaved_states.setdefault(suggested, None)
+        if grew and self.journal is not None and not self.state_explicit:
+            with contextlib.suppress(Exception):
+                self.journal.update_meta(vehicle_states=list(self.observed_states))
+
+    def _checkpoint_quality(self) -> None:
+        """Write the segment's quality footprint into the journal, at most once a minute.
+
+        The close writes the final footprint. This copy is what a recovered session keeps.
+        """
+        if self.journal is None:
+            return
+        now = time.monotonic()
+        if now - self._quality_written_at < QUALITY_CHECKPOINT_S:
+            return
+        self._quality_written_at = now
+        with contextlib.suppress(Exception):
+            quality = self.segment_quality()
+            if quality is not None:
+                self.journal.update_meta(quality=quality)
 
     def offer_states(self, *, next_segment: bool = False) -> list[str]:
         """The states the save dialog should pre-fill, remembered as the offer.
@@ -393,6 +427,7 @@ class MonitorRecorder:
         self.observed_states = {}
         self._offered_states = None
         self._reset_diag_base()
+        self._quality_written_at = float("-inf")
         # Reset per-segment timing/frame baseline for the new segment.
         self.segment_started_at = datetime.now()
         self.segment_frames_base = self.total_frames

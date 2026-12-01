@@ -8,7 +8,11 @@ from typing import cast
 from canair.captures import io as capture_io
 from canair.captures.clock import open_clock
 from canair.captures.io import write_lock
-from canair.captures.session_edit import annotate_session_spans, set_session_field
+from canair.captures.session_edit import (
+    annotate_session_spans,
+    fill_session_states,
+    set_session_field,
+)
 from canair.captures.tags import capture_tag
 from canair.captures.types import (
     CaptureSession,
@@ -130,6 +134,7 @@ def save_session(
     captures_dir: Path | None = None,
     *,
     stamp_variant: bool = True,
+    infer_states: bool = False,
     profile: Profile,
 ) -> Path:
     """Append a session dict to captures/YYYY-MM-DD.json. Returns the file path.
@@ -149,6 +154,10 @@ def save_session(
     ``stamp_variant`` is False — the journal's reconcile, whose sessions carry the tag
     recorded when the journal was opened, so a crash recovered later by a run with a
     different selection still names the car that was actually recorded.
+
+    ``infer_states`` fills a session saved with no ``vehicle_states`` from its payloads
+    (:func:`fill_session_states`) before the timeline is derived. Journal recovery sets it:
+    a writer that died never wrote the states it observed.
     """
     session = _stamp_version(session)
     if stamp_variant:
@@ -185,6 +194,8 @@ def save_session(
             data = {"sessions": [session]}
 
         capture_io.dump_capture_file(capture_file, data)
+        if infer_states:
+            fill_session_states(capture_file, profile=profile)
         annotate_session_spans(capture_file, profile=profile)
 
     print(saved_banner(capture_file, len(session.get("captures", []))), file=sys.stderr)

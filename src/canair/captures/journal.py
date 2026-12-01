@@ -8,7 +8,9 @@ Solution: as payloads stream in, append them to an append-only JSONL *journal* s
 ``captures/.journal/``, flushed (and fsync'd) per write. On a clean exit the journal is
 *reconciled* into one session appended to ``captures/YYYY-MM-DD.json`` (via the same builders
 used elsewhere) and deleted. If the process dies uncleanly the journal survives and
-``canair captures uds --recover`` reconciles it later.
+``canair captures uds --recover`` reconciles it later. Recovery saves what a clean exit would:
+the monitor journals its observed states and quality as it records, and a recovered session with
+no states infers them (``save_session(infer_states=)``).
 
 Journal format, version 2 (one JSON object per line). The ``meta`` record carries the
 recording's ``start`` (:mod:`canair.captures.clock`), and every timed record its offset from it:
@@ -126,10 +128,7 @@ class CaptureJournal:
         """Create a fresh journal under ``captures_dir/.journal/`` and write meta."""
         jdir = _journal_dir(captures_dir)
         jdir.mkdir(parents=True, exist_ok=True)
-        # Microsecond precision + PID keeps the stem unique across rapid opens —
-        # e.g. rotating to a new segment in the same second the previous journal
-        # was reconciled away (a second-granularity stem would collide, since the
-        # existence guard below can't see an already-deleted file).
+        # Microsecond + PID stem: the guard below cannot see a journal reconciled this second.
         ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
         stem = f"{ts}-{os.getpid()}"
         path = jdir / f"{stem}{JOURNAL_SUFFIX}"
@@ -476,14 +475,14 @@ def reconcile_file(
         return None
     captures_dir = path.parent.parent
     records = read_records(path)
-    sessions = build_session_from_records(
-        records, keep_mode=keep_mode, recovered=recovered, profile=profile
-    )
+    sessions = build_session_from_records(records, keep_mode, recovered, profile=profile)
     saved = reconciled_dates(records)
     sessions = [s for s in sessions if s.get("captures") and str(s.get("date")) not in saved]
     written: Path | None = None
     for session in sessions:
-        written = save_session(session, captures_dir, stamp_variant=False, profile=profile)
+        written = save_session(
+            session, captures_dir, stamp_variant=False, infer_states=recovered, profile=profile
+        )
         mark_reconciled(path, str(session.get("date")))
     path.unlink(missing_ok=True)
     return written

@@ -163,6 +163,9 @@ async def mode_monitor(
     controller.recorder.session_label = label or ""
     controller.recorder.session_states = list(states or [])
     controller.recorder.session_notes = notes or ""
+    # A --state is the first recording's explicit choice: no back-fill replaces it, on
+    # exit or when `n` closes that recording.
+    controller.recorder.state_explicit = bool(states)
     # Resolve the transport label for saved-capture provenance: prefer the caller's
     # explicit value, else fall back to the active client's own diag label.
     diag = controller.diag_recorder()
@@ -228,7 +231,7 @@ async def mode_monitor(
                 # back to the union of states auto-suggested across the run's span
                 # — not just the state active at exit, so a run that charged then
                 # went idle still reconciles as `charging`.
-                if not states and not controller.recorder.state_explicit:
+                if not controller.recorder.state_explicit:
                     backfill = controller.recorder._backfill_states()
                     if backfill:
                         controller.recorder.journal.update_meta(vehicle_states=backfill)

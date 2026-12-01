@@ -139,6 +139,11 @@ canair captures uds --recover      # reconcile orphaned journals into capture fi
 canair captures uds --recover --discard   # or drop them unsaved
 ```
 
+A recovered session carries what a clean exit adds. The monitor writes the states it has
+observed and its link quality into the journal while it records. If a recovered session still has
+no states, canair infers them from its payloads, as `--backfill-states` does. The session then
+gets its `state_spans` timeline, like every other save. Its notes end in `[recovered]`.
+
 ## Reviewing captures
 
 ```bash

@@ -103,6 +103,51 @@ class TestSpanAwareBackfill:
         assert session["vehicle_states"] == ["READY"]
 
 
+def _journal_meta(rec):
+    records = [json.loads(line) for line in rec.journal.path.read_text().splitlines()]
+    return [r for r in records if r.get("type") == "meta"]
+
+
+class TestJournaledForRecovery:
+    """What a clean close adds, the journal holds already, so a recovered session matches it."""
+
+    def test_the_observed_union_reaches_the_journal_as_it_grows(self, tmp_path):
+        c = FakeController(tmp_path)
+        rec = MonitorRecorder(c)
+        rec.open_journal("seg", None, None)
+        c.next_state = "charging"
+        rec.observe([_frame("2101", "6101AA")])
+        c.next_state = "ready"
+        rec.observe([_frame("2101", "6101BB")])
+        rec.observe([_frame("2101", "6101CC")])
+
+        written = [m["vehicle_states"] for m in _journal_meta(rec) if "vehicle_states" in m]
+        assert written == [[], ["charging"], ["charging", "ready"]]
+
+    def test_an_explicit_state_is_not_overwritten(self, tmp_path):
+        c = FakeController(tmp_path)
+        rec = MonitorRecorder(c)
+        rec.open_journal("seg", ["READY"], None)
+        rec.state_explicit = True
+        c.next_state = "charging"
+        rec.observe([_frame("2101", "6101AA")])
+
+        written = [m["vehicle_states"] for m in _journal_meta(rec) if "vehicle_states" in m]
+        assert written == [["READY"]]
+
+    def test_quality_is_checkpointed_at_most_once_a_minute(self, tmp_path, monkeypatch):
+        c = FakeController(tmp_path)
+        rec = MonitorRecorder(c)
+        rec.open_journal("seg", None, None)
+        footprint = {"exchanges": 1}
+        monkeypatch.setattr(rec, "segment_quality", lambda: dict(footprint))
+        rec.observe([_frame("2101", "6101AA")])
+        footprint["exchanges"] = 2
+        rec.observe([_frame("2101", "6101BB")])
+
+        assert [m["quality"] for m in _journal_meta(rec) if "quality" in m] == [{"exchanges": 1}]
+
+
 class TestSaveDialogOffer:
     """The `s` dialog pre-fills the span's union, not the keypress-instant state.
 

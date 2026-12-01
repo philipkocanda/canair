@@ -8,7 +8,11 @@ from typing import Any, cast
 from canair.captures import io as capture_io
 from canair.captures.clock import SessionClock, session_clock
 from canair.captures.keepmode import KeepMode, PersistedKeepMode, persisted_keep_mode
-from canair.captures.state_inference import DEFAULT_CYCLE_TOL_S, session_state_spans
+from canair.captures.state_inference import (
+    DEFAULT_CYCLE_TOL_S,
+    infer_session_states,
+    session_state_spans,
+)
 from canair.captures.store import flatten_session
 from canair.captures.types import (
     CaptureFile,
@@ -167,6 +171,46 @@ def set_session_state_spans(
             block["version"] = version
     set_session_field(session, "state_spans", block)
     _write_captures_file(fpath, data)
+
+
+def fill_session_states(
+    fpath: Path, session_idx: int = -1, *, cycle_tol: float | None = None, profile: Profile
+) -> list[str] | None:
+    """Give a just-saved session with no ``vehicle_states`` the states its payloads show.
+
+    The offline stand-in for the monitor's live back-fill, for a recording whose writer died
+    before it could write one (a recovered journal): the same inference
+    ``--backfill-states`` fills an unset session with. Returns the states written, or
+    ``None`` when the session already has states or nothing could be inferred. Never
+    raises, for the reason :func:`annotate_session_spans` gives.
+    """
+    try:
+        data = capture_io.load_capture_file(fpath)
+        sessions = data.get("sessions") or []
+        if not sessions:
+            return None
+        idx = session_idx if session_idx >= 0 else len(sessions) - 1
+        session = sessions[idx]
+        if _parse_states(session.get("vehicle_states") or []):
+            return None
+        rules = load_states(profile=profile)
+        if not any(r.predicate is not None for r in rules):
+            return None
+        entries = flatten_session(fpath, idx, session, profile=profile)
+        inferred = infer_session_states(
+            [e for e in entries if e.get("payload")],
+            rules,
+            build_ecu_index(load_pids(profile=profile)),
+            cycle_tol=cycle_tol if cycle_tol is not None else DEFAULT_CYCLE_TOL_S,
+            profile=profile,
+        ).inferred
+        if not inferred:
+            return None
+        set_session_field(session, "vehicle_states", list(inferred))
+        _write_captures_file(fpath, data)
+        return list(inferred)
+    except Exception:
+        return None
 
 
 def annotate_session_spans(
