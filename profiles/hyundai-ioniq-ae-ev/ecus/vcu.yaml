@@ -568,11 +568,12 @@ VCU:
           notes: >-
             Persistent 16-bit count of entries into the VCU charge chart's output 0x06 (immediate
             charge, mode Charge Now) or 0x0B (immediate charge forced by OBC 0x57F bit 47). Counted
-            per chart pass, not per charge: a re-plug, a second VCU wake or a climate run before the
-            charge can add more. Written to 21F2 at shutdown, so a start shows after the VCU has
-            slept. Values rose 784 to 895. Increments followed AC charges and plugged-in
-            preconditioning; none in checked DC-charge, driving, parked-day or 12 V top-up cases.
-            The state labels are read from the chart code and not yet checked on the car.
+            per chart pass, not per charge. Written to 21F2 at shutdown, so a start shows after the
+            VCU has slept. Values rose 784 to 895. One short AC charge (2026-12-01, SOC 94.5 to 95.0
+            %) added 1. Increments followed AC charges and plugged-in preconditioning; none in
+            checked DC-charge, driving, parked-day or 12 V top-up cases. Two wakes at a full pack
+            (2026-11-30) added 1 in total. The state labels are read from the chart code and not yet
+            checked on the car.
         VCU_ODOMETER:
           expression: (B14 | (B15 << 8) | (B17 << 16) | (B18 << 24)) / 256
           unit: km
@@ -1545,8 +1546,10 @@ VCU:
         digital input 13 reads low for 50 ms in a cable session (probably the dash Reserve Charging
         switch). B73:B74 counts entries into 0x0A (scheduled charge). It reads 91 in all stored
         replies. Increments appear around AC charges and plugged-in preconditioning (the climate run
-        0x14 returns to 0x05). A re-plug, a second VCU wake or a restart after 0x0E adds more. Open:
-        two increments within 10 minutes on 2026-12-01.
+        0x14 returns to 0x05). A re-plug, a second VCU wake or a restart after 0x0E can add more.
+        Checked on 2026-12-01: one short AC charge (08:57 to 09:05, SOC 94.5 to 95.0 %) added 1 (894
+        to 895), visible after the VCU shut down at 09:05:16. Open: two full-pack wakes on
+        2026-11-30 evening added 1 in total (893 to 894).
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending

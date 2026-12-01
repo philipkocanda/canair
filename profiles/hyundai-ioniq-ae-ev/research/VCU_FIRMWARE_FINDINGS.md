@@ -3270,8 +3270,16 @@ over 234 replies (2026-07-22 to 2026-12-01) shows:
   892 (2026-11-28 evening charge, read 2026-11-29) and 892 to 893 (2026-11-30).
 - It stayed flat through drives, parked days and 12 V top-ups. The research note in `vcu.yaml`
   also lists the DC charges it checked.
-- On 2026-12-01 it rose twice in 10 minutes (893 to 894 at 08:57, 895 at 09:07) with the pack at
-  94.6 to 95.2 %. The chart needs two passes for that. The cause is not known.
+- 2026-12-01, morning charge: the first read (08:57:28, 894) is the record from the last shutdown
+  before it, not from this charge. The charge ran from 08:57:32 (power state 7, BMS main relay
+  closed) to 09:05:12 (relay open, BMS SOC 94.5 to 95.0 %). The VCU shut down at 09:05:16 (power
+  state 0). The next wake, at 09:07:49, read 895 with `VCU_21F2_SOC` 95.2 %, the end SOC of that
+  charge. So one short AC charge added 1, and it showed only after the shutdown (section 34.3).
+- 2026-11-30 evening: the count went from 893 (read 17:04:26 and 17:08:18) to 894 (read 08:57:28
+  the next day). Two wakes fell in that gap: 17:04-17:08 and 17:12-17:13, both in power state 6
+  with the pack at 94.5 % and the relay open. Together they added 1. The 894 record's SOC (94.6 %)
+  differs from the 893 record's (94.9 %), so it was built at the end of one of those wakes. No
+  `21F2` read separates them.
 
 ### 34.5 Not established
 
@@ -3280,7 +3288,9 @@ over 234 replies (2026-07-22 to 2026-12-01) shows:
 - The meaning of `0x594` bit 62, `0x594` bit 36's role in the chart, `0x597` bit 3 and bits 61-62,
   `0x595` bit 10 and `0x4000 4F45`. Their roles above come from how the chart uses them.
 - Which of the three `0x06` entry paths each AC charge in the captures took.
-- Why the count rose twice on 2026-12-01.
+- Which of the two evening wakes on 2026-11-30 counted, and why the other did not (or why both
+  together added 1). Both ran with the pack nearly full. What the user did between 17:13 and
+  08:57 (a re-plug, an overnight wake) is not recorded.
 
 ### 34.6 How to check on the car
 
