@@ -20,6 +20,22 @@
           "BMS": "only"
         }
       },
+      "vehicle_states": [
+        "READY",
+        "ON",
+        "PARKED",
+        "DRIVING",
+        "IG3"
+      ],
+      "state_spans": {
+        "source": "backfill",
+        "spans": [
+          {"at_ms": 0, "states": ["READY", "ON", "PARKED", "IG3"]},
+          {"at_ms": 40638, "states": ["READY", "ON", "IG3"]},
+          {"at_ms": 50859, "states": ["READY", "ON", "DRIVING", "IG3"]}
+        ],
+        "version": "6.0.1+main.a711e74.dirty"
+      },
       "captures": [
         {"rx":"0x778","pid":"22BC03","payload":"62BC03FDEE3C7300602C00","t_ms":0,"repeat_ms":[3871,1130,1101,2533,1198,1255,2594,1271,1383,2750,1293,2940,1236,1292]},
         {"rx":"0x778","pid":"22BC06","payload":"62BC06B480000000000000","t_ms":128,"repeat_ms":[3743,1130,1101,2533,1198,1255,2594,1271,1383,2750,1293,2940,1236,1292]},
