@@ -705,7 +705,10 @@ resolves most of the coverage gaps in `canair coverage VCU`.
   "unmapped" byte in the coverage report; it can be marked as a constant.
 - `B10` GEAR (D5): bits 0-3 are one-hot from an internal gear state (`1`=P, `2`=R, `3`=N, `4`=D),
   **bit 4 is set when that state reads `7`**, the shifter-fault state (section 19.4), and bit 5 is
-  the valid flag set separately by `FUN_00204480`.
+  the valid flag set separately by `FUN_00204480`. A Kia Soul VMCU sheet labels bit 6 "CH tmr
+  Inh", but this Ioniq firmware never writes bits 6-7. The Ioniq's Reserve Charging button likely
+  reaches the VCU through OBC input 13 and P-CAN `0x57F` bit 47 instead (section 34.1; OBC findings,
+  section 15).
 - `B11` vehicle-state flags (D6): bit0 brake-lamp, bit1 not-braking, **bit2** = DIO 5, probably
   the smart key's start signal (section 20.1), bit3 EV-ready, bit4 IG3, bit6 the "HV up,
   start-ready" flag of power state 2 (section 20.1), bit7 the LDC-off request (1 = off; the
@@ -3181,7 +3184,7 @@ loads, so a 16-bit read of that table gives wrong values.
 | BMS bit 62 | `0x594` bit 62 | meaning unknown; when set in state `0x03` it ends the pass at `0x0E` (or `0x14`) without a count |
 | done | `0x597` bit 3 set and bits 61-62 clear (and the hold output has been 0 for 1 s) | the BMS reports the charge finished |
 | BMS stop | `0x597` bit 3 set and bits 61-62 not 0 | leaves state 3 |
-| button | `0x57F` bit 47 (`0x400053D5`) | the OBC's 1 s pulse, `OBC_FIRMWARE_FINDINGS.md` section 15 |
+| button | `0x57F` bit 47 (`0x400053D5`) | the OBC input-13 pulse; likely the ETM's Reserve Charging / charge-timer-inhibit switch (OBC findings, section 15) |
 | mode | `0x40006125` (`0x579` charge mode) | 0 = Charge Now, other values = a schedule mode |
 | window | `0x40006141` | the current time lies inside an off-peak window (section 9.3) |
 | tele cmd | `0x587` bit 23 | the telematics unit's charge command |
@@ -3196,6 +3199,11 @@ the VCU's start-up (the previous values reset to 0 at boot) and accepted from 1 
 So a cable that was already in when the VCU woke can still produce an edge. *Ready* is debounced
 from 0, so its edge always comes after start-up. The *plugged* edge counts only if the 12 V-wake
 flag is already set in that step.
+
+The ETM names the physical switch line at OBC connector E61-S pin 12 "Main Battery Charging Switch
+(Reserve Charging)" (pages 0007 and 0113); the owner confirms this button is present. The OBC
+firmware's digital input 13 is the likely receiver, but its pad-to-pin mapping and a button-press
+capture are still unverified. This is not VCU 2101 B10:6, which this firmware never writes.
 
 ### 34.2 States
 

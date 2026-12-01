@@ -964,7 +964,7 @@ messages:
         byte_order: little
         verified: false
         source: OBC firmware frame builders (research/OBC_FIRMWARE_FINDINGS.md sections 6 and 15), 2026-12-01
-        notes: 1 for about 1 s after the OBC's digital input 13 reads low for 50 ms during a cable session (0x40003916). The VCU charge chart reads it (VCU_FIRMWARE_FINDINGS.md section 34). The wiring manual lists a Reserve Charging line from the dash charging switch to the OBC signal connector; the pad-to-pin link is not traced.
+        notes: 'OBC input 13: cable-only 1 s pulse after 50 ms low; likely Reserve Charging.'
   '0x597':
     name: BMS_597
     tx_ecu: BMS

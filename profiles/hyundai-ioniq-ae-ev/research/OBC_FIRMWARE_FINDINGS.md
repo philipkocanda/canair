@@ -81,8 +81,11 @@ sections:
     note: >-
       What sets each charge-related bit of 0x57F, and how the VCU's charge chart consumes them
       (VCU_FIRMWARE_FINDINGS.md section 34). Byte 5 bit 7 is a 1 s pulse after input 13 reads low
-      for 50 ms (probably the dash "Reserve Charging" switch); byte 5 bit 6 has no writer in this
-      image. Static only: nothing was tried on the car.
+      for 50 ms. The ETM identifies OBC E61-S pin 12 as the "Main Battery Charging Switch (Reserve
+      Charging)" line, making it the likely physical source. The owner confirms the button is
+      present, but no press was captured and the pin-to-pad mapping remains open. The pulse is not
+      in the OBC 2101 diagnostic record; it is broadcast in P-CAN 0x57F. Byte 5 bit 6 has no writer
+      in this image. Firmware-only behavior; no button was pressed during research.
     target: profiles/hyundai-ioniq-ae-ev/signals/powertrain.yaml
 relations:
   expands_on:
@@ -795,18 +798,25 @@ So bit 47 is a pulse of about 1 s after a press of about 50 ms, only during a ca
 OBC uses the same flag in its own state 2: if `0x40003916` and the persistent flag
 `0x40001A01` are both 1, it sets output 8 and clears `0x40001A01`.
 
-Input 13 is probably the dash's "Main Battery Charging Switch (Reserve Charging)" line:
+Input 13 is the likely receiver for the dash's "Main Battery Charging Switch (Reserve Charging)"
+line, which the owner confirms is present:
 
-- The wiring manual (ETM pages 0007 and 0113) lists three lines from that switch to the OBC
-  signal connector E61-S: Reserve Charging (pin 12), Charging Inlet (pin 13) and Charging IND.
-  (pin 14).
+- The wiring manual (ETM pages 0007 and 0113) identifies three lines at the OBC signal connector
+  E61-S: Reserve Charging (pin 12), Charging Inlet (pin 13) and Charging IND. (pin 14).
 - The firmware has the matching trio: input 13 (this pulse), input 14 (`FUN_001BB688`, toggles the
   charge-port lock mode `0x400019FE`) and output 16 (written from that lock mode, probably the
   indicator).
 
-The pad-to-pin link is not traced, and the owner's-manual description of the switch was not
-checked. The VCU's use of bit 47 (to start an immediate charge while a schedule is set) fits the
-name, but that is also inferred from the chart.
+The match is strong, but the OBC pad 167 / digital input 13 to E61-S pin 12 link is not traced in
+the hardware. No button press was captured. The VCU uses bit 47 to request immediate charging from
+scheduled-charge states (VCU firmware findings, section 34), which fits the switch's Reserve
+Charging / charge-timer-inhibit function.
+
+**Diagnostic visibility.** The OBC 2101 record builder does not export `0x40003916`; it copies
+selected `0x57F` status fields, but not byte 5 bit 7. The direct signal is P-CAN `0x57F` bit 47.
+The VCU 2101 record also does not copy it, and VCU B10 bit 6 is never written in this firmware.
+The VCU's `21F2` immediate-charge counter can show a chart entry later, after shutdown, but it
+combines ordinary immediate-charge entries with button-forced entries.
 
 **Connection classifier.** `FUN_001B98A0` sets `0x40003C85` from the raw pilot duty
 (`0x400023BC`, a fraction) held in one band for 100 cycles: 1 for 0.08-0.98 (`0x1036C`,

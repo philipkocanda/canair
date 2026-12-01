@@ -1543,16 +1543,19 @@ VCU:
         keeps the sum in standby RAM 0x4000093E. FUN_00204028 copies it into 21F2 at shutdown.
         Output 0x06 follows 0x05 (the decision state) when the charge mode is Charge Now (0x579 mode
         0) and no telematics command or IG3RLY = 1 is present. Output 0x0B follows 0x05, 0x08, 0x09
-        or 0x0A when OBC 0x57F bit 47 is set. Bit 47 is a 1 s pulse that the OBC raises after
-        digital input 13 reads low for 50 ms in a cable session (probably the dash Reserve Charging
-        switch). B73:B74 counts entries into 0x0A (scheduled charge). It reads 91 in all stored
-        replies. Checked on 2026-12-01: one short AC charge (08:57 to 09:05, SOC 94.5 to 95.0 %)
-        added 1 (894 to 895). The 09:07 wake, in which the OBC pilot stayed at 8.9 V (no charge
-        permitted), added 0 (895 read at 13:16, as predicted). In the 2026-11-30 17:04 and 17:12
-        wakes the pilot also stayed at 8.9 V, so the chart did not reach 0x06; the +1 of that night
-        came from an uncaptured cycle. What held the chart is not visible over OBD; 0x594 bit 62 (it
-        ends a pass at 0x0E with no count) is the remaining candidate. 0x595 bit 10, the other idea,
-        is the BMS's DC-charger flag and is clear on AC.
+        or 0x0A when OBC 0x57F bit 47 is set. Bit 47 is a 1 s pulse after OBC digital input 13 reads
+        low for 50 ms in a cable session. ETM pages 0007 and 0113 label OBC E61-S pin 12 Main
+        Battery Charging Switch (Reserve Charging), with pins 13/14 for Charging Inlet and Charging
+        IND; the owner confirms the button is present. Input 13 is the likely receiver, but the pad
+        167-to-E61-S pin 12 mapping and an on-car press remain unverified. This is not VCU 2101
+        B10:6, which this firmware never writes. B73:B74 counts entries into 0x0A (scheduled
+        charge); it reads 91 in all stored replies. Checked 2026-12-01: one short AC charge (08:57
+        to 09:05, SOC 94.5 to 95.0 %) added 1 (894 to 895). The 09:07 wake, in which the OBC pilot
+        stayed at 8.9 V (no charge permitted), added 0 (895 read at 13:16, as predicted). In the
+        2026-11-30 17:04 and 17:12 wakes the pilot also stayed at 8.9 V, so the chart did not reach
+        0x06; the +1 of that night came from an uncaptured cycle. What held the chart is not visible
+        over OBD; 0x594 bit 62 (it ends a pass at 0x0E with no count) is the remaining candidate.
+        0x595 bit 10, the other idea, is the BMS DC-charger flag and is clear on AC.
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending
@@ -1780,16 +1783,22 @@ VCU:
       created: "2026-11-07"
       updated: "2026-11-08"
       result: >-
-        Not on this VCU. The firmware's 2101 producer (FUN_001F46C0) writes only B10 bits 0-4
-        (one-hot gear state, bit 4 for state 7), and FUN_00204480 sets bit 5 (GEAR_SIGNAL_VALID).
-        Nothing writes bits 6 and 7, so they are always 0 (research/VCU_FIRMWARE_FINDINGS.md section
-        7.1). The charge-schedule state is in the scheduling model and reaches P-CAN in 0x57B, not
-        2101.
+        Not VCU:2101 B10:6 on this firmware: that bit is never written. The physical Reserve
+        Charging/charge-timer-inhibit switch likely enters the OBC at E61-S pin 12, drives OBC input
+        13, then P-CAN 0x57F bit 47; the VCU uses it for immediate-charge chart output 0x0B. The ETM
+        confirms the named switch line, but the pad-to-pin mapping and a press on this car remain
+        unverified.
       notes: >-
-        On the Kia Soul EV, the VMCU 2101 byte with the P/R/N/D bits has b5 'ECO off sw', b6 'CH tmr
-        Inh' and b7 'Immobilizer?'. Here B10:0-3 are the gear bits, so B10:6 is the candidate.
-        B10:4, B10:6 and B10:7 read 0 in all 13,183 stored 2101 replies (2026-11-07), and no capture
-        had a charge schedule pending. B10:5 is GEAR_SIGNAL_VALID here, not an ECO switch.
+        Follow-up from the 2026-12-01 offline trace: the button is present and the ETM calls it Main
+        Battery Charging Switch (Reserve Charging). ETM pages 0007 and 0113 place this line at OBC
+        signal connector E61-S pin 12; the sibling switch lines at pins 13/14 are Charging Inlet and
+        Charging IND. The OBC firmware reads digital input 13 active-low (pad 167): while the
+        cable-session bit is set, 50 low cycles set 0x40003916, broadcast as P-CAN 0x57F bit 47 for
+        up to 1000 cycles. The VCU charge chart reads bit 47 and can enter output 0x0B from schedule
+        states 0x08-0x0A. The OBC uses the same pulse to clear its deferred-charge latch and set
+        output 8. Firmware and ETM support the path, but the link from E61-S pin 12 to MCU input
+        13/pad 167 is inferred, not traced on hardware. This is not VCU:2101 B10:6; the current VCU
+        firmware never writes that bit. No saved event records a button press on this car.
       sources:
         - profiles/hyundai-ioniq-ae-ev/references/kia-soul-ev-can-messages.xlsx (VMCU_Data sheet)
         - canair decode VCU:2101 --try --stats, 2026-11-07
