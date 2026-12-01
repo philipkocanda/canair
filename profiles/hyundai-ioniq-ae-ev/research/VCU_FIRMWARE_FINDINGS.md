@@ -3278,8 +3278,10 @@ over 234 replies (2026-07-22 to 2026-12-01) shows:
 - 2026-11-30 evening: the count went from 893 (read 17:04:26 and 17:08:18) to 894 (read 08:57:28
   the next day). Two wakes fell in that gap: 17:04-17:08 and 17:12-17:13, both in power state 6
   with the pack at 94.5 % and the relay open. Together they added 1. The 894 record's SOC (94.6 %)
-  differs from the 893 record's (94.9 %), so it was built at the end of one of those wakes. No
-  `21F2` read separates them.
+  differs from the 893 record's (94.9 %), so it was built at the end of a later wake. No `21F2`
+  read separates them. The car stayed plugged in. The owner reports the 12 V battery is weak, so
+  an automatic 12 V top-up wake overnight is likely (not captured). That fits section 34.3: a
+  12 V-check wake with the cable in can count through the wake-relative plug and ready edges.
 
 ### 34.5 Not established
 
@@ -3288,9 +3290,10 @@ over 234 replies (2026-07-22 to 2026-12-01) shows:
 - The meaning of `0x594` bit 62, `0x594` bit 36's role in the chart, `0x597` bit 3 and bits 61-62,
   `0x595` bit 10 and `0x4000 4F45`. Their roles above come from how the chart uses them.
 - Which of the three `0x06` entry paths each AC charge in the captures took.
-- Which of the two evening wakes on 2026-11-30 counted, and why the other did not (or why both
-  together added 1). Both ran with the pack nearly full. What the user did between 17:13 and
-  08:57 (a re-plug, an overnight wake) is not recorded.
+- Whether the +1 came from the overnight 12 V top-up wake (likely) and, if so, why the two user
+  wakes on 2026-11-30 evening (17:04 and 17:12, Charge Now, pack nearly full) added nothing. The
+  chart should reach output `0x06` in both. Something in the *P ok* or *fault* inputs may have
+  held it at `0x03`, for example `0x595` bit 10 at a full pack. Not checked.
 
 ### 34.6 How to check on the car
 
