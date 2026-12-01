@@ -3297,10 +3297,11 @@ whether the OBC closed its state-C load, which it does in state 2 only while `0x
 | 2026-11-30 17:04-17:08 | 8.9 V for 4 min | 6.6 V | no | 894 in total with the next row and the night |
 | 2026-11-30 17:12-17:13 (fresh boot: first supply reading 3.3 V) | 8.9 V | 6.9 V | no | |
 | 2026-12-01 08:57-09:05 | 5.8 V from 08:57:33 | 227 V | yes | 895 (+1) |
-| 2026-12-01 09:07-09:10 | 8.9 V | 7.3 V | no | not read yet |
+| 2026-12-01 09:07-09:13 | 8.9 V | 7.3 V | no | 895 (+0, read 13:16) |
+| 2026-12-01 13:16-13:18 | 8.9 V | 6.7 V | no | not read yet |
 
-The pilot stayed at 8.9 V in every sample (about every 5 s) of the two evening wakes and the 09:07
-wake. A pass that reaches `0x06` releases the hold for at least 1 s (10 frames of `0x57B`). The
+The pilot stayed at 8.9 V in every sample (about every 5 s) of the two evening wakes, the 09:07
+wake and the 13:16 wake. A pass that reaches `0x06` releases the hold for at least 1 s (10 frames of `0x57B`). The
 OBC then closes its state-C load in state 2 and opens it again only in states `0x13` and `0x14`,
 at the end of its session, so the pilot would read about 6 V for many samples. So none of those
 wakes reached `0x06` or `0x0B`, unless the OBC's own latch `0x40001A01` (OBC section 15) was set.
@@ -3340,5 +3341,7 @@ Each needs the user's approval (`AGENTS.md`, "The car"). Reads only:
    outside the window.
 4. Capture P-CAN (not reachable from the OBD port) with `0x57B` bit 0 and `0x57F` bit 47 to see
    the states directly, and `0x594` bit 62 in a wake soon after a completed charge.
-5. Read `VCU:21F2` once more after the car has slept. The 2026-12-01 09:07 wake did not charge,
-   so it should read 895 unless an automatic wake permitted a charge since then.
+5. Done 2026-12-01 13:16: the 09:07 wake did not charge, and `21F2` read 895 as predicted (the
+   record of the 09:07 cycle or a later one). The 13:16 wake did not charge either (pilot 8.9 V,
+   BMS SOC 95 %, relay open), so the next read should still be 895 unless an automatic wake
+   permits a charge.
