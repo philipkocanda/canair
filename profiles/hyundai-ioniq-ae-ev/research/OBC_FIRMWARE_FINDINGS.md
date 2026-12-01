@@ -9,7 +9,7 @@ subject: >-
   2101 and 2102 byte, the P-CAN frames it reads and sends, the AC charge-current setting, and the
   requests that canair's guard lets through but must never be sent
 created: 2026-11-08
-updated: 2026-11-10
+updated: 2026-12-01
 status: active
 verification: >-
   Static reverse-engineering of the OBC flash image (Ghidra 12.2, PowerPC e500 language for the
@@ -75,6 +75,15 @@ sections:
       fuse; the frames it listens to are open (needs a P-CAN capture, which the car's OBD port
       does not reach).
     target: profiles/hyundai-ioniq-ae-ev/ecus/obc.yaml
+  - section: "15"
+    status: integrated
+    date: 2026-12-01
+    note: >-
+      What sets each charge-related bit of 0x57F, and how the VCU's charge chart consumes them
+      (VCU_FIRMWARE_FINDINGS.md section 34). Byte 5 bit 7 is a 1 s pulse after input 13 reads low
+      for 50 ms (probably the dash "Reserve Charging" switch); byte 5 bit 6 has no writer in this
+      image. Static only: nothing was tried on the car.
+    target: profiles/hyundai-ioniq-ae-ev/signals/powertrain.yaml
 relations:
   expands_on:
     - path: profiles/hyundai-ioniq-ae-ev/ecus/obc.yaml
@@ -510,7 +519,8 @@ The builders are `FUN_001BCFF4` (`0x57F`), `FUN_001BD17C` (`0x581`) and `FUN_001
 | byte 4 bit 0, bit 2 | outputs 8 and 2 of `FUN_00186200` |
 | byte 4 bit 1 | `OBC_B4_1`: the charge cable session (2101 `B37` bit 4); `0x581` is all zero without it |
 | byte 4 bit 5, byte 5 bit 2 | 2101 `B27` bits 4 and 3 |
-| byte 5 bits 3, 7 | further flags (`0x4000393C`, `0x40003916`) |
+| byte 5 bit 3 | `0x4000393C`, a fault flag (the VCU's power-state machine treats it as a fault, VCU section 20.1) |
+| byte 5 bit 7 | `0x40003916`, a 1 s pulse from digital input 13 (section 15) |
 | byte 7 | pilot duty in % (`OBC_CP_DUTY`) |
 
 **`0x581`:** bytes 0-1 AC input current ×0.01 A, bytes 2-3 AC input voltage ×0.1 V, bytes 4-5
@@ -749,6 +759,64 @@ touched by this document).
 
 Limits: the decompile drops some call arguments (read from the listing where it mattered),
 and the two sampled areas in section 1 are unknown.
+
+## 15. The charge-control bits of `0x57F`: what sets them
+
+Checked 2026-12-01 from `all.c`, to trace what the VCU's `21F2` charge counters count (VCU
+section 34). The builder `FUN_001BCFF4` copies an 8-byte buffer with its bytes reversed, so
+`0x40004244` is frame byte 7 and `0x4000424B` is frame byte 0. The status bits are set by
+`FUN_001AEFD4` and its callees (`FUN_001AEAA0`, `FUN_001AE9B0`, `FUN_001AF978`) and by the charge
+state machine `FUN_001B99CC` (`0x40003C84`, states 0-0x18). Both run in the task registered with
+period 1 (`FUN_001802A8`), so one cycle is probably 1 ms (the unit is not checked).
+
+| frame bit | name in `signals/` | what sets it |
+|---|---|---|
+| 0 | `OBC_STATUS_B0_0` | set on entry to state 9, cleared in state 0xF |
+| 1-2 | `OBC_PLUG_STATE` | `FUN_001AEAA0`: plug state `0x4000393D` (0-4; 3 and 4 both send 3) |
+| 3 | `OBC_STATUS_B0_3` | set in states 0x10 and 0x17, cleared when state 0x13 ends |
+| 4 | `OBC_EVSE_READY` | `FUN_001AE9B0`: pilot duty (`0x400023C0`) between 0.03 and 0.98 for 100 cycles |
+| 6 | `OBC_FAULT` | any of four fault flags (`0x40002ED8`, `E9C`, `EB0`, `EC4`) |
+| 8 | `OBC_STATUS_B1_0` | set in state 5 while the AC input voltage (`0x40002324`) is above 65 V |
+| 32 | `OBC_STATUS_B4_0` | read-back of output 8 |
+| 45 | `OBC_DC_CHARGING` | set on the state 2 to 0x16 path, taken when the connection classifier `0x40003C85` is 2; cleared at the end of state 0x14 |
+| 46 | `OBC_AC_CHARGING` | no writer in the image (address search of `all.c`) |
+| 47 | `OBC_INPUT13_PULSE` | `0x40003916`, below |
+
+**Bit 47.** `FUN_001AF978` (every cycle) reads digital input 13 (`FUN_00186200(0xD)`, pad 167,
+read as 0 when pressed):
+
+1. With bit 47 clear and the cable-session bit (frame bit 33) set, it counts cycles with the input
+   at 0. A cycle with the input at 1 resets the count.
+2. At 50 consecutive cycles it sets `0x40003916` and resets the counter.
+3. With the flag set, the counter runs on: the flag clears after 1000 cycles or when the cable
+   session bit drops, whichever comes first.
+
+So bit 47 is a pulse of about 1 s after a press of about 50 ms, only during a cable session. The
+OBC uses the same flag in its own state 2: if `0x40003916` and the persistent flag
+`0x40001A01` are both 1, it sets output 8 and clears `0x40001A01`.
+
+Input 13 is probably the dash's "Main Battery Charging Switch (Reserve Charging)" line:
+
+- The wiring manual (ETM pages 0007 and 0113) lists three lines from that switch to the OBC
+  signal connector E61-S: Reserve Charging (pin 12), Charging Inlet (pin 13) and Charging IND.
+  (pin 14).
+- The firmware has the matching trio: input 13 (this pulse), input 14 (`FUN_001BB688`, toggles the
+  charge-port lock mode `0x400019FE`) and output 16 (written from that lock mode, probably the
+  indicator).
+
+The pad-to-pin link is not traced, and the owner's-manual description of the switch was not
+checked. The VCU's use of bit 47 (to start an immediate charge while a schedule is set) fits the
+name, but that is also inferred from the chart.
+
+**Connection classifier.** `FUN_001B98A0` sets `0x40003C85` to 1 or 2 from an analog input
+(`0x400023BC`) held in one of two bands for 100 cycles. In state 2 the OBC advances only if
+`0x40003C85` is 1 (AC path) and `0x57B` bit 0 reads 0 (below), or if it is 2 (the path that sets
+bit 45). The band edges are calibration cells (`0x10368`, `0x1036C`, `0x10370`, `0x10374`); which
+connector each band is, is not established.
+
+**The VCU's `0x57B` bit 0.** The OBC treats it as a permission: state 2 turns output 8 on only
+while it reads 0, and the AC path advances only while it reads 0. The VCU sends 0 in its charge
+states 6, 0xA, 0xB, 0xC and 0x14 and 1 in the others (VCU section 34).
 
 ## 11. Not established
 

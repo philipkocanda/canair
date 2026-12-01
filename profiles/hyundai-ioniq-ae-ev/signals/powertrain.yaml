@@ -850,13 +850,14 @@ messages:
         length: 1
         byte_order: little
         source: ioniq-avn-fw OBC1 layout (USA head-unit firmware parser); CCM application firmware (uhi22 code-flash dump), Com receive table and DIN 70121 message builder decompiled in Ghidra; uhi22 vehiclesim.py
-        notes: CF_OBC_DCChargingStat. 1 in uhi22's DC charging trace, 0 in READY. With OBC_PLUG_STATE non-zero it is the CCM's condition to start a CCS session.
+        notes: CF_OBC_DCChargingStat. 1 in uhi22's DC charging trace, 0 in READY. With OBC_PLUG_STATE non-zero it is the CCM's condition to start a CCS session. The OBC sets it on its state 2 to 0x16 path (connection classifier 0x40003C85 = 2). The VCU charge chart reads it as 'not ready' (VCU_FIRMWARE_FINDINGS.md section 34).
       OBC_AC_CHARGING:
         start_bit: 46
         length: 1
         byte_order: little
-        source: ioniq-avn-fw OBC1 layout (USA head-unit firmware parser)
-        notes: CF_OBC_ACChargingStat.
+        verified: false
+        source: ioniq-avn-fw OBC1 layout (USA head-unit firmware parser); OBC firmware image (research/OBC_FIRMWARE_FINDINGS.md section 15), 2026-12-01
+        notes: CF_OBC_ACChargingStat in the head-unit layout. No code in the OBC image writes this bit, and the VCU does not read it.
       OBC_CP_DUTY:
         start_bit: 56
         length: 8
@@ -935,13 +936,8 @@ messages:
         length: 1
         byte_order: little
         verified: false
-        source: OBC firmware frame builders (research/OBC_FIRMWARE_FINDINGS.md section 6), 2026-11-08
-      OBC_STATUS_B5_7:
-        start_bit: 47
-        length: 1
-        byte_order: little
-        verified: false
-        source: OBC firmware frame builders (research/OBC_FIRMWARE_FINDINGS.md section 6), 2026-11-08
+        source: OBC firmware frame builders (research/OBC_FIRMWARE_FINDINGS.md sections 6 and 15), 2026-12-01
+        notes: The OBC fault flag 0x4000393C. The VCU's power-state machine treats it as a fault (VCU_FIRMWARE_FINDINGS.md section 20.1).
       OBC_FAN_REQUEST:
         start_bit: 24
         length: 8
@@ -962,6 +958,13 @@ messages:
         verified: false
         source: OBC firmware frame builders (research/OBC_FIRMWARE_FINDINGS.md section 6), 2026-11-08; MCU firmware EAEEHEL-MS2-D000 FUN_0012E1BC and FUN_0012E30C (research/MCU_FIRMWARE_FINDINGS.md section 12.4)
         notes: "The OBC's coolant-pump request (probable): a second value set from a temperature table. The MCU reads it x 20 and takes the highest of it, the VCU's pump request (0x590 byte 5) and the others."
+      OBC_INPUT13_PULSE:
+        start_bit: 47
+        length: 1
+        byte_order: little
+        verified: false
+        source: OBC firmware frame builders (research/OBC_FIRMWARE_FINDINGS.md sections 6 and 15), 2026-12-01
+        notes: 1 for about 1 s after the OBC's digital input 13 reads low for 50 ms during a cable session (0x40003916). The VCU charge chart reads it (VCU_FIRMWARE_FINDINGS.md section 34). The wiring manual lists a Reserve Charging line from the dash charging switch to the OBC signal connector; the pad-to-pin link is not traced.
   '0x597':
     name: BMS_597
     tx_ecu: BMS
@@ -1815,8 +1818,8 @@ messages:
         length: 1
         byte_order: little
         verified: false
-        source: VCU firmware EAEEO5L-NS7-D060 (research/VCU_FIRMWARE_FINDINGS.md sections 9.4 and 27.6)
-        notes: 'Charge-control output: charging requested or held. Bits 19 and 32 repeat it.'
+        source: VCU firmware EAEEO5L-NS7-D060 (research/VCU_FIRMWARE_FINDINGS.md sections 9.4, 27.6 and 34)
+        notes: 'The charge chart''s hold output. 0 in chart states 0x06, 0x0A, 0x0B, 0x0C and 0x14, 1 in all others. The OBC advances its AC charge sequence only while it reads 0. Bits 19 and 32 repeat it.'
       VCU_57B_CHARGE_MODE:
         start_bit: 1
         length: 2

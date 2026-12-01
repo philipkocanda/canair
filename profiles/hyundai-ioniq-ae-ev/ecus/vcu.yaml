@@ -560,18 +560,19 @@ VCU:
       source: canair 21F2 cross-check vs live data 2026-10-21
       verified: false
       parameters:
-        VCU_21F2_EVENT_COUNT:
+        VCU_21F2_IMMEDIATE_CHARGE_COUNT:
           expression: ((B76<<8)|B75)
           min: "0"
           max: "65535"
-          source: VCU firmware FUN_0020A2D4/FUN_00204028; stored-capture correlation
+          source: VCU firmware EAEEO5L-NS7-D060 (FUN_0020A2D4, FUN_00204028; research/VCU_FIRMWARE_FINDINGS.md sections 27.8 and 34); stored-capture correlation
           notes: >-
-            Persistent 16-bit count of entries into VCU charge-control chart state 0x06 or 0x0B
-            (FUN_0020A2D4), not unique charge sessions. The state labels remain unknown. Every 0x0B
-            entry path depends on OBC1 0x57F byte 5 bit 7, distinct from the explicit AC-charging
-            bit at byte 5 bit 6. Values rose 784 to 893; increments were observed after some AC
-            charges or plugged-in preconditioning, but not in checked DC-charge, driving, parked-day
-            or 12 V top-up cases. The correlations do not establish completed-charge meaning.
+            Persistent 16-bit count of entries into the VCU charge chart's output 0x06 (immediate
+            charge, mode Charge Now) or 0x0B (immediate charge forced by OBC 0x57F bit 47). Counted
+            per chart pass, not per charge: a re-plug, a second VCU wake or a climate run before the
+            charge can add more. Written to 21F2 at shutdown, so a start shows after the VCU has
+            slept. Values rose 784 to 895. Increments followed AC charges and plugged-in
+            preconditioning; none in checked DC-charge, driving, parked-day or 12 V top-up cases.
+            The state labels are read from the chart code and not yet checked on the car.
         VCU_ODOMETER:
           expression: (B14 | (B15 << 8) | (B17 << 16) | (B18 << 24)) / 256
           unit: km
@@ -858,9 +859,9 @@ VCU:
           source: VCU firmware FUN_0020A2D4/FUN_00204028; stored-capture check
           verified: false
           notes: >-
-            Persistent 16-bit count of entries into charge-control chart state 0x0A. It reads 91 in
-            all 202 stored replies (inherited base); the state meaning is unknown. No evidence
-            identifies this as a DC-charge count.
+            Persistent 16-bit count of entries into charge chart output 0x0A (scheduled charge,
+            inside an off-peak window; section 34 of VCU_FIRMWARE_FINDINGS.md). It reads 91 in all
+            stored replies, so no 0x0A entry has been seen since the first capture.
           ship: false
         VCU_21F2_FLAGS:
           expression: B9
@@ -1531,21 +1532,21 @@ VCU:
       created: "2026-10-20"
       updated: "2026-11-30"
       result: >-
-        Firmware confirms B75:B76 is a persistent 16-bit count of transitions into charge-control
-        chart state 0x06 or 0x0B. It is not a proven completed-charge count; the state labels remain
-        unknown.
+        B75:B76 counts entries into the VCU charge chart's output 0x06 (immediate charge) or 0x0B
+        (immediate charge forced by OBC 0x57F bit 47). It is a per-chart-pass count, not a charge
+        count. Firmware only; the 0x0B path and the state labels are not yet checked on the car.
       notes: >-
-        Offline trace of FUN_0020A2D4: the B75:B76 count increments once on each entry into state
-        0x06 or 0x0B, added to a persistent baseline. The count is not deduplicated by charge
-        session. Every code path assigning 0x0B requires OBC1 0x57F byte 5 bit 7 (0x400053D5 / OBC
-        0x40003916), a timed OBC flag distinct from OBC_AC_CHARGING at byte 5 bit 6; the flag and
-        chart-state labels remain unnamed. FUN_0020A444 groups states 0x06 and 0x0B into one status
-        class. FUN_0020A2D4 also counts entries into 0x0A at B73:B74 and into 0x0C internally; the
-        latter is not exported in 21F2. The B73:B75 sweep 0x5B0010->0x5B007D combines adjacent
-        fields: B73:B74 is the separate 91 baseline, and the event count is B75:B76 (784->893).
-        Stored captures show increments around some AC charges and plugged-in preconditioning, but
-        not checked DC charges, driving, parked days or a 12 V top-up. These correlations do not
-        establish a completed-charge count.
+        Traced 2026-12-01 (VCU_FIRMWARE_FINDINGS.md section 34, OBC_FIRMWARE_FINDINGS.md section
+        15). FUN_0020A2D4 adds 1 each time the chart output (0x40006D2A) becomes 0x06 or 0x0B, and
+        keeps the sum in standby RAM 0x4000093E. FUN_00204028 copies it into 21F2 at shutdown.
+        Output 0x06 follows 0x05 (the decision state) when the charge mode is Charge Now (0x579 mode
+        0) and no telematics command or IG3RLY = 1 is present. Output 0x0B follows 0x05, 0x08, 0x09
+        or 0x0A when OBC 0x57F bit 47 is set. Bit 47 is a 1 s pulse that the OBC raises after
+        digital input 13 reads low for 50 ms in a cable session (probably the dash Reserve Charging
+        switch). B73:B74 counts entries into 0x0A (scheduled charge). It reads 91 in all stored
+        replies. Increments appear around AC charges and plugged-in preconditioning (the climate run
+        0x14 returns to 0x05). A re-plug, a second VCU wake or a restart after 0x0E adds more. Open:
+        two increments within 10 minutes on 2026-12-01.
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending
@@ -2018,6 +2019,23 @@ VCU:
         to note each shift. Expect: GEAR enum steps park/reverse/neutral/drive; ESC GEAR_SELECTOR
         steps 1/2/3/4 with 3 finally observed; VCU_SBW_ACTUATOR_STATE reads 1 (released) in all of
         R/N/D and 4 (parked) only in P.
+    - type: verify
+      target: 21F2 B73:B76
+      status: pending
+      priority: P3
+      created: "2026-12-01"
+      updated: "2026-12-01"
+      notes: >-
+        Check the charge-chart reading of the two 21F2 charge counters (VCU_FIRMWARE_FINDINGS.md
+        section 34.6). Reads only, but each read needs the user's approval.
+      what_to_test:
+        - One AC charge in Charge Now mode adds 1 to B75:B76 and 0 to B73:B74 (no other VCU wake in between)
+        - A charge that starts inside a set schedule window adds 1 to B73:B74
+        - One press of the dash Reserve Charging switch while a schedule is set adds 1 to B75:B76 and starts the charge outside the window
+      capture_protocol: >-
+        Read VCU:21F2 with --save before plugging in and again after the car has slept at the end of
+        the charge, with --label and --state set. Do the schedule and switch steps one at a time,
+        one 21F2 read after each, noting the time of each press with the monitor's note key.
   sessions:
     "81":
       name: "standardDiagnosticSession"

@@ -11,7 +11,7 @@ subject: >-
   (LDC), the hard-wired I/O, the platform and its runtime, and the requests that must never be
   sent
 created: 2026-11-08
-updated: 2026-11-18
+updated: 2026-12-01
 status: active
 verification: >-
   Static reverse-engineering of the VCU flash image (Ghidra, 32-bit PowerPC), cross-checked against
@@ -183,6 +183,15 @@ sections:
       inputs (scheduled-charge mode, top-up and climate flags). Who builds the pattern is open;
       see OBC_FIRMWARE_FINDINGS.md section 14.
     target: profiles/hyundai-ioniq-ae-ev/ecus/obc.yaml
+  - section: "34"
+    status: integrated
+    date: 2026-12-01
+    note: >-
+      The charge chart (state byte 0x40006D2A) and the 21F2 counters. B75:B76 counts entries into
+      chart output 6 (immediate charge) or 0xB (immediate charge forced by OBC 0x57F bit 47),
+      B73:B74 entries into 0xA (scheduled charge). Both persist in standby RAM and reach 21F2 at
+      shutdown. Static only. B73:B74 never moved on this car, and the 0xB path was never seen.
+    target: profiles/hyundai-ioniq-ae-ev/ecus/vcu.yaml
 relations:
   expands_on:
     - path: profiles/hyundai-ioniq-ae-ev/ecus/vcu.yaml
@@ -242,7 +251,8 @@ path, the power states, the DTC manager and every received frame. Section 23 lis
 that must never be sent, and sections 24-25 the traps and opportunities for later work. Sections
 27-29 hold the fifth pass and its audit, and section 30 the dash charge LEDs. Sections 31-33 hold
 the sixth pass: the code range `0x1D9000`-`0x1E63FF`, a bit-by-bit check of every frame between
-the VCU and the MCU against the MCU's own image, and the open list after it. The image
+the VCU and the MCU against the MCU's own image, and the open list after it. Section 34 follows the
+charge chart and the `21F2` charge counters. The image
 itself stays on the machine (it is the manufacturer's software); only facts derived from it are
 here.
 
@@ -1058,8 +1068,8 @@ reversed. Roles:
   conditioning on/cancel, set temperature, temperature mode, defrost, `TMU_RDY`) with the departure
   climate settings and BMS, OBC and gateway inputs. Several outputs go to `0x57B`.
 - **Charge control (`0x2095D4` → `0x208F10`):** `0x587` `IG3RLY`, charge cancel, bits 23 and 37,
-  with OBC and BMS state, drive a state machine (state byte `0x40006D2A`, states `0x08`-`0x1E`, not
-  named). Outputs go to `0x57B` bits 0-2, 19-21 and 32.
+  with OBC and BMS state, drive a state machine (state byte `0x40006D2A`, states `0x08`-`0x1E`).
+  Section 34 traces its transitions. Outputs go to `0x57B` bits 0-2, 19-21 and 32.
 - **Wake time (`0x2088E4`):** inputs include both clocks, the departure and off-peak results and
   the charge state. Outputs `0x4000617E`-`0x40006180` are the next wake time (section 10.2).
 
@@ -1496,7 +1506,7 @@ Defined: 21F2 `VCU_21F2_SUPPLY_VOLTAGE` and `VCU_21F2_SHARE_MODEm_REGENr`.
   remote climate session. Pass 4 named the power states (section 20.1) but found no contactor
   command (20.2).
 - The charge-control chart's state names and the names of the climate-request outputs. Its `21F2`
-  entry-counter logic is traced in section 27.8, but the raw chart states remain unnamed.
+  entry-counter logic is traced in section 27.8, and the chart in section 34.
 - Pass 4 traced the DTC table (section 21) and the IOControl ids (section 3.2).
 
 ## 14. Fourth pass: the platform, the image and its persistence
@@ -2064,7 +2074,7 @@ does that, and `0x57B` bits 20-23 are the likely request (not shown to be read).
 ### 20.3 Charging and cooling
 
 - The power state only tells 6 (connected) from 7 (BMS charging). The charge-control state machine
-  of the scheduling model (`0x40006D2A`, section 10.1) is still not named.
+  of the scheduling model (`0x40006D2A`, section 10.1) is traced in section 34.
 - **Cooling:** the LDC requests cooling and does not drive it: `0x590` bytes 3 (fan) and 5
   (pump), each / 20 (18.6). The **MCU** merges these requests with its own, the OBC's and the
   climate unit's, drives the fan PWM itself and commands the pump in `0x523` byte 6 (section
@@ -2707,20 +2717,18 @@ exceeded the chart ends with reason 2. The index rule was not checked.
 | B38/B39 | newest history efficiency, m/kWh (6,371-10,144 seen = 9.9-15.7 kWh/100 km) |
 | B41-B44 | newest history distance, units of ≈ 1 mm (20-119 km seen) |
 | B45-B71 | the drive-mode × regen time shares (section 13.4) |
-| B73/B74 | persistent count of entries into chart state `0x0A`; 91 in all 202 replies |
-| B75/B76 | persistent merged count of entries into chart state `0x06` or `0x0B` |
+| B73/B74 | persistent count of entries into charge-chart output `0x0A` (scheduled charge, section 34); 91 in all stored replies |
+| B75/B76 | persistent merged count of entries into charge-chart output `0x06` or `0x0B` (immediate charge, section 34) |
 | B77-B94 | constant 0 |
 | B95-B99 | calibration tag `6000` |
 
-`FUN_0020A2D4` increments the B75/B76 count once per transition into `0x06` or `0x0B`; it is not
-a count of unique charge sessions. The charge chart reaches these states through different paths.
-Every `0x0B` entry branch requires OBC `0x57F` byte 5 bit 7 (`0x400053D5`, OBC `0x40003916`); the
-OBC firmware generates that flag with a timer, but its semantic name is unknown. This is not the
-OBC's explicit AC-charging bit, byte 5 bit 6. The VCU output mapper collapses `0x06` and `0x0B`
-into one class, and the `21F2` count cannot tell them apart. A separate `0x0C` entry counter exists
-internally but is not exported in `21F2`. The observed rises around AC charges and plugged-in
-preconditioning fit chart activity, but do not prove the count means completed charges. B73/B74's
-constant 91 is only an inherited baseline; no evidence identifies it as a DC-charge total.
+`FUN_0020A2D4` increments the B75/B76 count once per transition into chart output `0x06` or
+`0x0B`, and the B73/B74 count once per transition into `0x0A`. Section 34 names those outputs
+(immediate charge, forced immediate charge, scheduled charge) and traces what reaches them. The
+count is per chart pass, not per charge session. The VCU output mapper collapses `0x06` and `0x0B`
+into one class, and the `21F2` count cannot tell them apart. A third counter, for `0x0C`, is not in
+`21F2`. B73/B74's constant 91 is an inherited baseline: the `0x0A` path (a scheduled charge start)
+has not run on this car since the first capture.
 
 **Climate scale correction (2026-11-30).** `FUN_001B88DC` and `FUN_001B8BF4` extract each 10-bit
 field and multiply by 10 before storing it as watts in `DAT_40005050` and `DAT_4000504A`.
@@ -3134,8 +3142,8 @@ in `0x2C1` bytes 4-6, which the VCU takes the minimum with (section 27.3).
 ## 33. Still open after pass 6
 
 - Whether the BMS keys on `0x200` bits 44/40-41, and whether the IGPM reads `0x57B` bits 20-23.
-- The charge-control state machine's states, the pin behind `0x40005882`, and the sources of
-  `0x4A4B` (`FUN_001A7AB4`) and `0x4983` (written by `FUN_00196B5C`).
+- The pin behind `0x40005882`, and the sources of `0x4A4B` (`FUN_001A7AB4`) and `0x4983` (written
+  by `FUN_00196B5C`). (The charge chart: section 34.)
 - The regen blending through `0x2A2` (`FUN_001C6E30`), the brake-accelerator override, the pedal
   plausibility arithmetic, the cruise-control inputs, and the MSR intent (31.5).
 - The senders of `0x462`, `0x4FE`, `0x5DF` and `0x418`-`0x41C` (none of them changes a VCU
@@ -3148,3 +3156,142 @@ in `0x2C1` bytes 4-6, which the VCU takes the minimum with (section 27.3).
   `181630`-`182560` and `20EE00`-`210FFF`.
 - Needs hardware: whether the clock's alarm powers the EPCU (17.5), and the schedules in SRAM
   through CCP-CAN on a bench EPCU (12.4).
+
+## 34. Seventh pass: the charge chart and the `21F2` charge counters
+
+Checked 2026-12-01 from `all.c`, the OBC decompile (`OBC_FIRMWARE_FINDINGS.md` section 15) and
+the stored `21F2` captures. The chart is generated state-machine code, like the climate chart in
+section 10.4. The state numbers are the firmware's. The state names are mine, from the inputs and
+outputs of each transition, and need an on-car check (section 34.6).
+
+### 34.1 Inputs
+
+`FUN_002095D4` (inputs) and `FUN_0020AD10` (transitions) run every 10 ms from `FUN_0020AC04` and
+`FUN_0020ED4C`. The output byte is `0x40006D2A`. The debounce times below are the calibration
+cells divided by the 10 ms step.
+
+| name | source | meaning |
+|---|---|---|
+| plugged | `0x57F` bit 33 | the OBC's cable-session bit |
+| ready | `0x57F` bit 4 and not bit 45, held 1 s | `OBC_EVSE_READY` while the OBC is not in its bit-45 path |
+| fault | `0x57F` bit 6, `0x594` bit 36, `0x40004F45`, or a frame-timeout flag (`0x40004BC2`, `0x40004B9C`), held 0.5 s | any of them |
+| P ok | gear P, not READY, and `0x595` bit 10 clear | the car may charge |
+| bus bit | `0x594` bit 62 | not traced; blocks the start and the climate exit |
+| done | `0x597` bit 3 set and bits 61-62 clear (and the hold output has been 0 for 1 s) | the BMS reports the charge finished |
+| BMS stop | `0x597` bit 3 set and bits 61-62 not 0 | leaves state 3 |
+| button | `0x57F` bit 47 (`0x400053D5`) | the OBC's 1 s pulse, `OBC_FIRMWARE_FINDINGS.md` section 15 |
+| mode | `0x40006125` (`0x579` charge mode) | 0 = Charge Now, other values = a schedule mode |
+| window | `0x40006141` | the current time lies inside an off-peak window (section 9.3) |
+| tele cmd | `0x587` bit 23 | the telematics unit's charge command |
+| immediate | `0x587` bits 32-33 = 1 | `CF_TMU_IG3RLY` = immediate |
+| cancel | rising edge of `0x587` bit 36 | `CHAR_CANCEL` |
+| 12 V wake | `0x40006183` | the VCU woke for the 12 V check (section 11.1) |
+| climate | the climate chart's output `0x4000616E` | a plugged-in climate run is wanted |
+| wake sense | `0x40004BDD`, debounced 0.5 s on and 1 s off | copy of the input `0x40005882`, also sent in `0x200` bits 40-41 |
+
+For a 12 V wake, two more inputs are rising-edge latches of *plugged* and *ready*, taken relative to
+the VCU's start-up (the previous values reset to 0 at boot). So a cable that was already in when
+the VCU woke still produces an edge.
+
+### 34.2 States
+
+The chart starts when *wake sense* is on. If *wake sense* is off for 1 s, it goes to `0x1E` and
+stays there until the VCU's next boot.
+
+| output | name | entered when |
+|---|---|---|
+| `0x00` | start | chart start or restart |
+| `0x01` | wait for the plug | from `0x00` (the start delay is 0 in this build) |
+| `0x02` | plugged, not ready | *plugged* |
+| `0x03` | ready | *ready*; waits for *P ok*, no *fault* and *bus bit* clear |
+| `0x05` | decision | from `0x03`, or after a climate run |
+| `0x06` | immediate charge | from `0x05` when *mode* = 0 and no *tele cmd* and no *immediate*, and not a 12 V wake or an edge since the wake; also from `0x08`-`0x0A` when *mode* returns to 0 |
+| `0x08` | schedule set | from `0x05` when *mode* is not 0, no *tele cmd*, no *button*, no *immediate* |
+| `0x09` | waiting for the window | from `0x08` once the VCU's clock read is valid (`0x400056E4`) and `0x40006181` is set |
+| `0x0A` | scheduled charge | from `0x09` when *window* is set; from `0x06` when *mode* becomes a schedule inside the window |
+| `0x0B` | immediate charge forced by the button | from `0x05`, `0x08`, `0x09` or `0x0A` when *button* is set and *immediate* is not |
+| `0x0C` | charge on the telematics command | *tele cmd* with no *immediate* |
+| `0x0D` | cancelled | *cancel*, from any charge state |
+| `0x0E` | charge ended | *done* after a charge-permitted second; `0x0D` outside the window; `0x06` when *mode* becomes a schedule outside the window |
+| `0x10`, `0x11` | session over | unplug, a fault, or loss of the `0x57F` frame |
+| `0x14` | climate run, no charge | *climate* wanted while *bus bit* is set or in a schedule outside the window |
+| `0x1E` | stopped | *wake sense* lost |
+
+From `0x0E` the chart restarts at `0x01` when *mode* is not 0 or *tele cmd* is set. A re-plug after
+an unplug restarts it as well. `0x0B` and `0x0C` stay until `0x0D`, `0x0E` or `0x10`.
+
+The hold output `0x40006D24` is 0 in states `0x06`, `0x0A`, `0x0B`, `0x0C` and `0x14` and 1 in all
+others (table at `0x20B2C4`). It goes to `0x57B` bit 0, which the OBC reads as a permission
+(`OBC_FIRMWARE_FINDINGS.md` section 15). So the VCU permits OBC charging only in those states.
+
+### 34.3 What the counters count
+
+`FUN_0020A2D4` runs after the transitions in the same 10 ms step. It adds 1 to a session count when
+the output now is `0x06` and the output in the previous step was not (same for `0x0B`, `0x0A`
+and `0x0C`):
+
+| counter | counts entries into | stored at | in `21F2` |
+|---|---|---|---|
+| `0x40006164` | `0x06` or `0x0B` | standby RAM `0x4000093E` | `B75:B76` |
+| `0x40006166` | `0x0A` | `0x40000940` | `B73:B74` |
+| `0x40006168` | `0x0C` | `0x40000942` | not exported |
+
+The session count is added to the persistent value, which is loaded once from standby RAM at the
+first chart run after boot (`FUN_002095D4`, end). `FUN_001D5AF8` writes the sum back. `FUN_00204028`
+copies it into the `21F2` record at shutdown, so a start shows in `21F2` only after the VCU has
+gone to sleep once.
+
+The count is per chart pass:
+
+- One pass runs per VCU wake. A second pass follows after a re-plug, after `0x0E` with a schedule
+  mode set, and after a climate run (`0x14` returns to `0x05`).
+- A 12 V-check wake with the cable in may count, because the plug and ready edges are relative to
+  the wake (section 34.1). Whether the OBC is awake to supply those bits in such a wake is not
+  known.
+- A button press in a schedule state (`0x08`-`0x0A`) leads to `0x0B`, which counts in the same
+  counter as `0x06`.
+- In a DC session the OBC sets bit 45 (`OBC_DC_CHARGING`), which clears *ready*, so the chart
+  should stay at `0x02`. This is a code reading. No DC charge of this car was checked.
+
+### 34.4 Fit with the stored captures
+
+The command
+
+```
+uv run canair --profile hyundai-ioniq-ae-ev decode VCU:21F2 \
+  --param VCU_21F2_IMMEDIATE_CHARGE_COUNT VCU_21F2_CHART_STATE_0A_COUNT --compact --changes-only
+```
+
+over 234 replies (2026-07-22 to 2026-12-01) shows:
+
+- `B73:B74` reads 91 in every reply. No scheduled charge start (`0x0A`) has been seen. Whether a
+  schedule was ever set on this car is not known.
+- `B75:B76` rises by 1 after AC charges: 788 to 789 (2026-07-30, charge 12:20 to 14:43), 891 to
+  892 (2026-11-28 evening charge, read 2026-11-29) and 892 to 893 (2026-11-30).
+- It stayed flat through drives, parked days and 12 V top-ups. The research note in `vcu.yaml`
+  also lists the DC charges it checked.
+- On 2026-12-01 it rose twice in 10 minutes (893 to 894 at 08:57, 895 at 09:07) with the pack at
+  94.6 to 95.2 %. The chart needs two passes for that. The cause is not known.
+
+### 34.5 Not established
+
+- Which `0x57F` bit a DC session sets that stops it reaching `0x06`: the code path (OBC bit 45
+  clears *ready*) is read, not seen.
+- The meaning of `0x594` bit 62, `0x594` bit 36's role in the chart, `0x597` bit 3 and bits 61-62,
+  `0x595` bit 10 and `0x4000 4F45`. Their roles above come from how the chart uses them.
+- Which of the three `0x06` entry paths each AC charge in the captures took.
+- Why the count rose twice on 2026-12-01.
+
+### 34.6 How to check on the car
+
+Each needs the user's approval (`AGENTS.md`, "The car"). Reads only:
+
+1. Read `VCU:21F2` before a plug-in and after the VCU has slept. One AC charge in Charge Now mode
+   should add 1 to `B75:B76` and 0 to `B73:B74`, if no other wake intervenes.
+2. Set a schedule so that the charge starts in the window, then read `21F2` again.
+   `B73:B74` should reach 92.
+3. With a schedule set and the plug in, press the dash "Reserve Charging" switch once (if the
+   car has it), then read `21F2`. `B75:B76` should rise by 1 and the car should start charging
+   outside the window.
+4. Capture P-CAN (not reachable from the OBD port) with `0x57B` bit 0 and `0x57F` bit 47 to see
+   the states directly.
