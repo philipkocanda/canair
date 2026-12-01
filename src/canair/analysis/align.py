@@ -626,7 +626,7 @@ class PreparedSeries:
     """
 
     ts: list[float]  # POSIX epoch seconds, sorted ascending
-    values: list[float]
+    values: Sequence[float]  # a list, or an array('d') from canair.analysis.columns
     hold_ts: list[float] | None = None
 
 
@@ -903,7 +903,7 @@ def align_many(
     reference: list[TimePoint],
     others: dict[str, list[TimePoint]],
     tol_s: float = DEFAULT_JOIN_TOL_S,
-) -> tuple[list[float], dict[str, list[float | None]]]:
+) -> tuple[Sequence[float], dict[str, list[float | None]]]:
     """Align every series in ``others`` onto ``reference`` by nearest timestamp.
 
     Returns ``(ref_values, columns)`` where ``ref_values`` is the reference

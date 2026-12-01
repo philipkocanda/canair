@@ -138,6 +138,9 @@ def run(args) -> int:
             for line in caveats:
                 messages.warning(line)
 
+    per_session = getattr(args, "per_session", False)
+    # Only the --against family and --per-session read the points of a series. The matrix
+    # joins them, so it takes them as columns, which hold a sample in 8 bytes.
     series, plens, fills = _gather_series(
         specs,
         since,
@@ -149,6 +152,7 @@ def run(args) -> int:
         args.bits,
         fill,
         args.join_tol,
+        columns=not (args.against or args.against_file or per_session),
     )
     if not series:
         messages.error("no time-aligned signals found in scope")
@@ -158,7 +162,6 @@ def run(args) -> int:
     if fill_line and not args.json:
         print(f"  {ansi.DIM}{fill_line}{ansi.RESET}\n")
 
-    per_session = getattr(args, "per_session", False)
     if per_session:
         series = {k: detrend_by_session(v, args.session_gap) for k, v in series.items()}
         messages.note(

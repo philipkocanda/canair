@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Sequence
 
 CORRELATION_METHODS = ("pearson", "spearman")
 CATEGORICAL_METHODS = ("cramers_v", "mutual_info")
@@ -339,7 +340,7 @@ def r_lower_bound(r: float, n_eff: float, z: float = 1.96) -> float:
     return math.tanh(max(0.0, fisher - z / math.sqrt(n_eff - 3)))
 
 
-def is_trend_only(values: list[float], *, min_steps: int = 20, share: float = 0.95) -> bool:
+def is_trend_only(values: Sequence[float], *, min_steps: int = 20, share: float = 0.95) -> bool:
     """True when a series only ever moves one way: a counter, an odometer, a clock.
 
     Any series that drifts correlates with another one that drifts, so such a signal anchors

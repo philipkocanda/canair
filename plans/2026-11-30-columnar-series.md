@@ -1,15 +1,92 @@
 # Columnar series: one clock per PID, one array per signal
 
-Status: **proposed** (2026-11-30). Design note for item 12 of
-`plans/2026-11-30-analysis-speed-and-memory.md` (decision 3 of that plan). Nothing in `src/` or
-`tests/` changed. A person decides after reading this note. The prototype that produced the
-numbers lives outside the tree and is not committed.
+Status: **steps 1 and 2 built** (2026-12-01), see "Built". Steps 3 and 4 are open and wait for
+a need. Design note for item 12 of `plans/2026-11-30-analysis-speed-and-memory.md` (decision 3
+of that plan). The prototype that produced the numbers in "Measured" lived outside the tree and
+is not committed.
 
 **Answer.** Step (a) alone, dropping the points once a series is prepared, is not enough. It
 cuts the peak of `investigate uds BMS 2101 --bits` from 3.01 GB to 2.21 GB and makes the run
 5% slower. Step (b), one `array('d')` per signal over the clock the PID already holds, cuts the
 peak to 1.69 GB and the user time by 14%. Both steps print the same bytes as the tree today.
 Build (b), in the steps of "Path", and build the part of (a) that (b) needs on the way.
+
+## Built
+
+Steps 1 and 2 are one change. Step 1 on its own made every measured run slower, so there is no
+commit that holds it alone.
+
+- **`analysis/columns.py`** holds `pid_clock`, `byte_columns`, `bit_columns`, `param_columns` and
+  `signed_column`. Each returns what `prepare_series` of its point-form twin in
+  `analysis/cross_signal.py` (or `signal_range.signed_reading`) returns. The point builders stay
+  unchanged for the callers of step 3.
+- **The clock is sorted, not assumed sorted.** `pid_clock` sorts the timed rows with a stable
+  sort, as `prepare_series` does, so a PID whose captures are out of time order gives the same
+  series in either form.
+- **`PreparedSeries.values`** is a `Sequence[float]`: a list from `prepare_series`, an
+  `array('d')` from a column builder. `is_trend_only`, `_sub_stats` and `align_many` take a
+  sequence.
+- **Moved onto columns:** `investigate uds` (the target bytes and bits, the signed readings, the
+  anchors, the word candidates, `_driver_r`), the matrix of `correlate uds` (`_gather_series`
+  with `columns=True` when no `--against`, `--against-file` or `--per-session` is given;
+  `correlate_matrix` accepts either form) and `correlate uds --find-mirrors`
+  (`render.py::_print_cross_mirrors`), which the note did not list for step 2: it only prepares
+  and joins, so it moved with the matrix.
+- **Unchanged:** the `--against` family, `--per-session`, `--lag-scan`, `--control`,
+  `--promote`, `hunt`, `align`, `coverage`, `decode` and domain B, which still read points.
+
+### Choices made while building
+
+- **One change of order, on a PID with unsorted captures only.** `investigate` computed the
+  triage of a byte (entropy, lag-1) and the multi-byte words from the points in capture order.
+  It now reads the column, in time order. The two orders differ only when a PID's captures are
+  out of time order, which no PID in the bundled corpus is. Time order is the order the triage
+  means.
+- **The parser-build ceiling went from 659 to 660 modules.** `analysis/columns.py` is a new
+  module, and `investigate` and `correlate` import it at the top, so building the parser loads
+  it. Everything it imports loads already, so the cost is the module itself. Each alternative
+  broke another gate or the design: a deferred import raises `deferred_internal_imports`, and
+  `analysis/align.py` (931 lines) and `analysis/cross_signal.py` (890) are at their line
+  ceilings. **This raise needs the person's approval** (`AGENTS.md`, "Gates"). To undo it, move
+  the three imports into the functions with a `# deferred:` reason and raise that ceiling
+  instead.
+- **No `bytes` column.** As the note says, it would save 47 MB of 3 GB.
+
+### Checks
+
+- `tests/analysis/test_columns.py`: every builder equals `prepare_series` of its point twin,
+  field by field and in label order, under no fill, auto fill and a 5 s hold cap, on a sorted
+  and a shuffled PID that has held and unheld rows, frames of two lengths, a repeated instant,
+  an expression that fails on short frames and a signal name spelled twice. `correlate_matrix`
+  and `best_partners` return the same hits from either form. A full column shares the clock's
+  lists.
+- The same bytes on stdout and stderr as the tree before the change (`3aaed07c`), with `--until
+  2026-11-29`, for 15 commands: `investigate uds BMS 2101` (`--json`, `--bits --json`,
+  `--independent-of BMS:2101:SOC_BMS --json`), `investigate uds BMS --json`, `investigate uds
+  VCU 2101 --bits` (text), `correlate uds` (`--json`, `--bytes --json`, `--bits --json`,
+  `--find-mirrors --json`, `--find-mirrors --bits --json`, `--against BMS:2101:SOC_BMS --bytes
+  --json`, `--per-session --json`), `correlate uds BMS` (text), `captures uds --summary` and
+  `decode BMS 2101`.
+- The suite: 13,617 passed. 4 fail as on the tree before: the 3 AutoPID build checks the speed
+  plan names, and `test_utc_conversion.py::TestBundledCorpus`, whose expected row count
+  (48,696) predates the trim of the 2026-10-24 recording in `16bb4d0d` (47,992).
+
+Measured on the same machine as below, one run each, against the tree before the change. A
+second run of each, made while another canair process ran, was 1 to 4 s slower in both columns.
+
+| Command | Before | After |
+|---|---|---|
+| `investigate uds BMS 2101 --bits --json` | 31.2 s, 2.98 GB | 26.8 s, 1.67 GB |
+| `correlate uds --json` | 16.4 s, 1.31 GB | 15.3 s, 0.72 GB |
+| `correlate uds --bytes --json` | 29.7 s, 1.92 GB | 26.9 s, 0.79 GB |
+
+What is not verified: hardware weaker than this machine; Python versions other than 3.15.2; the
+time and memory of `correlate --find-mirrors --bits` (its output matches, but a timed run of the
+old tree did not finish within two hours on a loaded machine, so I stopped it); the other
+bundled profiles.
+
+What is next: nothing until a person needs steps 3 or 4. The next memory saving is the loader
+(0.67 GB) and the deviation lists of `best_partners` (0.64 GB), which are separate items.
 
 ## Measured
 

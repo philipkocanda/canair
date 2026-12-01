@@ -12,6 +12,7 @@ from canair.analysis.align import (
     load_signal_captures,
     payload_lengths,
 )
+from canair.analysis.columns import bit_columns, byte_columns, param_columns
 from canair.analysis.cross_signal import (
     build_bit_series,
     build_byte_series,
@@ -51,7 +52,18 @@ def _scope_keep_flags(specs, since, until, state, label, entries) -> tuple[bool,
 
 
 def _gather_series(
-    specs, since, until, state, label, entries, want_bytes, want_bits=False, fill=None, tol_s=0.0
+    specs,
+    since,
+    until,
+    state,
+    label,
+    entries,
+    want_bytes,
+    want_bits=False,
+    fill=None,
+    tol_s=0.0,
+    *,
+    columns=False,
 ):
     """Build all signal series (params + optionally varying bytes/bits) for specs.
 
@@ -60,6 +72,9 @@ def _gather_series(
     resolve a WiCAN offset against the right frame layout (see
     notation.relabel_signal); ``fills`` names which PIDs contribute forward-filled
     run-length values, for the report header.
+
+    ``columns`` returns each series prepared, in the column form of
+    :mod:`canair.analysis.columns`, for a caller that only joins them.
     """
 
     loaded = load_signal_captures(
@@ -73,15 +88,19 @@ def _gather_series(
         profile=active(),
     )
     ecu_index = build_ecu_index(load_pids(profile=active()))
+    if columns:
+        params_of, bytes_of, bits_of = param_columns, byte_columns, bit_columns
+    else:
+        params_of, bytes_of, bits_of = build_param_series, build_byte_series, build_bit_series
     series: dict = {}
     for (ecu, pid), lp in loaded.items():
         if not lp.captures:
             continue
         params = ecu_index.get(ecu, {}).get("pids", {}).get(pid, {}).get("parameters", {})
-        series.update(build_param_series(lp, params, fill=fill))
+        series.update(params_of(lp, params, fill=fill))
         if want_bytes:
-            series.update(build_byte_series(lp, fill=fill))
+            series.update(bytes_of(lp, fill=fill))
         if want_bits:
-            series.update(build_bit_series(lp, fill=fill))
+            series.update(bits_of(lp, fill=fill))
     fills = fill_summaries(loaded.values(), fill, tol_s) if fill is not None else []
     return series, payload_lengths(loaded), fills

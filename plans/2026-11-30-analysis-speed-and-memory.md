@@ -1,9 +1,9 @@
 # Analysis commands: processor time and memory
 
-Status: **in progress** (2026-11-30): groups 1 to 5, items 7, 9, 15, 16 and 17 are built, see
-"Built". Open: item 12 (columnar series). Decision 3 was answered "measure first"; the numbers
-are in "Item 12: what the series hold", and the design note is
-`plans/2026-11-30-columnar-series.md`. The build decision is open.
+Status: **in progress** (2026-12-01): groups 1 to 5, items 7, 9, 15, 16 and 17 are built, see
+"Built". Item 12 (columnar series) is built for `investigate uds` and the `correlate uds` matrix
+and mirrors, as steps 1 and 2 of its design note, `plans/2026-11-30-columnar-series.md`. Its
+steps 3 and 4 are open and wait for a need.
 Written from a profiling pass over the offline analysis commands on
 `profiles/hyundai-ioniq-ae-ev/`. Read-only. No profile data changed and nothing was sent to the
 car. The reason for the pass: the commands run slowly on less powerful hardware.
@@ -157,7 +157,7 @@ What is not verified: `hunt`, `align` and `decode --corr` over the full store (o
 covers `files_in_window`, not a real overlay); hardware weaker than this machine; and the
 `investigate can` and `correlate can` paths (domain B), which `tie_value` also touches.
 
-What is next: decide on item 12 from `plans/2026-11-30-columnar-series.md`; plumb `window` into
+What is next: item 12 is built, see `plans/2026-11-30-columnar-series.md`; plumb `window` into
 `coverage` if a scoped run of it matters.
 
 ### Item 15: the YAML loader in `canair --version` (`4edd8a75`)
@@ -247,7 +247,7 @@ What is not verified: hardware weaker than this machine; a layered profile with 
 What is next: `canair ecu <name> pids` still loads every row to find the latest capture of each
 PID (1.5 s). It can pass `pairs=` for the ECU's defined PIDs.
 
-### Item 12: what the series hold (measured, not built)
+### Item 12: what the series hold (measured; built in `plans/2026-11-30-columnar-series.md`)
 
 `investigate uds BMS 2101 --bits --until 2026-11-29`, counted when `best_partners` starts:
 
@@ -502,7 +502,7 @@ capture-clock plan" says otherwise.
 | 4 | 10, 11, and the `slots=True` step of 12 | **done**, `db315787` | Small, identical output, and independent of the capture-clock plan. | Group 1 |
 | 5 | 13 | **done**, `f5fbb9b1` | The only item that changes report values. | Group 1, and stage 3 of the capture-clock plan |
 | 6 | 9, then 7 | **done** (9 in clock stage 1, 7 in `4b8728d0`) | Both rest on the session clock of `plans/2026-11-30-utc-capture-clock.md`. | That plan, stage 1 for item 9 and stage 3 for item 7 |
-| 7 | 12 | measured, build open | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
+| 7 | 12 | **done**, steps 1 and 2 of `plans/2026-11-30-columnar-series.md` | It changes the type that the series functions exchange. | Group 6, decision 3, a design note |
 | Any time | 15 | **done**, `4edd8a75` | It touches only the version output and the docs. | – |
 | Any time | 16, 17 | **done**, `7c62c053` | The loader keeps its rows, and a count path beside it shares its walk of the store. | Group 6 |
 
@@ -539,7 +539,7 @@ The sequence from here:
 | 3 | Clock plan, stages 2 and 3 (**done**) | The new format, then the migration of the bundled profiles. |
 | 4 | Item 7, and group 5 (item 13) (**done**) | Item 7 skips files by date, so it needs the file rule that stage 3 settles. Item 13 changes report values, so it goes after the clock work that needs identical reports. Build it as its own commit. |
 | 5 | Clock plan, stage 4 | It is independent of this plan. Build it at any point after stage 3. |
-| 6 | Measure `investigate --bits` again, then decide on group 7 (open) | By then the clock holds one instant per capture, which is the first half of item 12. |
+| 6 | Measure `investigate --bits` again, then decide on group 7 (**done**) | By then the clock holds one instant per capture, which is the first half of item 12. |
 
 Rules that keep the two plans from disturbing each other:
 
@@ -631,7 +631,9 @@ Each check uses the bundled profile and the corpus as of 2026-11-29.
    `ca982dfc`: shared lists, guarded by `tests/contracts/test_shared_row_values.py`.
 3. Item 12: is the columnar refactor wanted, or is `slots=True` enough for now? **Answered
    2026-11-30: measure first.** The numbers are in "Item 12: what the series hold", and the
-   measured prototype and the recommendation are in `plans/2026-11-30-columnar-series.md`: build
-   its steps 1 and 2 (columns for the matrix path), not step 1 alone. The build decision is open.
+   measured prototype and the recommendation are in `plans/2026-11-30-columnar-series.md`.
+   Decided 2026-12-01 (the person delegated it): build its steps 1 and 2 as one change, not step
+   1 alone. Built, see that note's "Built". Its new module raised the parser-build ceiling from
+   659 to 660, which still needs the person's approval.
 4. ~~Item 15: a line in the build information, a note on stderr, or the docs only?~~ Decided
    2026-11-30: a line in `canair --version` plus the install page. Built in `4edd8a75`.

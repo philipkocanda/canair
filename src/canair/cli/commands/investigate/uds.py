@@ -11,23 +11,18 @@ import json as _json
 import sys
 
 from canair.analysis.align import (
+    PreparedSeries,
     discover_signal_specs,
     load_reference_file,
     load_signal_captures,
     prepare_series,
 )
-from canair.analysis.cross_signal import (
-    build_bit_series,
-    build_byte_series,
-    build_param_series,
-    load_ref,
-    physical_scan,
-)
+from canair.analysis.columns import bit_columns, byte_columns, param_columns, signed_column
 from canair.analysis.cross_signal import byte_state_buckets as _byte_state_buckets
+from canair.analysis.cross_signal import load_ref, physical_scan
 from canair.analysis.fill import forced_hold_warning
 from canair.analysis.physical.bands import resolve_physical_bands
 from canair.analysis.physical.unit_guess import resolve_unit_candidates
-from canair.analysis.signal_range import signed_reading
 from canair.analysis.stats import is_trend_only, tie_value
 from canair.analysis.triage import detect_words, triage_byte
 from canair.captures.dates import scope_window
@@ -162,7 +157,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
         warn_analysis(forced)
 
     # Target byte series (min_distinct=2 so near-binary relay bytes count).
-    target = build_byte_series(lp, min_distinct=2, fill=fill)
+    target = byte_columns(lp, min_distinct=2, fill=fill)
 
     # Which offsets/bits are already mapped by a defined param, and at what confidence.
     ecu_index = build_ecu_index(load_pids(profile=active()))
@@ -226,7 +221,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
             return 1
 
     # Anchor signals: every param on the OTHER co-polled ECU/PIDs in scope.
-    anchors: dict[str, list] = {}
+    anchors: dict[str, PreparedSeries] = {}
     anchor_units: dict[str, str | None] = {}
     fills = fill_summaries([lp], fill, args.join_tol)
     other_specs = [
@@ -256,7 +251,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
             if not alp.captures:
                 continue
             aparams = ecu_index.get(aecu, {}).get("pids", {}).get(apid, {}).get("parameters", {})
-            built = build_param_series(alp, aparams, fill=fill)
+            built = param_columns(alp, aparams, fill=fill)
             anchors.update(built)
             for name in built:
                 anchor_units[name] = aparams.get(name.rsplit(":", 1)[1], {}).get("unit")
@@ -265,10 +260,7 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
         # the few where it happened to be re-polled.
         fills.extend(fill_summaries(aloaded.values(), fill, args.join_tol))
 
-    # Prepare anchor + driver series ONCE (sort + flatten to float epoch arrays);
-    # _driver_r is called per target byte/bit, so re-preparing the driver inside it
-    # would re-sort it for every byte.
-    anchors_prepared = {label: prepare_series(s) for label, s in anchors.items()}
+    anchors_prepared = dict(anchors)
     # A signal that only ever moves one way (a counter, an odometer) matches any drifting byte.
     trends = [label for label, ps in anchors_prepared.items() if is_trend_only(ps.values)]
     for label in trends:
@@ -277,21 +269,24 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
         messages.note(
             f"{len(trends)} counter-like signal(s) skipped as anchors (they only rise or fall)"
         )
+    # Prepare the driver once: _driver_r is called per target byte/bit, so re-preparing it
+    # there would re-sort it for every byte.
     driver_prepared = prepare_series(driver_series) if driver_series is not None else None
 
-    bit_target = build_bit_series(lp, fill=fill) if args.bits else {}
-    triage = {key: triage_byte([int(tp.value) for tp in series]) for key, series in target.items()}
+    bit_target = bit_columns(lp, fill=fill) if args.bits else {}
+    triage = {key: triage_byte([int(v) for v in series.values]) for key, series in target.items()}
     # A flag byte or a counter has no sign to find.
     signed_target = {
         key: sig
         for key, series in target.items()
-        if triage[key].kind == "continuous" and (sig := signed_reading(series)) is not None
+        if triage[key].kind == "continuous" and (sig := signed_column(series)) is not None
     }
     # One call for every byte, signed byte and bit: they share clocks, so the joins are shared.
     best_by_key = best_anchors(
         {
-            **{k: prepare_series(s) for k, s in {**target, **bit_target}.items()},
-            **{f"{k}:signed": prepare_series(s) for k, s in signed_target.items()},
+            **target,
+            **bit_target,
+            **{f"{k}:signed": s for k, s in signed_target.items()},
         },
         anchors_prepared,
         args.join_tol,
@@ -336,8 +331,8 @@ def _run_single(ecu: str, pid: str, args, since, until, fill, entries) -> int:
     # so a near-constant hi byte isn't dropped and consecutive columns are truly
     # ISO-TP-adjacent (PCI-straddling pairs included, filter gaps excluded).
     word_cols = [
-        (int(k.rsplit(":B", 1)[1]), [int(tp.value) for tp in s])
-        for k, s in build_byte_series(lp, min_distinct=1, fill=fill).items()
+        (int(k.rsplit(":B", 1)[1]), [int(v) for v in s.values])
+        for k, s in byte_columns(lp, min_distinct=1, fill=fill).items()
     ]
     # Keep only pairs that render to a real adjacent word expression (drops any
     # non-adjacent pair rather than emit a misleading [Bhi:Blo] spanning a gap).

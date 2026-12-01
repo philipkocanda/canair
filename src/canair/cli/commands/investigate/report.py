@@ -14,10 +14,8 @@ from typing import NamedTuple
 
 from canair.analysis.align import (
     PreparedSeries,
-    TimePoint,
     join_indices,
     join_prepared,
-    prepare_series,
 )
 from canair.analysis.corrmatrix import best_partners
 from canair.analysis.cross_signal import correlation, discriminability, linear_fit, sniff_unit
@@ -215,7 +213,7 @@ def anchor_fields(hits: list[AnchorHit]) -> dict:
 
 
 def _driver_r(
-    series: list[TimePoint],
+    series: PreparedSeries,
     driver_prepared: PreparedSeries | None,
     tol: float,
     min_n: int,
@@ -226,7 +224,7 @@ def _driver_r(
     """
     if driver_prepared is None:
         return None
-    xs, ys, n = join_prepared(driver_prepared, prepare_series(series), tol_s=tol)
+    xs, ys, n = join_prepared(driver_prepared, series, tol_s=tol)
     if n < min_n:
         return None
     return correlation(xs, ys)

@@ -15,6 +15,7 @@ import json as _json
 import sys
 
 from canair.analysis.align import (
+    PreparedSeries,
     TimePoint,
     join_prepared,
     load_signal_captures,
@@ -22,7 +23,7 @@ from canair.analysis.align import (
     prepare_series,
     series_time_ranges_disjoint,
 )
-from canair.analysis.cross_signal import build_bit_series, build_byte_series, build_param_series
+from canair.analysis.columns import bit_columns, byte_columns, param_columns
 from canair.analysis.mirrors import EDGE_SHARE_LOW, find_series_mirrors
 from canair.analysis.stats import format_coefficient
 from canair.captures.dates import entry_epoch
@@ -174,7 +175,7 @@ def _print_cross_mirrors(specs, since, until, entries, args, notation=ByteNotati
     # each needs its own frame layout to render a correct non-WiCAN label.
     plens = payload_lengths(loaded)
     ecu_index = build_ecu_index(load_pids(profile=active()))
-    series: dict[str, list[TimePoint]] = {}
+    prepared: dict[str, PreparedSeries] = {}
     for (ecu, pid), lp in loaded.items():
         if not lp.captures:
             continue
@@ -183,15 +184,14 @@ def _print_cross_mirrors(specs, since, until, entries, args, notation=ByteNotati
         # another (AAF:2181:B19 - 100 is the OBC's temperature), which a
         # bytes-only sweep can never report.
         params = ecu_index.get(ecu, {}).get("pids", {}).get(pid, {}).get("parameters", {})
-        series.update(build_param_series(lp, params, fill=fill))
-        series.update(build_byte_series(lp, min_distinct=2, fill=fill))
+        prepared.update(param_columns(lp, params, fill=fill))
+        prepared.update(byte_columns(lp, min_distinct=2, fill=fill))
         if args.bits:
-            series.update(build_bit_series(lp, fill=fill))
+            prepared.update(bit_columns(lp, fill=fill))
 
     def same_pid(a: str, b: str) -> bool:
         return a.split(":")[:2] == b.split(":")[:2]
 
-    prepared = {name: prepare_series(s) for name, s in series.items()}
     mirrors = find_series_mirrors(
         prepared,
         tol_s=args.join_tol,

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import math
 import operator
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -137,7 +138,7 @@ class _SubStats:
 
 
 def _sub_stats(
-    values: list[float], idx: list[int], *, ranked: bool, lag1: bool = False
+    values: Sequence[float], idx: list[int], *, ranked: bool, lag1: bool = False
 ) -> _SubStats | None:
     """Reduce one signal's joined sub-vector to ``(deviations, sum-of-squares)``.
 
@@ -210,7 +211,7 @@ def _pairs_between(
 
 
 def correlate_matrix(
-    series: dict[str, list[TimePoint]],
+    series: Mapping[str, list[TimePoint] | PreparedSeries],
     *,
     tol_s: float = DEFAULT_JOIN_TOL_S,
     min_r: float = 0.6,
@@ -236,7 +237,7 @@ def correlate_matrix(
     # Prepare each series once (sort + flatten to float epoch arrays), then bucket
     # by the exact timestamp vector: the join is a property of the clock alone, so
     # every signal in a bucket shares one join with every other bucket.
-    prepared = {name: prepare_series(series[name]) for name in names}
+    prepared = {name: _prepared(series[name]) for name in names}
     order = {name: i for i, name in enumerate(names)}
     buckets = _bucket(prepared)
     # Every clock stays in the sweep. The old ``len(ts) >= min_n`` prune here read
@@ -434,6 +435,10 @@ def best_partners(
         t: sorted(ps, key=lambda p: (-tie_value(p.score), order[p.label]))[:top]
         for t, ps in found.items()
     }
+
+
+def _prepared(series: list[TimePoint] | PreparedSeries) -> PreparedSeries:
+    return series if isinstance(series, PreparedSeries) else prepare_series(series)
 
 
 def _bucket(series: dict[str, PreparedSeries]) -> dict[_Clock, list[str]]:
