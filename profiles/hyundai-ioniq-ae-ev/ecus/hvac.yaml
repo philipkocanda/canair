@@ -1751,6 +1751,22 @@ HVAC:
       capture_protocol: >-
         uv run canair --profile hyundai-ioniq-ae-ev monitor HVAC:220100,2201A1,2201A2 --save
         --keep-all --interval 1 --label 'HVAC A2 evaporator sensor' --state READY
+    - type: decode
+      target: 2201A4/A5/A6 snapshot vs live-page behavior
+      status: captured
+      priority: P3
+      vehicle_states: [READY]
+      created: "2026-12-01"
+      updated: "2026-12-01"
+      what_to_test:
+        - Do they stay stable within a cycle and roll at its boundary?
+        - Do A4/A5/A6 differ beyond the echoed DID, or alias live HVAC pages?
+      capture_protocol: >-
+        With user approval for live reads, save paired captures of
+        HVAC:2201A4,2201A5,2201A6,220100,2201A3 and VCU:2102 during a known HVAC run, after HVAC
+        stops, and in the next READY cycle. Compare payloads at matched times: a 21F2-like record
+        should stay stable within the cycle and roll at a boundary; a live alias should track
+        220100/2201A3 or HVAC controls. Use --save, --label, --state and --notes on each run.
   # Meanings, causes, thresholds and fail-safes are from the Ioniq Electric 2017 service manual,
   # Air Conditioning System chapter. The manual checks every code only with the ignition on.
   # "Listed as" gives the manual's code with its failure-type byte (B1285-77). The key is the
