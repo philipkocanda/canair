@@ -91,6 +91,13 @@ class LinkEventTracker:
         """Whether a disconnect is open."""
         return self.is_open(DISCONNECT)
 
+    def gap_seconds(self) -> float | None:
+        """How long the open disconnect has lasted so far, or None when none is open."""
+        ev = self._open.get((DISCONNECT, None, None))
+        if ev is None:
+            return None
+        return (self._clock() - ev.started).total_seconds()
+
     def is_open(self, kind: str, ecu: str | None = None, pid: str | None = None) -> bool:
         return (kind, ecu, pid) in self._open
 
@@ -228,6 +235,15 @@ class LinkEventTracker:
         self._open.clear()
         for key, ev in still:
             self._start(key, ev.kind, now, pids=ev.pids, **ev.fields)
+
+    def end_gap(self) -> None:
+        """Close the open disconnect now, in the current journal.
+
+        Called before a long gap splits the recording: the closing session keeps the gap up
+        to its end, and the next session starts after it, so :meth:`segment_rotated` has no
+        disconnect to restate there.
+        """
+        self._close((DISCONNECT, None, None), self._clock())
 
     # -- plumbing ----------------------------------------------------------------
 

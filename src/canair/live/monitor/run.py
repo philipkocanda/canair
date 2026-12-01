@@ -8,7 +8,8 @@ and drives either the Textual TUI (on a TTY) or the non-interactive poll loop
 
 Factored out of :mod:`canair.live.monitor.controller` so the controller class and the
 process-level driver (signal handling, the poll loop, the TTY/non-TTY branch,
-journal reconcile) are separate concerns. Callers import ``mode_monitor`` from here.
+journal reconcile) are separate concerns. Callers import ``mode_monitor`` from here, and the
+TUI's poll loop :func:`resume_after_drop`.
 """
 
 from __future__ import annotations
@@ -19,10 +20,12 @@ import signal
 import sys
 from typing import TYPE_CHECKING
 
+from canair.config.transport import new_session_after
 from canair.core.stop_signals import graceful_stop
 from canair.profile.model import Profile
 from canair.render import messages
 from canair.render.console import console, escape
+from canair.render.formatting import duration_text
 from canair.render.glyphs import FAIL
 
 from ...states.tokens import parse_states
@@ -31,7 +34,7 @@ from .options import MonitorOptions
 from .record_write import open_journal
 
 if TYPE_CHECKING:
-    from .reconnect import Reconnector
+    from .reconnect import NoticeFn, Reconnector, StopFn
 
 
 async def _monitor_noninteractive(controller: MonitorController) -> None:
@@ -57,10 +60,15 @@ async def _monitor_noninteractive(controller: MonitorController) -> None:
             while not stop_flag["v"] and not controller.disconnected:
                 await controller.poll_once()
                 if controller.disconnected:
-                    # Try to re-home the dropped session (auto-failover / --wait)
-                    # instead of exiting; the --save journal keeps recording across
-                    # the gap since the controller (and its journal) is preserved.
-                    if not await _attempt_reconnect(controller, stop_flag, _notice):
+                    # Re-home the dropped session (auto-failover / --wait) instead of
+                    # exiting. The --save journal keeps recording across a short gap;
+                    # a long one starts a new session.
+                    if not await resume_after_drop(
+                        controller,
+                        stop=lambda: stop_flag["v"],
+                        notice=_notice,
+                        announce=_notice,
+                    ):
                         return
                     continue
                 remaining = controller.seconds_until_due()
@@ -72,33 +80,63 @@ async def _monitor_noninteractive(controller: MonitorController) -> None:
             signal.signal(signal.SIGINT, old_int)
 
 
-async def _attempt_reconnect(controller: MonitorController, stop_flag: dict, notice) -> bool:
-    """Re-home a dropped monitor session; return True to resume, False to stop.
+async def resume_after_drop(
+    controller: MonitorController, *, stop: StopFn, notice: NoticeFn, announce: NoticeFn
+) -> bool:
+    """Re-home a dropped session; True to resume polling, False to stop.
 
-    Returns False when there is no reconnector, when the bounded window expired
-    (leaving :attr:`disconnected` set so ``mode_monitor`` reports the drop), or
-    when the user stopped during the attempt (clearing :attr:`disconnected` so
-    the run ends cleanly rather than as a failure).
+    Both poll loops call this (the one above and the TUI's), so a drop is handled the same
+    way on and off a TTY. ``notice`` gets the reconnector's progress lines (possibly off
+    the main thread), ``announce`` the report of a recording split
+    (:func:`split_if_long_gap`). Returns False when there is no reconnector, when the
+    bounded window expired (leaving ``disconnected`` set so ``mode_monitor`` reports the
+    drop), or when the user stopped during the attempt (clearing ``disconnected`` so the run
+    ends cleanly rather than as a failure).
     """
     if controller.reconnect is None:
         return False
     controller.reconnecting = True
-    notice("⟳ connection dropped — reconnecting…")
+    notice("connection dropped — reconnecting…")
     try:
         ok = await controller.reconnect(
-            controller,
-            controller.session_steps,
-            stop=lambda: stop_flag["v"],
-            notice=notice,
+            controller, controller.session_steps, stop=stop, notice=notice
         )
     finally:
         controller.reconnecting = False
-    if ok:
-        return True
-    if stop_flag["v"]:
-        # User stopped mid-reconnect: a deliberate stop, not a failure.
-        controller.disconnected = False
-    return False
+    if not ok:
+        if stop():
+            controller.disconnected = False  # a deliberate stop, not a failure
+        return False
+    message = split_if_long_gap(controller)
+    if message:
+        announce(message)
+    return True
+
+
+def split_if_long_gap(controller: MonitorController) -> str | None:
+    """Start a new recording when the gap a reconnect just ended was long.
+
+    A short gap continues the ``--save`` session, whose ``link_events`` record it. A gap of
+    at least ``transport.new_session_after`` is a different recording (the car slept, the
+    device was parked): close the session at the gap and start the next, as ``n`` does. The
+    gap runs from the last coherent answer before the drop to now, the span of the open
+    ``disconnect``. Runs before the next poll, so no payload from after the gap lands in
+    the closing session. The new session keeps the label and notes, and the states when the
+    user set them; otherwise it back-fills from what it observes.
+
+    Returns the notice to show, or None when the session continues.
+    """
+    threshold = new_session_after()
+    gap = controller.link_events.gap_seconds()
+    recorder = controller.recorder
+    if threshold is None or gap is None or gap < threshold or recorder.journal is None:
+        return None
+    controller.link_events.end_gap()
+    states = list(recorder.session_states) if recorder.state_explicit else None
+    recorder.new_segment(recorder.session_label, states, recorder.session_notes)
+    written = recorder.segments[-1]["written"] if recorder.segments else None
+    saved = f"saved the previous session to {written}" if written else "nothing to save"
+    return f"gap of {duration_text(gap)} — {saved}, recording a new session"
 
 
 async def _release_actuators(controller: MonitorController) -> None:

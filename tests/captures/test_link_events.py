@@ -281,6 +281,29 @@ class TestTracker:
         tracker.answered(_at(40).timestamp())
         assert second.rows[-1] == ("end", 2, _at(40))
 
+    def test_gap_seconds_runs_from_the_last_answer(self):
+        tracker, _journal, clock = self._tracker()
+        assert tracker.gap_seconds() is None
+        tracker.answered(_at(5).timestamp())
+        tracker.disconnected("error")
+        clock.at = _at(65)
+        assert tracker.gap_seconds() == 60.0
+
+    def test_end_gap_closes_it_and_rotation_does_not_restate_it(self):
+        first, second = _ListJournal(), _ListJournal()
+        current = {"j": first}
+        clock = _Clock(_at(30))
+        tracker = LinkEventTracker(lambda: current["j"], clock=clock)
+        tracker.paused(True)
+        tracker.disconnected("error")
+        clock.at = _at(400)
+        tracker.end_gap()
+        current["j"] = second
+        tracker.segment_rotated()
+        assert first.rows[-1] == ("end", 2, _at(400))
+        assert [s["kind"] for s in second.scopes] == ["paused"]
+        assert tracker.gap_seconds() is None
+
     def test_resyncs_are_instants_with_a_count_only_when_several(self):
         tracker, journal, _clock = self._tracker(now=_at(3))
         tracker.resynced(0)
@@ -348,7 +371,7 @@ class TestSegmentRotation:
         rec.new_segment("seg2", None, None)
         first = capture_io.load_capture_file(next(tmp_path.glob("*.json")))["sessions"][0]
         assert first["link_events"][0]["kind"] == "disconnect"
-        assert "until" not in first["link_events"][0]
+        assert "until_ms" not in first["link_events"][0]
         rows = [json.loads(x) for x in rec.journal.path.read_text().splitlines()]
         assert [r["type"] for r in rows] == ["meta", "event"]
 

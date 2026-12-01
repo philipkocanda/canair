@@ -108,6 +108,12 @@ continues on the same journal. The `link_events` of the session record the gap a
 `transport.reconnect_max_wait` (default 60 s) bounds this recovery. With `--wait`, canair retries
 forever.
 
+A long gap is a different recording: the car slept, or the device was parked. When the data gap
+reaches `transport.new_session_after` (default 300 s), canair saves the current session and
+records a new one with the same label and notes, as the `n` key does. Without `--wait`, this
+happens only when the poll cycles that got no answer before the drop push the gap past the
+threshold.
+
 **The link stays open but stops being useful.** This failure is subtler. A half-open socket keeps
 accepting writes. A desynchronised ELM327 pipe keeps returning well-formed replies to the
 *previous* request, forever. Nothing raises an error, so nothing would trigger a reconnect.
@@ -197,6 +203,7 @@ annotated reference.
 |---|---|---|
 | `connect_timeout` | `5.0` | canair pays this once per fallback candidate. A cellular radio can need 1-2 s to wake up before the SYN packet leaves. A value that is too short declares a live device dead. |
 | `reconnect_max_wait` | `60.0` | Bounded mid-session reconnect window. Sized for a cell handover or VPN re-key. `--wait` makes it unbounded. |
+| `new_session_after` | `300.0` | A `monitor --save` reconnect after a data gap at least this long starts a new capture session. A shorter gap continues the same one. `0` never splits. |
 | `ws_ping_interval` | `20.0` | WebSocket keepalive, so a dead `wican-ws` link raises an error and does not go quiet. Lower it on a flaky link. `0` disables it. |
 | `stale_cycles_before_reconnect` | `3` | Correctness backstop. It is a cycle count and not a duration, so it scales with your poll rate. `0` disables it. |
 | `expected_responses` | `true` | ELM327 transports only, and the biggest per-read lever. It tells the adapter how many frames to expect, so the adapter stops waiting out `ATST` after the last one. Each read is ~4x faster. Leave it on. |

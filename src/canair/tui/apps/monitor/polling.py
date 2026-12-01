@@ -13,7 +13,9 @@ from textual.app import App
 
 from canair.core.eventlog import log_event, log_exception
 from canair.live.monitor.controller import MonitorController
+from canair.live.monitor.run import resume_after_drop
 from canair.transport.errors import transport_error_types
+from canair.tui.flash import Severity
 
 
 class PollingMixin:
@@ -32,6 +34,9 @@ class PollingMixin:
 
         def _refresh_body(self) -> None: ...
         def _update_status(self) -> None: ...
+        def _flash(
+            self, msg: str, severity: Severity = "info", secs: float | None = None
+        ) -> None: ...
 
     def _note_pause(self, on: bool) -> None:
         """Record that polling actually stopped (``on``) or resumed.
@@ -97,22 +102,10 @@ class PollingMixin:
         reports the drop; a user quit during the attempt clears it for a clean stop.
         """
         c = self.controller
-        reconnect = getattr(c, "reconnect", None)
-        if reconnect is None:
-            return False
 
         def _notice(msg: str) -> None:  # thread-safe: plain attribute write
             c.reconnect_note = msg
 
-        c.reconnecting = True
-        c.reconnect_note = "connection dropped — reconnecting…"
-        self._update_status()
-        try:
-            ok = await reconnect(
-                c, getattr(c, "session_steps", None), stop=lambda: self._stopping, notice=_notice
-            )
-        finally:
-            c.reconnecting = False
-        if not ok and self._stopping:
-            c.disconnected = False  # deliberate stop, not a failure
-        return ok
+        return await resume_after_drop(
+            c, stop=lambda: self._stopping, notice=_notice, announce=self._flash
+        )

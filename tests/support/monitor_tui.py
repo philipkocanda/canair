@@ -165,6 +165,9 @@ class FakeController:
         self.renderer = FakeRenderer(self)
         self.keep_mode = keep_mode
         self.disconnected = False
+        self.reconnect = None  # no reconnector: a drop ends the run
+        self.reconnecting = False
+        self.reconnect_note = ""
         self._n_lines = n_lines
         self._disconnect_after = disconnect_after
         self._query_label = query_label

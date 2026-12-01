@@ -116,6 +116,7 @@ transport:
   connect_timeout: 5.0             # seconds — per-device liveness probe
   fallback_order: [home, vpn, ap]  # optional; default = selected device, then the rest
   reconnect_max_wait: 60.0         # seconds — bounded mid-session reconnect window
+  new_session_after: 300.0         # seconds — a longer data gap starts a new --save session
 ```
 
 - canair always tries the explicitly selected device **first**. That is `--wican X`, else
@@ -140,7 +141,9 @@ transport:
 
 `canair monitor` recovers a session that drops **mid-run**. It probes the reachable
 **same-transport** devices again (raw↔raw, ws↔ws), reconnects, opens the sessions again and
-resumes. A `--save` recording continues, and the gap shows in the timestamps.
+resumes. A `--save` recording continues, and the gap shows in the timestamps. After a data gap of
+at least `transport.new_session_after` seconds (default `300.0`, `0` never splits), the recording
+is saved and a new session starts instead.
 `transport.reconnect_max_wait` limits this wait to that many seconds (default `60.0`). `--wait`
 retries **forever** (press Ctrl-C to stop).
 

@@ -16,6 +16,13 @@ from canair.config.file import load_config
 _DEFAULT_RECONNECT_MAX_WAIT = 60.0
 
 
+# A monitor reconnect after a data gap at least this long (seconds) starts a new capture
+# session instead of continuing the old one (`transport.new_session_after`; 0 never
+# splits). The same gap at which the analysis commands already split a recording
+# (analysis/align.py::DEFAULT_SESSION_GAP_S).
+_DEFAULT_NEW_SESSION_AFTER = 300.0
+
+
 # WebSocket keepalive ping interval/timeout (seconds) for the wican-ws terminal.
 # Without it a half-open link (a hotspot NAT timeout, a VPN re-key) never raises —
 # reads just time out forever and the monitor shows every signal as stale with no
@@ -65,6 +72,24 @@ def reconnect_max_wait() -> float:
     except (TypeError, ValueError):
         return _DEFAULT_RECONNECT_MAX_WAIT
     return value
+
+
+def new_session_after() -> float | None:
+    """Data gap (seconds) after which a monitor reconnect starts a new capture session.
+
+    Read from ``transport.new_session_after`` (default 300.0; ``0`` disables, returned as
+    ``None``). A shorter gap continues the same session, with the gap in its
+    ``link_events``. A negative or non-finite value falls back to the default.
+    """
+    raw_block = load_config().get("transport")
+    block = raw_block if isinstance(raw_block, dict) else {}
+    try:
+        value = float(block.get("new_session_after", _DEFAULT_NEW_SESSION_AFTER))
+    except (TypeError, ValueError):
+        return _DEFAULT_NEW_SESSION_AFTER
+    if not math.isfinite(value) or value < 0:
+        return _DEFAULT_NEW_SESSION_AFTER
+    return None if value == 0 else value
 
 
 def ws_ping_interval() -> float | None:

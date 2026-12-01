@@ -34,6 +34,7 @@ KNOWN_KEYS = (
     "transport.connect_timeout",
     "transport.fallback_order",
     "transport.reconnect_max_wait",
+    "transport.new_session_after",
     "transport.ws_ping_interval",
     "transport.stale_cycles_before_reconnect",
     "transport.expected_responses",

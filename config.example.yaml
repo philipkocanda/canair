@@ -163,6 +163,10 @@ default_wican: home
 #                              # `canair monitor` session (--wait retries forever).
 #                              # Sized for a mobile link: a cell handover or a VPN
 #                              # re-key is routinely out for tens of seconds.
+#   new_session_after: 300.0   # seconds — a `monitor --save` reconnect after a data
+#                              # gap at least this long saves the current capture
+#                              # session and starts a new one (0 never splits). A
+#                              # shorter gap continues the same session.
 #
 #   # Link-health watchdogs. Both exist because a session can stop being usable
 #   # without anything raising: a half-open socket keeps accepting writes, and a

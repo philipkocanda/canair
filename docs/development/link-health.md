@@ -38,12 +38,17 @@ request path or change the reconnect behavior of the monitor. The user-facing vi
 canair **re-homes** a session that drops mid-run instead of abandoning it. The monitor re-probes
 the reachable devices of the **same transport** (raw to raw, ws to ws). Only the initial connect
 crosses transports. The monitor then rebuilds the client, re-opens the sessions and resumes. A
-`--save` recording continues on the same journal.
+`--save` recording continues on the same journal after a short gap. After a gap of at least
+`transport.new_session_after` (default 300 s), the recorder closes the session at the gap and
+starts a new one, as the `n` key does.
 
 - The window is `transport.reconnect_max_wait` (default 60 s). `--wait` removes the bound.
 - The mechanism is `live/monitor/reconnect.py`. The per-transport "connect to this candidate"
   closures are `cli/live/connect.py::build_elm_reconnector` and
   `live/monitor/raw_run.py::build_raw_reconnector`.
+- Both poll loops (the TUI and the non-interactive loop) re-home through one function,
+  `live/monitor/run.py::resume_after_drop`, which also decides the split. The gap runs from
+  the last coherent answer to the reconnect, the span of the open `disconnect` event.
 - canair puts the gap into the `link_events` of the session (`captures/link_events.py`, written
   by `live/monitor/link_events.py`). The recorder also records pauses, silent electronic control
   units (ECUs), unpolled PIDs and backoff.

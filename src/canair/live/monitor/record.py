@@ -3,7 +3,8 @@
 :class:`MonitorRecorder` is the collaborator that owns the monitor's *durability*
 concern: per-cycle payload recording (frame accounting + display/`--save`
 history), the write-ahead capture journal, on-demand (`s`) saves, starting and rotating
-a recording (`n`), and the current segment's label/state/notes metadata.
+a recording (`n`, or a reconnect after a long gap: ``run.py::split_if_long_gap``), and the
+current segment's label/state/notes metadata.
 
 Factored out of :class:`canair.live.monitor.controller.MonitorController` (mirrors
 :class:`canair.live.monitor.raw_poller.MonitorRawPoller` and

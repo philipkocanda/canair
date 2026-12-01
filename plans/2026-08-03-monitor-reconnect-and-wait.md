@@ -42,7 +42,8 @@ Builds on `plans/2026-08-01-per-device-transport-and-fallback.md`.
   short bounded window then give up exactly as today. `--wait` makes both the
   initial connect *and* mid-session reconnect retry forever.
 - **`--save` continuity:** on reconnect, continue the *same* journal/session; the
-  gap is visible in the timestamps. (No new segment.)
+  gap is visible in the timestamps. (No new segment.) Superseded for gaps of
+  `transport.new_session_after` or longer by `plans/2026-12-01-new-session-after-long-gap.md`.
 - **`--wait` lives in the shared connection args** so all live commands inherit
   it (initial-connect wait). Mid-session reconnect is monitor-only (the poll
   loop); for other commands `--wait` only affects the initial connect.

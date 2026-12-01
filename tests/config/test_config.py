@@ -441,6 +441,23 @@ class TestDevicesAndFallbackConfig:
         _reset()
         assert config_transport.ws_ping_interval() == 20.0
 
+    def test_new_session_after_default_zero_and_bad(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+        from canair.config import file as config_file
+        from canair.config import transport as config_transport
+
+        _reset()
+        assert config_transport.new_session_after() == 300.0
+        config_file.set_config_key("transport.new_session_after", 90)
+        _reset()
+        assert config_transport.new_session_after() == 90.0
+        config_file.set_config_key("transport.new_session_after", 0)
+        _reset()
+        assert config_transport.new_session_after() is None
+        config_file.set_config_key("transport.new_session_after", -5)
+        _reset()
+        assert config_transport.new_session_after() == 300.0
+
     def test_stale_cycles_default(self, tmp_path, monkeypatch):
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
         from canair.config import transport as config_transport
