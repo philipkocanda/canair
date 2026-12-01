@@ -58,8 +58,13 @@ Mark a signal `--verified` only after you confirm that it holds up. Check three 
 
 ```bash
 canair decode MyECU 2101 --param SPEED_KMH --stats   # sane range/distribution?
-canair pids upsert-param MyECU 2101 SPEED_KMH "[B12]" --verified   # promote
+canair pids upsert-param MyECU 2101 SPEED_KMH --verified   # promote
 ```
+
+On an existing signal, `upsert-param` changes only the fields you give. You can omit the
+expression, and the command keeps the stored one. `--clear FIELD` removes a field from the signal.
+A removed `unit`, `min`, `max`, `source`, `source_links` or `verified` falls back to the default of
+the PID (see above).
 
 The discipline is: **read and capture freely, define conservatively.** Bad profiles spread when
 optimistic guesses become "fact".
@@ -76,6 +81,10 @@ canair pids rename-param MyECU 2101 OLD NEW   # rename a parameter (fields prese
 canair pids rm-param     MyECU 2101 NAME      # remove one parameter
 canair pids rm-pid       MyECU 22B002         # remove a whole PID (drops pids: if it was the last)
 ```
+
+`rename-param` and `rm-param` warn when a `when:` predicate in `vehicle_states.yaml`, or the
+`status_param` of an `iocontrol:` actuator, still names the old signal. Each warning prints the
+command that fixes the reference.
 
 If no `canair pids` subcommand covers a field you need, edit the file directly. Then run
 `canair validate pids` and [report the gap](../contributing/index.md).

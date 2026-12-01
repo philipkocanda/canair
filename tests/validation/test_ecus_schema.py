@@ -34,7 +34,7 @@ class TestPinnedVocabularies:
 
     def test_wake(self):
         from canair.ecus.wake import KNOWN_METHODS
-        from canair.yaml_edit.pids.params import WAKE_FIELD_ORDER
+        from canair.yaml_edit.pids.ecu_fields import WAKE_FIELD_ORDER
 
         assert set(DEFS["wake"]["properties"]["method"]["enum"]) == KNOWN_METHODS
         assert _props("wake") == WAKE_FIELD_ORDER

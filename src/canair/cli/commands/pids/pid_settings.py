@@ -10,9 +10,11 @@ from canair.cli.profile_context import active, target_profile
 from canair.core.edit_errors import EditError, translate
 from canair.ecus.pid_status import PID_STATUSES
 from canair.ecus.pids import INHERITED_PARAM_FIELDS
+from canair.ecus.response_frames import FIELD as FRAMES
 from canair.privacy.sensitive import profile_set
 from canair.render import ansi
 from canair.uds.support_map import MapDecl, SupportMapError
+from canair.variants.revisions import PID_OVERRIDE_FIELDS
 from canair.yaml_edit.echo import echo_edit
 from canair.yaml_edit.pids import (
     set_monitor_once,
@@ -28,7 +30,15 @@ from canair.yaml_edit.pids import (
     set_support_map,
 )
 
-from .common import ECU_HELP, PID_HELP, apply_in_scope, int_or_clear, words_verb
+from .common import (
+    ECU_HELP,
+    PID_HELP,
+    add_revision_arg,
+    apply_in_scope,
+    int_or_clear,
+    set_revision_fields,
+    words_verb,
+)
 
 
 def add_parsers(sub) -> None:
@@ -164,6 +174,7 @@ def add_parsers(sub) -> None:
         metavar="MS|clear",
         help="interval in milliseconds (int >= 1), or 'clear' to remove it (device default 5000)",
     )
+    add_revision_arg(spp, "period")
     add_edit_args(spp)
     spp.set_defaults(_pids_func=cmd_set_pid_period)
 
@@ -199,6 +210,7 @@ def add_parsers(sub) -> None:
         help="frame count (int >= 1), or 'clear' to remove it. Normally maintained "
         "automatically by the live commands once a count is confirmed on the wire",
     )
+    add_revision_arg(srf, "count")
     add_edit_args(srf)
     srf.set_defaults(_pids_func=cmd_set_response_frames)
 
@@ -222,6 +234,7 @@ def add_parsers(sub) -> None:
         nargs="?",
         help="New notes text (omit to clear the field)",
     )
+    add_revision_arg(spn, "notes")
     add_edit_args(spn)
     spn.set_defaults(_pids_func=cmd_set_pid_notes)
 
@@ -242,14 +255,15 @@ def add_parsers(sub) -> None:
     spd.add_argument("--unit", help="Unit every signal of the PID inherits")
     spd.add_argument("--min", help="Lowest plausible value every signal inherits")
     spd.add_argument("--max", help="Highest plausible value every signal inherits")
-    spd.add_argument(
+    ver = spd.add_mutually_exclusive_group()
+    ver.add_argument(
         "--verified",
         dest="verified",
         action="store_true",
         default=None,
         help="Every signal without its own setting counts as checked against the car",
     )
-    spd.add_argument(
+    ver.add_argument(
         "--unverified",
         dest="verified",
         action="store_false",
@@ -264,6 +278,7 @@ def add_parsers(sub) -> None:
         metavar="FIELD",
         help="Remove a PID-level default (repeatable): " + ", ".join(INHERITED_PARAM_FIELDS),
     )
+    add_revision_arg(spd, "verified, source and source_links")
     add_edit_args(spd)
     spd.set_defaults(_pids_func=cmd_set_pid_defaults)
 
@@ -387,6 +402,11 @@ def cmd_set_pid_period(args: argparse.Namespace) -> int:
     value = int_or_clear(args.value)
 
     state = "cleared (device default 5000)" if value is None else f"{value} ms"
+    if getattr(args, "revision", None):
+        if value is not None and value < 1:
+            raise EditError(f"period must be >= 1 ms, got {value}")
+        fields, clear = ({}, ["period"]) if value is None else ({"period": value}, [])
+        return set_revision_fields(args, fields, clear, f"period -> {state}")
     return run_edit(
         lambda: set_pid_period(
             args.ecu, args.pid, value, pids_dir=args.dir, profile=target_profile(args)
@@ -418,6 +438,11 @@ def cmd_set_response_frames(args: argparse.Namespace) -> int:
     value = int_or_clear(args.value)
 
     state = "cleared" if value is None else str(value)
+    if getattr(args, "revision", None):
+        if value is not None and value < 1:
+            raise EditError(f"response_frames must be >= 1, got {value}")
+        fields, clear = ({}, [FRAMES]) if value is None else ({FRAMES: value}, [])
+        return set_revision_fields(args, fields, clear, f"response_frames -> {state}")
     return run_edit(
         lambda: set_response_frames(
             args.ecu, args.pid, value, pids_dir=args.dir, profile=target_profile(args)
@@ -431,6 +456,10 @@ def cmd_set_pid_notes(args: argparse.Namespace) -> int:
     notes = args.value
 
     what = words_verb(notes)
+    if getattr(args, "revision", None):
+        text = " ".join((notes or "").split())
+        fields, clear = ({"notes": text}, []) if text else ({}, ["notes"])
+        return set_revision_fields(args, fields, clear, f"notes {what}")
     return run_edit(
         lambda: set_pid_notes(
             args.ecu, args.pid, notes, pids_dir=args.dir, profile=target_profile(args)
@@ -453,6 +482,13 @@ def cmd_set_pid_defaults(args: argparse.Namespace) -> int:
     clear = args.clear or []
 
     detail = ", ".join([*fields, *(f"-{c}" for c in clear)])
+    if getattr(args, "revision", None):
+        shared = [f for f in (*fields, *clear) if f not in PID_OVERRIDE_FIELDS]
+        if shared:
+            raise EditError(f"{', '.join(shared)} cannot differ by revision")
+        if not fields and not clear:
+            raise EditError("nothing to set: give a field or --clear")
+        return set_revision_fields(args, fields, clear, f"defaults: {detail}")
     return run_edit(
         lambda: set_pid_defaults(
             args.ecu, args.pid, fields, clear=clear, pids_dir=args.dir, profile=target_profile(args)

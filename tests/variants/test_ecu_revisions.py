@@ -711,6 +711,45 @@ class TestOverridesAndEvidence:
                     "--revision", "uds") == 0  # fmt: skip
         assert _vcu_doc(copy)["pids"]["21F0"]["parameters"]["NEW"]["revisions"] == ["uds"]
 
+    def test_upsert_param_revision_without_an_expression_and_clear(self, copy):
+        assert _run(copy, "pids", "upsert-param", "VCU", "21F0", "GEAR", "B5",
+                    "--revision", "uds", "--unit", "x") == 0  # fmt: skip
+        assert _run(copy, "pids", "upsert-param", "VCU", "21F0", "GEAR",
+                    "--revision", "uds", "--clear", "unit", "--verified") == 0  # fmt: skip
+        gear = _vcu_doc(copy)["pids"]["21F0"]["parameters"]["GEAR"]
+        assert gear["per_revision"] == {"uds": {"expression": "B5", "verified": True}}
+
+    def test_pid_fields_per_revision(self, copy):
+        assert _run(copy, "pids", "set-pid-period", "VCU", "21F0", "2000",
+                    "--revision", "uds") == 0  # fmt: skip
+        assert _run(copy, "pids", "set-pid-notes", "VCU", "21F0", "UDS page.",
+                    "--revision", "uds") == 0  # fmt: skip
+        assert _run(copy, "pids", "set-response-frames", "VCU", "21F0", "3",
+                    "--revision", "uds") == 0  # fmt: skip
+        assert _run(copy, "pids", "set-pid-defaults", "VCU", "21F0", "--verified",
+                    "--source", "manual", "--revision", "uds") == 0  # fmt: skip
+        pid = _vcu_doc(copy)["pids"]["21F0"]
+        assert pid["per_revision"] == {
+            "uds": {
+                "period": 2000,
+                "notes": "UDS page.",
+                "response_frames": 3,
+                "verified": True,
+                "source": "manual",
+            }
+        }
+        assert "period" not in pid and pid["notes"].startswith("Answered by both")
+        assert _run(copy, "pids", "set-pid-defaults", "VCU", "21F0", "--unit", "V",
+                    "--revision", "uds") != 0  # fmt: skip
+        for argv in (
+            ("set-pid-period", "VCU", "21F0", "clear"),
+            ("set-pid-notes", "VCU", "21F0"),
+            ("set-response-frames", "VCU", "21F0", "clear"),
+            ("set-pid-defaults", "VCU", "21F0", "--clear", "verified", "--clear", "source"),
+        ):
+            assert _run(copy, "pids", *argv, "--revision", "uds") == 0
+        assert "per_revision" not in _vcu_doc(copy)["pids"]["21F0"]
+
     def test_the_28kwh_ioniq_keeps_its_verified_and_counts(self):
         set_active("hyundai-ioniq-ae-ev", variant="28kwh")
         resolved = load_pids(profile=active())["ecus"]["BMS"]["pids"]

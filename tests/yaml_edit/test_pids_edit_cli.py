@@ -4,7 +4,7 @@ import argparse
 
 import pytest
 
-from canair.cli.commands.pids import ecu_facts, entries, pid_settings
+from canair.cli.commands.pids import ecu_facts, entries, pid_settings, upsert
 from canair.cli.commands.pids import parser as pids_parser
 from canair.cli.commands.pids import research as research_cmd
 from canair.core.edit_errors import EditError
@@ -348,7 +348,7 @@ def _upsert_args(pids_dir, *flags):
 def test_upsert_send_to_round_trips(pids_dir):
     import canair.core.yaml_io as yaml_io
 
-    assert entries.cmd_upsert_param(_upsert_args(pids_dir, "--send-to", "car/stream/power")) == 0
+    assert upsert.cmd_upsert_param(_upsert_args(pids_dir, "--send-to", "car/stream/power")) == 0
     doc = yaml_io.safe_load((pids_dir / "e.yaml").read_text())
     assert doc["TESTECU"]["pids"][2101]["parameters"]["POWER"]["send_to"] == "car/stream/power"
 
@@ -357,5 +357,35 @@ def test_upsert_reverts_an_invalid_send_to(pids_dir):
     fp = pids_dir / "e.yaml"
     original = fp.read_text()
     with pytest.raises(EditError, match="reverted"):
-        entries.cmd_upsert_param(_upsert_args(pids_dir, "--send-to", "car/#"))
+        upsert.cmd_upsert_param(_upsert_args(pids_dir, "--send-to", "car/#"))
     assert fp.read_text() == original
+
+
+def test_upsert_without_an_expression_changes_only_the_given_fields(pids_dir):
+    import canair.core.yaml_io as yaml_io
+
+    assert upsert.cmd_upsert_param(_upsert_args(pids_dir, "--unit", "kW", "--verified")) == 0
+    parser = argparse.ArgumentParser()
+    pids_parser.add_parser(parser.add_subparsers())
+    argv = ["pids", "upsert-param", "TESTECU", "2101", "POWER", "--clear", "unit"]
+    assert upsert.cmd_upsert_param(parser.parse_args([*argv, "--dir", str(pids_dir)])) == 0
+    doc = yaml_io.safe_load((pids_dir / "e.yaml").read_text())
+    assert doc["TESTECU"]["pids"][2101]["parameters"]["POWER"] == {
+        "expression": "B10",
+        "verified": True,
+    }
+
+
+def test_rm_param_warns_about_an_actuator_status(pids_dir, capsys):
+    fp = pids_dir / "e.yaml"
+    fp.write_text(
+        fp.read_text() + "  iocontrol:\n    BC01:\n      label: lamp\n      status_param: POWER\n"
+    )
+    assert upsert.cmd_upsert_param(_upsert_args(pids_dir)) == 0
+    args = argparse.Namespace(
+        ecu="TESTECU", pid="2101", name="POWER", dir=pids_dir, no_validate=True
+    )
+    assert entries.cmd_rm_param(args) == 0
+    err = capsys.readouterr()
+    out = err.out + err.err
+    assert "BC01" in out and "status_param" in out

@@ -60,7 +60,12 @@ doors locked and every door shut, `DOOR_STATUS` would render as
 
 `--value` and `--bit` are repeatable `KEY=LABEL` pairs. `KEY` may be decimal or `0x`-hex. If you
 omit `--type`, canair infers it. `--value` sets the type to `enum`. `--bit`, without `--value`,
-sets it to `bitmask`. If you pass both, `--value` wins and the type is `enum`.
+sets it to `bitmask`. If you pass both, `--value` wins and the type is `enum`. The pairs replace
+the whole map of an existing signal, so give every label each time. To label one more bit, repeat
+the labels it already has.
+
+To turn a typed signal back into a plain number, run `canair pids upsert-param ECU PID NAME
+--clear type`. The command also removes the `values:` or `bits:` map.
 
 You currently define `struct` signals (ordered `fields:`) in the YAML directly. Each sub-field is
 itself a typed mini-signal over the same payload.

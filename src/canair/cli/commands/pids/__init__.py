@@ -10,7 +10,8 @@ The subcommands and their flags are in ``canair pids --help``.
 
 The examples shown by ``--help`` are in :mod:`.epilog`. The kinds are declared by group:
 
-* :mod:`.entries` — a signal or a whole PID.
+* :mod:`.upsert` — ``upsert-param``: add a signal, or change some fields of one.
+* :mod:`.entries` — rename or remove a signal; add, rename or remove a whole PID.
 * :mod:`.research` — the ``research:`` entries.
 * :mod:`.pid_settings` — a PID's own fields (status, period, notes, defaults, support map).
 * :mod:`.migrate` — the one-time category migration.

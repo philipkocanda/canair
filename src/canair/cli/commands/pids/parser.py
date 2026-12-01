@@ -7,7 +7,7 @@ import argparse
 from canair.cli.profile_context import target_profile
 from canair.yaml_edit.memory import memory_pid_key
 
-from . import ecu_facts, entries, migrate, pid_settings, research
+from . import ecu_facts, entries, migrate, pid_settings, research, upsert
 from .epilog import EPILOG
 
 NAME = "pids"
@@ -24,6 +24,7 @@ def add_parser(subparsers) -> argparse.ArgumentParser:
         epilog=EPILOG,
     )
     sub = parser.add_subparsers(dest="pids_command", required=True)
+    upsert.add_parsers(sub)
     entries.add_parsers(sub)
     research.add_parsers(sub)
     pid_settings.add_parsers(sub)

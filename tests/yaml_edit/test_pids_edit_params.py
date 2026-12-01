@@ -300,6 +300,52 @@ class TestUpsertParameterUpdate:
         )
         assert _params(pids_dir, "2101")["EXISTING"]["verified"] is False
 
+    def test_no_expression_keeps_the_existing_one(self, pids_dir):
+        upsert_parameter(
+            "TESTECU", "2101", "EXISTING", None, unit="V", pids_dir=pids_dir, profile=active()
+        )
+        p = _params(pids_dir, "2101")["EXISTING"]
+        assert (p["expression"], p["unit"]) == ("B3", "V")
+        assert 'expression: "B3"' in (pids_dir / "test.yaml").read_text()  # quoting kept
+
+    def test_a_new_signal_needs_an_expression(self, pids_dir):
+        with pytest.raises(PidsEditError, match="needs an expression"):
+            upsert_parameter("TESTECU", "2101", "NEW", None, pids_dir=pids_dir, profile=active())
+
+    def test_clear_removes_fields(self, pids_dir):
+        upsert_parameter(
+            "TESTECU",
+            "2101",
+            "EXISTING",
+            None,
+            clear=["unit", "verified", "notes"],
+            pids_dir=pids_dir,
+            profile=active(),
+        )
+        assert _params(pids_dir, "2101")["EXISTING"] == {"expression": "B3"}
+
+    def test_clearing_the_type_drops_its_map(self, pids_dir):
+        upsert_parameter(
+            "TESTECU", "2101", "FLAG", "B4", values={0: "off", 1: "on"}, type="enum",
+            pids_dir=pids_dir, profile=active(),
+        )  # fmt: skip
+        upsert_parameter(
+            "TESTECU", "2101", "FLAG", None, clear=["type"], pids_dir=pids_dir, profile=active()
+        )
+        assert _params(pids_dir, "2101")["FLAG"] == {"expression": "B4"}
+
+    def test_clear_rejects_the_expression_and_a_set_field(self, pids_dir):
+        with pytest.raises(PidsEditError, match="cannot clear expression"):
+            upsert_parameter(
+                "TESTECU", "2101", "EXISTING", None, clear=["expression"],
+                pids_dir=pids_dir, profile=active(),
+            )  # fmt: skip
+        with pytest.raises(PidsEditError, match="both set and cleared"):
+            upsert_parameter(
+                "TESTECU", "2101", "EXISTING", None, unit="V", clear=["unit"],
+                pids_dir=pids_dir, profile=active(),
+            )  # fmt: skip
+
 
 class TestSetParamField:
     def test_flips_verified(self, pids_dir):

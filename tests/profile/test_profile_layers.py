@@ -328,7 +328,7 @@ class TestDefinitionsAreReadOnly:
         "module, func, extra",
         [
             (
-                "canair.cli.commands.pids.entries",
+                "canair.cli.commands.pids.upsert",
                 "cmd_upsert_param",
                 {"values": None, "bits": None, "ptype": None, "ecu": "BMS", "no_validate": False},
             ),

@@ -106,7 +106,10 @@ revision's count therefore never seeds a read of another revision and undercount
 [response frame counts](frame-counts.md).
 
 `pids upsert-param --revision R` writes `per_revision.R` on an existing signal and gates a new
-signal to `[R]`.
+signal to `[R]`. On a PID, `set-pid-period`, `set-pid-notes`, `set-response-frames` and
+`set-pid-defaults` take `--revision R` and write the PID's `per_revision.R` through
+`yaml_edit/revisions.py::set_override`. The validator decides which fields may differ
+(`variants/revisions.py::PID_OVERRIDE_FIELDS`, `SIGNAL_OVERRIDE_FIELDS`).
 
 ## Captures carry the car
 

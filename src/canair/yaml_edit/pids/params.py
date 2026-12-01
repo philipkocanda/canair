@@ -1,8 +1,9 @@
-"""Parameter / PID / identity editors (the reverse-engineering workflow).
+"""Parameter and PID editors (the reverse-engineering workflow).
 
 Unlike the scanner sections (routines / iocontrol_discoveries), these edit the
-hand-authored ``pids:``/``identity:`` structures used when decoding a new PID
-(the ``research:`` backlog has its own module, :mod:`canair.yaml_edit.pids.research`).
+hand-authored ``pids:`` structures used when decoding a new PID (the ``research:``
+backlog has its own module, :mod:`canair.yaml_edit.pids.research`, and the ECU's own
+fields theirs, :mod:`canair.yaml_edit.pids.ecu_fields`).
 The deeper nesting (pids: PID: parameters: PARAM: field) needs its own
 indent-anchored locators. Every write is followed by a YAML re-parse; on any
 failure the original text is restored so a botched edit never lands on disk.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import re
 import textwrap
+from collections.abc import Sequence
 from pathlib import Path
 
 import yaml
@@ -74,6 +76,10 @@ PARAM_FIELD_ORDER = (
 # stream must drop the key; an empty category is not a category either.
 CLEARABLE_PARAM_FIELDS = ("send_to", "category")
 
+# Fields ``upsert_parameter(clear=...)`` may remove from a signal: all but its expression.
+# A removed unit/min/max/source/source_links/verified falls back to the PID's default.
+REMOVABLE_PARAM_FIELDS = tuple(f for f in PARAM_FIELD_ORDER if f != "expression")
+
 
 def _format_param_block(name: str, fields: dict, indent: int = 8) -> list[str]:
     """Render a full ``PARAM_NAME:`` block (key at ``indent``, fields +2)."""
@@ -117,7 +123,7 @@ def upsert_parameter(
     ecu_name: str,
     pid: str,
     param_name: str,
-    expression: str,
+    expression: str | None,
     *,
     unit: str | None = None,
     category: str | None = None,
@@ -134,6 +140,7 @@ def upsert_parameter(
     type: str | None = None,
     values: dict | None = None,
     bits: dict | None = None,
+    clear: Sequence[str] = (),
     pids_dir: Path | None = None,
     profile: Profile,
 ) -> Path:
@@ -142,17 +149,24 @@ def upsert_parameter(
     New parameters are rendered from the provided fields in canonical order.
     Existing parameters have only the *provided* fields replaced in place
     (other fields and formatting are preserved); an empty string for a field in
-    :data:`CLEARABLE_PARAM_FIELDS` removes that field instead. Creates the ``PID`` block
-    and/or ``parameters:`` map if missing, and scaffolds a whole ``pids:``
-    section if the ECU has none yet (upsert is the create path — e.g. a
+    :data:`CLEARABLE_PARAM_FIELDS` removes that field instead, and so does naming
+    it in ``clear`` (any of :data:`REMOVABLE_PARAM_FIELDS`). ``expression=None``
+    keeps an existing parameter's expression; a new parameter needs one. Creates
+    the ``PID`` block and/or ``parameters:`` map if missing, and scaffolds a whole
+    ``pids:`` section if the ECU has none yet (upsert is the create path — e.g. a
     freshly registered, PID-less ECU). Requires only that the ECU exists.
 
     The write is verified by a YAML re-parse; on failure the file is restored.
     """
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", param_name or ""):
         raise PidsEditError(f"invalid parameter name {param_name!r}")
-    if not (expression or "").strip():
+    if expression is not None and not expression.strip():
         raise PidsEditError("expression must not be empty")
+    unknown = [f for f in clear if f not in REMOVABLE_PARAM_FIELDS]
+    if unknown:
+        raise PidsEditError(
+            f"cannot clear {', '.join(unknown)} (clearable: {', '.join(REMOVABLE_PARAM_FIELDS)})"
+        )
 
     provided = {
         "expression": expression,
@@ -173,9 +187,15 @@ def upsert_parameter(
         "display": display,
     }
     fields = {k: v for k, v in provided.items() if v is not None}
-    cleared = {k for k in CLEARABLE_PARAM_FIELDS if fields.get(k) == ""}
-    for key in cleared:
+    both = [f for f in clear if f in fields]
+    if both:
+        raise PidsEditError(f"{', '.join(both)} cannot be both set and cleared")
+    cleared = {k for k in CLEARABLE_PARAM_FIELDS if fields.get(k) == ""} | set(clear)
+    for key in cleared & fields.keys():
         del fields[key]
+    # A cleared type falls back to numeric, which carries no map.
+    if "type" in cleared:
+        cleared |= {"values", "bits"} - fields.keys()
     # A type change drops the map the new type cannot carry: validation rejects
     # `values` off an enum and `bits` off a bitmask, so keeping them fails the edit.
     if type is not None:
@@ -186,6 +206,13 @@ def upsert_parameter(
 
     pid_u = str(pid).strip().upper()
 
+    def new_param_lines() -> list[str]:
+        if expression is None:
+            raise PidsEditError(
+                f"{ecu_name} {pid_u} has no signal {param_name!r}: a new signal needs an expression"
+            )
+        return _format_param_block(param_name, fields, indent=8)
+
     def transform(text: str) -> str:
         ecu_start, ecu_end = _find_ecu_block(text, ecu_name)
         pids = _keyed_block(text, "pids", 2, ecu_start, ecu_end)
@@ -193,13 +220,12 @@ def upsert_parameter(
             # ECU exists but has no pids: section yet (e.g. a freshly registered ECU).
             # upsert is the create path: scaffold the whole pids: -> PID -> parameters: -> param
             # chain at the end of the ECU block.
-            param_lines = _format_param_block(param_name, fields, indent=8)
             block = [
                 "  pids:",
                 f"    {_key_token(pid_u)}:",
                 "      status: active",
                 "      parameters:",
-                *param_lines,
+                *new_param_lines(),
             ]
             return _insert_lines(text, ecu_start, ecu_end, block)
         _, _, pids_body_start, pids_body_end, _ = pids
@@ -208,14 +234,13 @@ def upsert_parameter(
         # append into; rewrite the header to block form and add the PID chain.
         pids_inline = pids[4]
         if pids_body_start >= pids_body_end or pids_inline in ("{}", "{ }"):
-            param_lines = _format_param_block(param_name, fields, indent=8)
             chain = "\n".join(
                 [
                     "  pids:",
                     f"    {_key_token(pid_u)}:",
                     "      status: active",
                     "      parameters:",
-                    *param_lines,
+                    *new_param_lines(),
                 ]
             )
             return text[: pids[0]] + chain + "\n" + text[pids[1] + 1 :]
@@ -223,28 +248,26 @@ def upsert_parameter(
         pidb = _keyed_block(text, pid_u, 4, pids_body_start, pids_body_end)
         if not pidb:
             # New PID block appended to the pids: section.
-            param_lines = _format_param_block(param_name, fields, indent=8)
             block = [
                 f"    {_key_token(pid_u)}:",
                 "      status: active",
                 "      parameters:",
-                *param_lines,
+                *new_param_lines(),
             ]
             return _insert_lines(text, pids_body_start, pids_body_end, block)
 
         _, _, pid_body_start, pid_body_end, _ = pidb
         params = _keyed_block(text, "parameters", 6, pid_body_start, pid_body_end)
-        param_lines = _format_param_block(param_name, fields, indent=8)
 
         if not params:
             # PID exists but has no parameters: — add them last, after the PID's own fields.
-            block = ["      parameters:", *param_lines]
+            block = ["      parameters:", *new_param_lines()]
             return _insert_lines(text, pid_body_start, pid_body_end, block)
 
         p_hdr, p_line_end, p_body_start, p_body_end, p_inline = params
         if p_inline in ("{}", "{ }"):
             # Convert inline empty map to block form, then add the param.
-            new_header = "      parameters:\n" + "".join(ln + "\n" for ln in param_lines)
+            new_header = "      parameters:\n" + "".join(ln + "\n" for ln in new_param_lines())
             return text[:p_hdr] + new_header + text[p_line_end + 1 :]
 
         existing = _keyed_block(text, param_name, 8, p_body_start, p_body_end)
@@ -279,7 +302,7 @@ def upsert_parameter(
             return text[:e_start] + block_text + text[e_end:]
 
         # New param appended into the existing parameters: map.
-        return _insert_lines(text, p_body_start, p_body_end, param_lines)
+        return _insert_lines(text, p_body_start, p_body_end, new_param_lines())
 
     def checker(ecu_def: dict) -> None:
         params = (ecu_def.get("pids", {}).get(pid_u) or {}).get("parameters") or {}
@@ -290,8 +313,11 @@ def upsert_parameter(
             params = (match or {}).get("parameters") or {}
         if param_name not in params:
             raise PidsEditError(f"parameter {param_name!r} missing after edit")
-        if params[param_name].get("expression") != expression:
+        if expression is not None and params[param_name].get("expression") != expression:
             raise PidsEditError("expression mismatch after edit")
+        left = sorted(set(clear) & params[param_name].keys())
+        if left:
+            raise PidsEditError(f"{', '.join(left)} still present after clear")
 
     return edit_ecu_text(ecu_name, transform, checker, pids_dir=pids_dir, profile=profile)
 
@@ -769,274 +795,3 @@ def delete_pid(ecu_name: str, pid: str, *, pids_dir: Path | None = None, profile
 def _replace_param_field_line(indent: str, key: str, value) -> str:
     """One rendered scalar/bool line for a param field (used on existing blocks)."""
     return _format_scalar_field(indent, key, value)
-
-
-# ── Identity field editor ─────────────────────────────────────────────────────
-#
-# The ``identity:`` block (part number, versions, protocol, notes, …) is normally filled by
-# ``canair discover``/``identity``, but a few fields (free-text ``notes``, ``description``) are
-# curated by hand. This editor keeps those surgical and validated too.
-
-
-def set_identity_field(
-    ecu_name: str, field: str, value: str, *, pids_dir: Path | None = None, profile: Profile
-) -> Path:
-    """Set a single field under ``ECU.identity`` (e.g. ``notes``/``description``).
-
-    Adds the field if missing, replaces it in place if present. ``notes`` is
-    rendered as a folded block scalar (multi-line safe); all other fields are
-    written as quoted scalars. The write is verified by a YAML re-parse; on any
-    failure the original file is restored.
-    """
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field or ""):
-        raise PidsEditError(f"invalid identity field name {field!r}")
-    if value is None or not str(value).strip():
-        raise PidsEditError("value must not be empty")
-
-    def transform(text: str) -> str:
-        identity = locate_section(text, ecu_name, "identity")
-        _, _, id_body_start, id_body_end, _ = identity
-        block = text[id_body_start:id_body_end]
-        if field == "notes":
-            repl = _format_block_scalar(" " * 4, "notes", str(value))
-        else:
-            repl = _format_scalar_field(" " * 4, field, str(value))
-        new_block = _replace_field_in_block_at(block, field, repl, indent=4)
-        return text[:id_body_start] + new_block + text[id_body_end:]
-
-    def checker(ecu_def: dict) -> None:
-        identity = ecu_def.get("identity")
-        if not isinstance(identity, dict):
-            raise PidsEditError("identity: section missing after edit")
-        got = identity.get(field)
-        if got is None:
-            raise PidsEditError(f"identity.{field} missing after edit")
-        # Folded block scalars collapse newlines to spaces; compare normalized.
-        if " ".join(str(got).split()) != " ".join(str(value).split()):
-            raise PidsEditError(f"identity.{field} mismatch after edit")
-
-    return edit_ecu_text(ecu_name, transform, checker, pids_dir=pids_dir, profile=profile)
-
-
-def remove_identity_field(
-    ecu_name: str, field: str, *, pids_dir: Path | None = None, profile: Profile
-) -> Path:
-    """Remove a single field from ``ECU.identity`` (the inverse of :func:`set_identity_field`).
-
-    Drops the field and any block-scalar/nested continuation it owns. Raises if
-    the field isn't present, so a typo is a loud failure rather than a silent
-    no-op. The write is verified by a YAML re-parse; on any failure the original
-    file is restored.
-    """
-    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", field or ""):
-        raise PidsEditError(f"invalid identity field name {field!r}")
-
-    def transform(text: str) -> str:
-        identity = locate_section(text, ecu_name, "identity")
-        id_start, _, id_body_start, id_body_end, _ = identity
-        existing = _keyed_block(text, field, 4, id_body_start, id_body_end)
-        if not existing:
-            raise PidsEditError(f"ECU {ecu_name!r} has no identity.{field}")
-        # If this is the ONLY field, drop the whole ``identity:`` block — an
-        # empty ``identity:`` key parses to None and reads as "no identity".
-        sibling = re.compile(r"^ {4}[^\s#]", re.MULTILINE)
-        others = [
-            m
-            for m in sibling.finditer(text, id_body_start, id_body_end)
-            if not (existing[0] <= m.start() < existing[3])
-        ]
-        if not others:
-            return _cut_block(text, id_start, id_body_end)
-        block = text[id_body_start:id_body_end]
-        new_block = _replace_field_in_block_at(block, field, [], indent=4)
-        return text[:id_body_start] + new_block + text[id_body_end:]
-
-    def checker(ecu_def: dict) -> None:
-        identity = ecu_def.get("identity")
-        if identity is None:
-            return  # the field was the last one; the whole block is gone
-        if not isinstance(identity, dict):
-            raise PidsEditError("identity: section malformed after edit")
-        if field in identity:
-            raise PidsEditError(f"identity.{field} still present after edit")
-
-    return edit_ecu_text(ecu_name, transform, checker, pids_dir=pids_dir, profile=profile)
-
-
-# ── Top-level list-field editor ───────────────────────────────────────────────
-#
-# `can_bus` is a top-level ECU field (a sibling of tx_id/identity): a list of physical CAN bus
-# segment codes, curated by hand, so it gets a surgical/validated editor too.
-
-
-def set_can_bus(
-    ecu_name: str, codes: list[str], *, pids_dir: Path | None = None, profile: Profile
-) -> Path:
-    """Set the top-level ``can_bus:`` list on an ECU (physical bus segment codes).
-
-    Renders a flow (inline) list (``can_bus: [B-CAN, P-CAN]``) — short and
-    readable for the handful of segment codes. Adds the field if missing,
-    replaces it in place if present. The write is verified by a YAML re-parse;
-    on any failure the original file is restored.
-    """
-    cleaned = [str(c).strip() for c in codes if str(c).strip()]
-    if not cleaned:
-        raise PidsEditError("can_bus must have at least one code")
-
-    def transform(text: str) -> str:
-        ecu_start, ecu_end = _find_ecu_block(text, ecu_name)
-        # The ECU block body is everything after the `ECU:` header line; top-level
-        # fields (tx_id/identity/can_bus/…) live at 2-space indent within it.
-        header_end = text.find("\n", ecu_start)
-        body_start = header_end + 1
-        block = text[body_start:ecu_end]
-        repl = _format_inline_list_field(" " * 2, "can_bus", cleaned)
-        if re.search(r"^ {2}can_bus:", block, re.MULTILINE):
-            new_block = _replace_field_in_block_at(block, "can_bus", repl, indent=2)
-            return text[:body_start] + new_block + text[ecu_end:]
-        # Absent — insert right after the `tx_id:` line (its natural home), so it
-        # doesn't land at the very end of a long ECU block.
-        tx_m = re.search(r"^ {2}tx_id:.*$", block, re.MULTILINE)
-        insert_at = body_start + (tx_m.end() + 1 if tx_m else 0)
-        payload = "".join(ln + "\n" for ln in repl)
-        return text[:insert_at] + payload + text[insert_at:]
-
-    def checker(ecu_def: dict) -> None:
-        got = ecu_def.get("can_bus")
-        if got != cleaned:
-            raise PidsEditError(f"can_bus mismatch after edit (got {got!r})")
-
-    return edit_ecu_text(ecu_name, transform, checker, pids_dir=pids_dir, profile=profile)
-
-
-def _normalize_iocontrol_range(spec: str) -> str:
-    """Normalize/validate a ``"START-END"`` hex range to canonical upper hex.
-
-    Raises :class:`PidsEditError` on a malformed range so a bad CLI arg is caught
-    before the file is touched.
-    """
-    parts = str(spec).strip().split("-")
-    if len(parts) != 2:
-        raise PidsEditError(f"range '{spec}' must be 'START-END' (e.g. B000-BFFF)")
-    try:
-        lo = int(parts[0], 16)
-        hi = int(parts[1], 16)
-    except ValueError as e:
-        raise PidsEditError(f"range '{spec}' has non-hex bounds") from e
-    if not 0 <= lo <= 0xFFFF or not 0 <= hi <= 0xFFFF:
-        raise PidsEditError(f"range '{spec}' bounds must be within 0000-FFFF")
-    if lo > hi:
-        raise PidsEditError(f"range '{spec}' start must be <= end")
-    return f"{lo:04X}-{hi:04X}"
-
-
-def set_iocontrol_scan_ranges(
-    ecu_name: str, ranges: list[str], *, pids_dir: Path | None = None, profile: Profile
-) -> Path:
-    """Set the top-level ``iocontrol_scan_ranges:`` list on an ECU.
-
-    A curated list of ``"START-END"`` hex DID ranges the 0x2F scanner sweeps on
-    this ECU (the make-neutral replacement for the old hardcoded HK zones).
-    Renders a flow (inline) list; adds the field if missing, replaces it in
-    place if present. Verified by a YAML re-parse; restores the original on any
-    failure.
-    """
-    cleaned = [_normalize_iocontrol_range(r) for r in ranges if str(r).strip()]
-    if not cleaned:
-        raise PidsEditError("iocontrol_scan_ranges must have at least one range")
-
-    field = "iocontrol_scan_ranges"
-
-    def transform(text: str) -> str:
-        ecu_start, ecu_end = _find_ecu_block(text, ecu_name)
-        header_end = text.find("\n", ecu_start)
-        body_start = header_end + 1
-        block = text[body_start:ecu_end]
-        repl = _format_inline_list_field(" " * 2, field, cleaned)
-        if re.search(rf"^ {{2}}{field}:", block, re.MULTILINE):
-            new_block = _replace_field_in_block_at(block, field, repl, indent=2)
-            return text[:body_start] + new_block + text[ecu_end:]
-        # Absent — insert right after the `tx_id:` line (its natural home).
-        tx_m = re.search(r"^ {2}tx_id:.*$", block, re.MULTILINE)
-        insert_at = body_start + (tx_m.end() + 1 if tx_m else 0)
-        payload = "".join(ln + "\n" for ln in repl)
-        return text[:insert_at] + payload + text[insert_at:]
-
-    def checker(ecu_def: dict) -> None:
-        got = ecu_def.get(field)
-        if got != cleaned:
-            raise PidsEditError(f"{field} mismatch after edit (got {got!r})")
-
-    return edit_ecu_text(ecu_name, transform, checker, pids_dir=pids_dir, profile=profile)
-
-
-# Canonical field order for a rendered `wake:` block (the ECU schema's wake properties).
-WAKE_FIELD_ORDER = (
-    "method",
-    "prime_pid",
-    "attempts",
-    "interval_ms",
-    "sleep_timer_ms",
-    "session_mode",
-    "notes",
-)
-
-
-def set_wake(
-    ecu_name: str, fields: dict, *, pids_dir: Path | None = None, profile: Profile
-) -> Path:
-    """Set (or replace) the top-level ``wake:`` block on an ECU.
-
-    ``fields`` is the wake mapping (``method`` required; ``prime_pid``/
-    ``attempts``/``interval_ms``/``sleep_timer_ms``/``session_mode``/``notes``
-    optional). Rendered as a nested block at 2-space indent, keys in the
-    canonical schema order. Adds the block if missing (right after ``can_bus:``/
-    ``vehicle_states:``/``tx_id:``), replaces it in place if present. The write is
-    verified by a YAML re-parse; on any failure the original file is restored.
-    """
-    method = str(fields.get("method", "")).strip()
-    if not method:
-        raise PidsEditError("wake requires a 'method'")
-
-    # Render in canonical order, dropping keys not supplied.
-    lines: list[str] = ["  wake:"]
-    _int_keys = {"attempts", "interval_ms", "sleep_timer_ms"}
-    for key in WAKE_FIELD_ORDER:
-        if key not in fields or fields[key] is None:
-            continue
-        val = fields[key]
-        if key == "notes":
-            lines.extend(_format_block_scalar(" " * 4, key, str(val)))
-        elif key in _int_keys:
-            # Bare integer (not quoted) so the schema's int check passes.
-            lines.append(f"    {key}: {int(val)}")
-        else:
-            lines.append(_format_scalar_field(" " * 4, key, val))
-
-    def transform(text: str) -> str:
-        ecu_start, ecu_end = _find_ecu_block(text, ecu_name)
-        header_end = text.find("\n", ecu_start)
-        body_start = header_end + 1
-        block = text[body_start:ecu_end]
-        if re.search(r"^ {2}wake:", block, re.MULTILINE):
-            new_block = _replace_field_in_block_at(block, "wake", lines, indent=2)
-            return text[:body_start] + new_block + text[ecu_end:]
-        # Absent — insert after can_bus:/vehicle_states:/tx_id: (whichever is
-        # last present), so it sits with the other top-level ECU fields.
-        anchor_end = body_start
-        for anchor in ("vehicle_states", "can_bus", "tx_id"):
-            m = re.search(rf"^ {{2}}{anchor}:.*$", block, re.MULTILINE)
-            if m:
-                anchor_end = body_start + m.end() + 1
-                break
-        payload = "".join(ln + "\n" for ln in lines)
-        return text[:anchor_end] + payload + text[anchor_end:]
-
-    def checker(ecu_def: dict) -> None:
-        got = ecu_def.get("wake")
-        if not isinstance(got, dict):
-            raise PidsEditError("wake: block missing after edit")
-        if got.get("method") != method:
-            raise PidsEditError(f"wake.method mismatch after edit (got {got.get('method')!r})")
-
-    return edit_ecu_text(ecu_name, transform, checker, pids_dir=pids_dir, profile=profile)

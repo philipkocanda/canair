@@ -91,9 +91,9 @@ usage: canair pids upsert-param [-h] [--unit UNIT] [--category CATEGORY]
                                 [--type {numeric,enum,bitmask,ascii,date,bcd}]
                                 [--value RAW=LABEL] [--bit INDEX=LABEL]
                                 [--verified | --unverified] [--ship |
-                                --no-ship] [--revision ID] [--dir DIR]
-                                [--no-validate]
-                                ecu pid name expression
+                                --no-ship] [--revision ID] [--clear FIELD]
+                                [--dir DIR] [--no-validate]
+                                ecu pid name [expression]
 
 positional arguments:
   ecu                   ECU name (a key in ecus/)
@@ -101,7 +101,8 @@ positional arguments:
                         23/ADDRESS+SIZE
   name                  Signal name, e.g. BATTERY_VOLTAGE
   expression            WiCAN expression that decodes the signal, e.g.
-                        "[B10:B11]/10"
+                        "[B10:B11]/10". Omit it to change only the given
+                        fields of an existing signal
 
 options:
   -h, --help            show this help message and exit
@@ -132,9 +133,11 @@ options:
                         numeric). See --value / --bit for the enum/bitmask
                         maps.
   --value RAW=LABEL     Enum mapping (repeatable), e.g. --value 33=park
-                        --value 40=drive
+                        --value 40=drive. Replaces the signal's whole values:
+                        map, so give every entry
   --bit INDEX=LABEL     Bitmask mapping (repeatable, 0=LSB), e.g. --bit
-                        5=driver --bit 7=trunk
+                        5=driver --bit 7=trunk. Replaces the signal's whole
+                        bits: map, so give every entry
   --verified            Mark the decoding as checked against the car
   --unverified          Mark the decoding as a guess not yet checked against
                         the car
@@ -146,6 +149,14 @@ options:
                         gets the given fields under per_revision.ID (the rest
                         stay shared); a new one is created gated to revisions:
                         [ID], never claimed for every revision
+  --clear FIELD         Remove a field from the signal (repeatable): type,
+                        values, bits, unit, category, mqtt_topic, send_to,
+                        min, max, source, source_links, verified, notes, ship,
+                        display. A removed unit, min, max, source,
+                        source_links or verified falls back to the PID's
+                        default; a removed type makes the signal numeric. With
+                        --revision, removes the field from that revision's
+                        override
   --dir DIR             ecus/ directory (default: active profile)
   --no-validate         Skip the post-edit schema validation gate
 ```
@@ -595,7 +606,8 @@ options:
 ## `canair pids set-pid-period`
 
 ```
-usage: canair pids set-pid-period [-h] [--dir DIR] [--no-validate]
+usage: canair pids set-pid-period [-h] [--revision ID] [--dir DIR]
+                                  [--no-validate]
                                   ecu pid MS|clear
 
 Set the PID's AutoPID polling interval in milliseconds. It applies only to the
@@ -612,6 +624,8 @@ positional arguments:
 
 options:
   -h, --help     show this help message and exit
+  --revision ID  Set the period for this ECU revision only (per_revision.ID),
+                 not the reference revision the PID's own fields describe
   --dir DIR      ecus/ directory (default: active profile)
   --no-validate  Skip the post-edit schema validation gate
 ```
@@ -642,7 +656,8 @@ options:
 ## `canair pids set-response-frames`
 
 ```
-usage: canair pids set-response-frames [-h] [--dir DIR] [--no-validate]
+usage: canair pids set-response-frames [-h] [--revision ID] [--dir DIR]
+                                       [--no-validate]
                                        ecu pid N|clear
 
 positional arguments:
@@ -655,6 +670,8 @@ positional arguments:
 
 options:
   -h, --help     show this help message and exit
+  --revision ID  Set the count for this ECU revision only (per_revision.ID),
+                 not the reference revision the PID's own fields describe
   --dir DIR      ecus/ directory (default: active profile)
   --no-validate  Skip the post-edit schema validation gate
 ```
@@ -662,7 +679,8 @@ options:
 ## `canair pids set-pid-notes`
 
 ```
-usage: canair pids set-pid-notes [-h] [--dir DIR] [--no-validate]
+usage: canair pids set-pid-notes [-h] [--revision ID] [--dir DIR]
+                                 [--no-validate]
                                  ecu pid [value]
 
 Set the PID-level notes: — the record of what the page is and what is known about it. It goes stale as decoding progresses, so keep it current.
@@ -677,6 +695,8 @@ positional arguments:
 
 options:
   -h, --help     show this help message and exit
+  --revision ID  Set the notes for this ECU revision only (per_revision.ID),
+                 not the reference revision the PID's own fields describe
   --dir DIR      ecus/ directory (default: active profile)
   --no-validate  Skip the post-edit schema validation gate
 ```
@@ -685,10 +705,10 @@ options:
 
 ```
 usage: canair pids set-pid-defaults [-h] [--unit UNIT] [--min MIN] [--max MAX]
-                                    [--verified] [--unverified]
+                                    [--verified | --unverified]
                                     [--source SOURCE] [--source-link URL]
-                                    [--clear FIELD] [--dir DIR]
-                                    [--no-validate]
+                                    [--clear FIELD] [--revision ID]
+                                    [--dir DIR] [--no-validate]
                                     ecu pid
 
 Set PID-level defaults: a field stated on the PID applies to every parameter
@@ -716,6 +736,9 @@ options:
   --source-link URL  Repeatable
   --clear FIELD      Remove a PID-level default (repeatable): unit, min, max,
                      source, source_links, verified
+  --revision ID      Set the verified, source and source_links for this ECU
+                     revision only (per_revision.ID), not the reference
+                     revision the PID's own fields describe
   --dir DIR          ecus/ directory (default: active profile)
   --no-validate      Skip the post-edit schema validation gate
 ```

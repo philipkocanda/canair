@@ -308,8 +308,12 @@ SOC_BMS:
 
     A count from one layout would be an undercount if it seeded a read of another layout. An
     undercount desynchronises an ELM327 adapter.
-- `canair pids upsert-param ECU PID NAME EXPR --revision UDS …` writes `per_revision.UDS` on an
-  existing signal. On a new signal, it creates the signal gated to `[uds]`.
+- `canair pids upsert-param ECU PID NAME [EXPR] --revision UDS …` writes `per_revision.UDS` on
+  an existing signal (`--clear FIELD` removes a field from it). On a new signal, it creates the
+  signal gated to `[uds]`.
+- The PID's own fields that may differ by revision take `--revision` too: `set-pid-period`,
+  `set-pid-notes`, `set-response-frames`, and `set-pid-defaults` for `verified`, `source` and
+  `source_links`. Each writes the PID's `per_revision.<id>`.
 
 ### Which revision your car has
 
