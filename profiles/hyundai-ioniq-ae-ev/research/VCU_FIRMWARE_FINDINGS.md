@@ -3168,15 +3168,17 @@ outputs of each transition, and need an on-car check (section 34.6).
 
 `FUN_002095D4` (inputs) and `FUN_0020AD10` (transitions) run every 10 ms from `FUN_0020AC04` and
 `FUN_0020ED4C`. The output byte is `0x40006D2A`. The debounce times below are the calibration
-cells divided by the 10 ms step.
+cells divided by the 10 ms step. Most cells are 16-bit; the three timers of `FUN_0020A1EC` and
+the 1 s start-up gate of the 12 V-wake edges (`0x1A8828`, `0x1A882C`, `0x1A8834`) are 32-bit
+loads, so a 16-bit read of that table gives wrong values.
 
 | name | source | meaning |
 |---|---|---|
 | plugged | `0x57F` bit 33 | the OBC's cable-session bit |
 | ready | `0x57F` bit 4 and not bit 45, held 1 s | `OBC_EVSE_READY` while the OBC is not in its bit-45 path |
 | fault | `0x57F` bit 6, `0x594` bit 36, `0x40004F45`, or a frame-timeout flag (`0x40004BC2`, `0x40004B9C`), held 0.5 s | any of them |
-| P ok | gear P, not READY, and `0x595` bit 10 clear | the car may charge |
-| bus bit | `0x594` bit 62 | not traced; blocks the start and the climate exit |
+| P ok | gear P, not READY, and `0x595` bit 10 clear | the car may charge. `0x595` bit 10 is `DCFastChargerDetected` in the Kona P-CAN DBC, and the VCU's LDC logic pairs it with bit 9 (AC charger), so it is clear on an AC charge |
+| BMS bit 62 | `0x594` bit 62 | meaning unknown; when set in state `0x03` it ends the pass at `0x0E` (or `0x14`) without a count |
 | done | `0x597` bit 3 set and bits 61-62 clear (and the hold output has been 0 for 1 s) | the BMS reports the charge finished |
 | BMS stop | `0x597` bit 3 set and bits 61-62 not 0 | leaves state 3 |
 | button | `0x57F` bit 47 (`0x400053D5`) | the OBC's 1 s pulse, `OBC_FIRMWARE_FINDINGS.md` section 15 |
@@ -3190,8 +3192,10 @@ cells divided by the 10 ms step.
 | wake sense | `0x40004BDD`, debounced 0.5 s on and 1 s off | copy of the input `0x40005882`, also sent in `0x200` bits 40-41 |
 
 For a 12 V wake, two more inputs are rising-edge latches of *plugged* and *ready*, taken relative to
-the VCU's start-up (the previous values reset to 0 at boot). So a cable that was already in when
-the VCU woke still produces an edge.
+the VCU's start-up (the previous values reset to 0 at boot) and accepted from 1 s after start-up.
+So a cable that was already in when the VCU woke can still produce an edge. *Ready* is debounced
+from 0, so its edge always comes after start-up. The *plugged* edge counts only if the 12 V-wake
+flag is already set in that step.
 
 ### 34.2 States
 
@@ -3201,10 +3205,10 @@ stays there until the VCU's next boot.
 | output | name | entered when |
 |---|---|---|
 | `0x00` | start | chart start or restart |
-| `0x01` | wait for the plug | from `0x00` (the start delay is 0 in this build) |
+| `0x01` | wait for the plug | from `0x00` after 1 s |
 | `0x02` | plugged, not ready | *plugged* |
-| `0x03` | ready | *ready*; waits for *P ok*, no *fault* and *bus bit* clear |
-| `0x05` | decision | from `0x03`, or after a climate run |
+| `0x03` | ready | *ready*; waits for *P ok* and no *fault* |
+| `0x05` | decision | from `0x03` with *P ok*, no *fault* and *BMS bit 62* clear, or after a climate run |
 | `0x06` | immediate charge | from `0x05` when *mode* = 0 and no *tele cmd* and no *immediate*, and not a 12 V wake or an edge since the wake; also from `0x08`-`0x0A` when *mode* returns to 0 |
 | `0x08` | schedule set | from `0x05` when *mode* is not 0, no *tele cmd*, no *button*, no *immediate* |
 | `0x09` | waiting for the window | from `0x08` once the VCU's clock read is valid (`0x400056E4`) and `0x40006181` is set |
@@ -3212,9 +3216,9 @@ stays there until the VCU's next boot.
 | `0x0B` | immediate charge forced by the button | from `0x05`, `0x08`, `0x09` or `0x0A` when *button* is set and *immediate* is not |
 | `0x0C` | charge on the telematics command | *tele cmd* with no *immediate* |
 | `0x0D` | cancelled | *cancel*, from any charge state |
-| `0x0E` | charge ended | *done* after a charge-permitted second; `0x0D` outside the window; `0x06` when *mode* becomes a schedule outside the window |
-| `0x10`, `0x11` | session over | unplug, a fault, or loss of the `0x57F` frame |
-| `0x14` | climate run, no charge | *climate* wanted while *bus bit* is set or in a schedule outside the window |
+| `0x0E` | charge ended | *done* after a charge-permitted second; `0x0D` outside the window; `0x06` when *mode* becomes a schedule outside the window; `0x03` with *BMS bit 62* set and no climate run wanted |
+| `0x10`, `0x11` | session over | unplug, a fault, or loss of the `0x57F` frame; also 10 s in `0x01`-`0x03` after a charge-schedule wake or with *tele cmd*. `0x11` follows after 3 s or on `0x587` bit 37 |
+| `0x14` | climate run, no charge | *climate* wanted while *BMS bit 62* is set, or in a schedule outside the window |
 | `0x1E` | stopped | *wake sense* lost |
 
 From `0x0E` the chart restarts at `0x01` when *mode* is not 0 or *tele cmd* is set. A re-plug after
@@ -3283,6 +3287,33 @@ over 234 replies (2026-07-22 to 2026-12-01) shows:
   an automatic 12 V top-up wake overnight is likely (not captured). That fits section 34.3: a
   12 V-check wake with the cable in can count through the wake-relative plug and ready edges.
 
+**Which wakes the VCU let charge.** The OBC's pilot voltage (`OBC:2101` `OBC_PILOT_V`) shows
+whether the OBC closed its state-C load, which it does in state 2 only while `0x57B` bit 0 reads
+0 (`OBC_FIRMWARE_FINDINGS.md` section 15). 8.9 V is J1772 state B (not requesting), 5.8 V state C.
+
+| wake | pilot | AC input | charged | `B75:B76` after |
+|---|---|---|---|---|
+| 2026-11-30 12:26 | 5.8 V from 12:26:47 | 227 V | yes | 893 (+1) |
+| 2026-11-30 17:04-17:08 | 8.9 V for 4 min | 6.6 V | no | 894 in total with the next row and the night |
+| 2026-11-30 17:12-17:13 (fresh boot: first supply reading 3.3 V) | 8.9 V | 6.9 V | no | |
+| 2026-12-01 08:57-09:05 | 5.8 V from 08:57:33 | 227 V | yes | 895 (+1) |
+| 2026-12-01 09:07-09:10 | 8.9 V | 7.3 V | no | not read yet |
+
+The pilot stayed at 8.9 V in every sample (about every 5 s) of the two evening wakes and the 09:07
+wake. A pass that reaches `0x06` releases the hold for at least 1 s (10 frames of `0x57B`). The
+OBC then closes its state-C load in state 2 and opens it again only in states `0x13` and `0x14`,
+at the end of its session, so the pilot would read about 6 V for many samples. So none of those
+wakes reached `0x06` or `0x0B`, unless the OBC's own latch `0x40001A01` (OBC section 15) was set.
+The +1 of the night came from a cycle between 17:13 and 08:57 that was not captured.
+
+What held the chart in the evening is not visible over OBD. The inputs that can be read were
+the same as in the charging wakes: P, not READY, `OBC_FAULT` 0, `OBC_EVSE_READY` 1, pilot duty
+16.7 % (AC class), power state 6 (so no `0x594` bit 36 fault). BMS `2101` shows the AC charger
+connected and 37 kW of available charge power in every wake. The pack was full: BMS SOC 94.5 % is
+99.5 % on the display (95 % shows as 100 %). Of the chart's inputs, `0x594` bit 62 is the one
+left that the BMS sets on its own, which would end the pass at `0x0E` with no count. This fits a
+BMS "charge complete" flag that holds for hours after a charge, but it is not shown.
+
 ### 34.5 Not established
 
 - Which `0x57F` bit a DC session sets that stops it reaching `0x06`: the code path (OBC bit 45
@@ -3290,10 +3321,11 @@ over 234 replies (2026-07-22 to 2026-12-01) shows:
 - The meaning of `0x594` bit 62, `0x594` bit 36's role in the chart, `0x597` bit 3 and bits 61-62,
   `0x595` bit 10 and `0x4000 4F45`. Their roles above come from how the chart uses them.
 - Which of the three `0x06` entry paths each AC charge in the captures took.
-- Whether the +1 came from the overnight 12 V top-up wake (likely) and, if so, why the two user
-  wakes on 2026-11-30 evening (17:04 and 17:12, Charge Now, pack nearly full) added nothing. The
-  chart should reach output `0x06` in both. Something in the *P ok* or *fault* inputs may have
-  held it at `0x03`, for example `0x595` bit 10 at a full pack. Not checked.
+- Which overnight cycle added the +1 of 2026-11-30 to 12-01 (a 12 V top-up wake is likely). The
+  894 record's SOC (94.6 %) shows that the last cycle before 08:57 did not end with a full charge.
+- Whether `0x594` bit 62 held the chart in the evening wakes, and what the bit means. A P-CAN
+  capture of `0x594` and `0x57B` during a wake soon after a completed charge would show it. The
+  OBD port does not reach P-CAN.
 
 ### 34.6 How to check on the car
 
@@ -3307,4 +3339,6 @@ Each needs the user's approval (`AGENTS.md`, "The car"). Reads only:
    car has it), then read `21F2`. `B75:B76` should rise by 1 and the car should start charging
    outside the window.
 4. Capture P-CAN (not reachable from the OBD port) with `0x57B` bit 0 and `0x57F` bit 47 to see
-   the states directly.
+   the states directly, and `0x594` bit 62 in a wake soon after a completed charge.
+5. Read `VCU:21F2` once more after the car has slept. The 2026-12-01 09:07 wake did not charge,
+   so it should read 895 unless an automatic wake permitted a charge since then.

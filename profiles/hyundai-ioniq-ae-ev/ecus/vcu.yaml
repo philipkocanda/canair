@@ -570,10 +570,11 @@ VCU:
             charge, mode Charge Now) or 0x0B (immediate charge forced by OBC 0x57F bit 47). Counted
             per chart pass, not per charge. Written to 21F2 at shutdown, so a start shows after the
             VCU has slept. Values rose 784 to 895. One short AC charge (2026-12-01, SOC 94.5 to 95.0
-            %) added 1. Increments followed AC charges and plugged-in preconditioning; none in
-            checked DC-charge, driving, parked-day or 12 V top-up cases. Two wakes at a full pack
-            (2026-11-30) added 1 in total. The state labels are read from the chart code and not yet
-            checked on the car.
+            %) added 1. Plugged-in wakes in which the OBC pilot stayed at 8.9 V (no charge
+            permitted) added nothing (2026-11-30 17:04 and 17:12). Increments followed AC charges
+            and plugged-in preconditioning; none in checked DC-charge, driving, parked-day or 12 V
+            top-up cases. The state labels are read from the chart code and not yet checked on the
+            car.
         VCU_ODOMETER:
           expression: (B14 | (B15 << 8) | (B17 << 16) | (B18 << 24)) / 256
           unit: km
@@ -1545,13 +1546,12 @@ VCU:
         or 0x0A when OBC 0x57F bit 47 is set. Bit 47 is a 1 s pulse that the OBC raises after
         digital input 13 reads low for 50 ms in a cable session (probably the dash Reserve Charging
         switch). B73:B74 counts entries into 0x0A (scheduled charge). It reads 91 in all stored
-        replies. Increments appear around AC charges and plugged-in preconditioning (the climate run
-        0x14 returns to 0x05). A re-plug, a second VCU wake or a restart after 0x0E can add more.
-        Checked on 2026-12-01: one short AC charge (08:57 to 09:05, SOC 94.5 to 95.0 %) added 1 (894
-        to 895), visible after the VCU shut down at 09:05:16. Open: between the 2026-11-30 17:04
-        read and the 2026-12-01 08:57 read the car stayed plugged in and the count rose by 1 (893 to
-        894). The likely cause is an automatic 12 V top-up wake overnight (not captured). The two
-        user wakes at 17:04 and 17:12 added nothing.
+        replies. Checked on 2026-12-01: one short AC charge (08:57 to 09:05, SOC 94.5 to 95.0 %)
+        added 1 (894 to 895). In the 2026-11-30 17:04 and 17:12 wakes (plugged, pack full) the OBC
+        pilot stayed at 8.9 V, so the VCU never permitted a charge and the chart did not reach 0x06;
+        the +1 of that night came from an uncaptured cycle. What held the chart is not visible over
+        OBD; 0x594 bit 62 (it ends a pass at 0x0E with no count) is the remaining candidate. 0x595
+        bit 10, the other idea, is the BMS's DC-charger flag and is clear on AC.
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending

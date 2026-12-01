@@ -850,7 +850,7 @@ messages:
         length: 1
         byte_order: little
         source: ioniq-avn-fw OBC1 layout (USA head-unit firmware parser); CCM application firmware (uhi22 code-flash dump), Com receive table and DIN 70121 message builder decompiled in Ghidra; uhi22 vehiclesim.py
-        notes: CF_OBC_DCChargingStat. 1 in uhi22's DC charging trace, 0 in READY. With OBC_PLUG_STATE non-zero it is the CCM's condition to start a CCS session. The OBC sets it on its state 2 to 0x16 path (connection classifier 0x40003C85 = 2). The VCU charge chart reads it as 'not ready' (VCU_FIRMWARE_FINDINGS.md section 34).
+        notes: CF_OBC_DCChargingStat. 1 in uhi22's DC charging trace, 0 in READY. With OBC_PLUG_STATE non-zero it is the CCM's condition to start a CCS session. The OBC sets it on its state 2 to 0x16 path, taken when the pilot duty sits at 3-7 % (digital communication) for 100 cycles. The VCU charge chart reads it as 'not ready' (VCU_FIRMWARE_FINDINGS.md section 34).
       OBC_AC_CHARGING:
         start_bit: 46
         length: 1

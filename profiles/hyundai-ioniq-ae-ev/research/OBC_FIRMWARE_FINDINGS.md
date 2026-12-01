@@ -808,15 +808,31 @@ The pad-to-pin link is not traced, and the owner's-manual description of the swi
 checked. The VCU's use of bit 47 (to start an immediate charge while a schedule is set) fits the
 name, but that is also inferred from the chart.
 
-**Connection classifier.** `FUN_001B98A0` sets `0x40003C85` to 1 or 2 from an analog input
-(`0x400023BC`) held in one of two bands for 100 cycles. In state 2 the OBC advances only if
-`0x40003C85` is 1 (AC path) and `0x57B` bit 0 reads 0 (below), or if it is 2 (the path that sets
-bit 45). The band edges are calibration cells (`0x10368`, `0x1036C`, `0x10370`, `0x10374`); which
-connector each band is, is not established.
+**Connection classifier.** `FUN_001B98A0` sets `0x40003C85` from the raw pilot duty
+(`0x400023BC`, a fraction) held in one band for 100 cycles: 1 for 0.08-0.98 (`0x1036C`,
+`0x10368`, with an input bit also set), 2 for 0.03-0.07 (`0x10374`, `0x10370`), the 5 % duty that
+asks for digital communication. So 1 is the AC path and 2 the DC path. In state 2 the OBC
+advances on the AC path only while `0x57B` bit 0 reads 0 (below), the gear in `0x200` is P and
+the duty class of `FUN_001AFA5C` is 1 or 2. On the DC path it advances at once and sets bit 45.
 
 **The VCU's `0x57B` bit 0.** The OBC treats it as a permission: state 2 turns output 8 on only
 while it reads 0, and the AC path advances only while it reads 0. The VCU sends 0 in its charge
 states 6, 0xA, 0xB, 0xC and 0x14 and 1 in the others (VCU section 34).
+
+Output 8 is probably the pilot's state-C load: the pilot reads 8.9 V (J1772 state B) when the OBC
+is not charging and 5.8 V (state C) while it charges (`OBC_PILOT_V`, 2026-11-30 and 2026-12-01).
+The OBC sets output 8 in states 0-2 and clears it only in states `0x13` and `0x14`, at the end of
+its session.
+
+**Waiting for permission, and the deferred-charge latch.** `FUN_001BB4D4` limits the time in each
+state (`0x40003CB6`, seconds). State 2 has 600 s (`0x1009E`), or 180 s (`0x100A0`) with the latch
+below. When the time runs out in state 2 or 3 with the pilot duty valid, and the VCU has not
+given permission (or the gear is not P), it sets `0x40003C99` and ends the session. At the end
+of a session (state `0x14`), with `0x40003C99` set and the cable still in, it sets
+`0x40001A01` if the VCU's `0x57B` bit 20 is set (the VCU's charge chart is in a schedule wait,
+VCU section 34) or the latch was already set. `0x40001A01` is standby RAM, so it survives sleep.
+While it is set, state 2 does not set output 8 even when the VCU permits. The input-13 pulse
+(bit 47) clears it and sets output 8 at once, and a re-plug clears it. Read from the code only.
 
 ## 11. Not established
 
