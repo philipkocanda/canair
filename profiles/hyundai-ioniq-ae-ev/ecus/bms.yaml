@@ -58,7 +58,11 @@ BMS:
           category: state_of_charge
           min: "0"
           max: "100"
-          notes: Raw BMS state of charge (not display-adjusted; see SOC_DISP).
+          notes: >-
+            Raw BMS state of charge (not display-adjusted; see SOC_DISP). A full charge ends at 95
+            %, which SOC_DISP shows as 100 %; the highest value in the captures is 95.0 %. DC fast
+            charging stops at 94 % SOC_DISP, which reads 89.5-90 % here. Source:
+            https://www.goingelectric.de/forum/viewtopic.php?start=10&t=22817
 
         BATTERY_POWER:
           expression: "(([B18:B19]/10) * (((S15 << 8) | B17)/10)) / 1000"
@@ -492,7 +496,11 @@ BMS:
           category: state_of_charge
           min: "0"
           max: "100"
-          notes: "Display SOC (what the dashboard shows)"
+          notes: >-
+            Display SOC (what the dashboard shows). 100 % at SOC_BMS 95 %. DC fast charging stops at
+            94 % (SOC_BMS about 89.5 %); the captures do not show it yet, as the only DC fast charge
+            (2026-08-08) ends at 80 %. Source:
+            https://www.goingelectric.de/forum/viewtopic.php?start=10&t=22817
 
         BMS_DCFC_TICK_COUNTER:
           expression: B42
