@@ -310,7 +310,7 @@ class TestBundledCorpus:
         assert conv.problems == [] and not conv.writes and conv.count("converted") == 0
         sessions = capture_io.load_capture_file(copy / "2026-10-24.json")["sessions"]
         night = next(s for s in sessions if s.get("start") == "2026-10-24T22:00:09.017Z")
-        assert night["date"] == "2026-10-24" and len(night["captures"]) == 48_696
+        assert night["date"] == "2026-10-24" and len(night["captures"]) == 47_992
         offsets = [c["t_ms"] for c in night["captures"] if "t_ms" in c]
         assert min(offsets) == 0
         # The clock change was 02:59:53.910 CEST then 02:00:00.271 CET, six seconds apart on

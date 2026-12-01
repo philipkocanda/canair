@@ -78,7 +78,10 @@
       "parameters": {
         "HVAC_INTERIOR_TEMP": "(B11/2)-40",
         "HVAC_AAT": "(B12/2)-40",
-        "HVAC_EVAPORATOR_TEMP": "(B13/2)-40"
+        "HVAC_EVAPORATOR_TEMP": "(B13/2)-40",
+        "HVAC_MODE_DOOR_DRV_V": "B17*0.0196",
+        "HVAC_INTAKE_DOOR_V": "B22*0.0196",
+        "HVAC_MODE_DOOR_PAS_V": "B20*0.0196"
       }
     },
     {

@@ -655,28 +655,28 @@
           "max": 87.5
         },
         {
-          "name": "HVAC_UNKNOWN_B15",
-          "expression": "B15",
-          "unit": "",
-          "class": "",
+          "name": "HVAC_TEMP_DOOR_V",
+          "expression": "B15*0.0196",
+          "unit": "V",
+          "class": "voltage",
           "min": 0,
-          "max": 255
+          "max": 5
         },
         {
-          "name": "HVAC_UNKNOWN_B17",
-          "expression": "B17",
-          "unit": "",
-          "class": "",
+          "name": "HVAC_MODE_DOOR_DRV_V",
+          "expression": "B17*0.0196",
+          "unit": "V",
+          "class": "voltage",
           "min": 0,
-          "max": 255
+          "max": 5
         },
         {
-          "name": "HVAC_UNKNOWN_B22",
-          "expression": "B22",
-          "unit": "",
-          "class": "",
+          "name": "HVAC_INTAKE_DOOR_V",
+          "expression": "B22*0.0196",
+          "unit": "V",
+          "class": "voltage",
           "min": 0,
-          "max": 255
+          "max": 5
         },
         {
           "name": "HVAC_DUCT_TEMP_1",
@@ -695,28 +695,28 @@
           "max": 87.5
         },
         {
-          "name": "HVAC_UNKNOWN_B34",
+          "name": "HVAC_HUMIDITY",
           "expression": "B34",
-          "unit": "",
+          "unit": "%",
           "class": "",
           "min": 0,
           "max": 100
         },
         {
-          "name": "HVAC_UNKNOWN_B14",
+          "name": "HVAC_PHOTO_SENSOR",
           "expression": "B14",
           "unit": "",
           "class": "",
           "min": 0,
-          "max": 59
+          "max": 255
         },
         {
-          "name": "HVAC_UNKNOWN_B35",
-          "expression": "B35",
-          "unit": "",
-          "class": "",
+          "name": "HVAC_DEFOG_DOOR_V",
+          "expression": "B35*0.0196",
+          "unit": "V",
+          "class": "voltage",
           "min": 0,
-          "max": 255
+          "max": 5
         },
         {
           "name": "HVAC_VEHICLE_SPEED",
@@ -725,6 +725,14 @@
           "class": "speed",
           "min": 0,
           "max": 255
+        },
+        {
+          "name": "HVAC_MODE_DOOR_PAS_V",
+          "expression": "B20*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
         },
         {
           "name": "HVAC_COMPRESSOR_ACTIVE_B42",
@@ -831,28 +839,12 @@
           "max": 1
         },
         {
-          "name": "HVAC_A0_UNKNOWN_B25",
-          "expression": "B25",
-          "unit": "",
-          "class": "",
-          "min": 0,
-          "max": 1
-        },
-        {
           "name": "HVAC_HEAT_DEMAND",
           "expression": "[B06:B07]",
           "unit": "",
           "class": "",
           "min": 0,
           "max": 1000
-        },
-        {
-          "name": "HVAC_DEFROST_FLAGS",
-          "expression": "(B58 << 8) | B59",
-          "unit": "",
-          "class": "",
-          "min": 0,
-          "max": 65535
         },
         {
           "name": "HVAC_ACTUATOR_TARGET_1",
@@ -2111,7 +2103,7 @@
       "enabled": true,
       "parameters": [
         {
-          "name": "VCU_21F2_EVENT_COUNT",
+          "name": "VCU_21F2_IMMEDIATE_CHARGE_COUNT",
           "expression": "((B76<<8)|B75)",
           "unit": "",
           "class": "",
@@ -2151,7 +2143,7 @@
           "max": 255
         },
         {
-          "name": "VCU_21F2_SHARE_MODE1_REGEN0",
+          "name": "VCU_21F2_SHARE_NORMAL_REGEN0",
           "expression": "(B46<<8)|B45",
           "unit": "%",
           "class": "",
@@ -2159,7 +2151,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE1_REGEN1",
+          "name": "VCU_21F2_SHARE_NORMAL_REGEN1",
           "expression": "(B49<<8)|B47",
           "unit": "%",
           "class": "",
@@ -2167,7 +2159,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE1_REGEN2",
+          "name": "VCU_21F2_SHARE_NORMAL_REGEN2",
           "expression": "(B51<<8)|B50",
           "unit": "%",
           "class": "",
@@ -2175,7 +2167,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE1_REGEN3",
+          "name": "VCU_21F2_SHARE_NORMAL_REGEN3",
           "expression": "(B53<<8)|B52",
           "unit": "%",
           "class": "",
@@ -2183,7 +2175,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE0_REGEN0",
+          "name": "VCU_21F2_SHARE_ECO_REGEN0",
           "expression": "(B55<<8)|B54",
           "unit": "%",
           "class": "",
@@ -2191,7 +2183,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE0_REGEN1",
+          "name": "VCU_21F2_SHARE_ECO_REGEN1",
           "expression": "(B58<<8)|B57",
           "unit": "%",
           "class": "",
@@ -2199,7 +2191,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE0_REGEN2",
+          "name": "VCU_21F2_SHARE_ECO_REGEN2",
           "expression": "(B60<<8)|B59",
           "unit": "%",
           "class": "",
@@ -2207,7 +2199,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE0_REGEN3",
+          "name": "VCU_21F2_SHARE_ECO_REGEN3",
           "expression": "(B62<<8)|B61",
           "unit": "%",
           "class": "",
@@ -2215,7 +2207,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE2_REGEN0",
+          "name": "VCU_21F2_SHARE_SPORT_REGEN0",
           "expression": "(B65<<8)|B63",
           "unit": "%",
           "class": "",
@@ -2223,7 +2215,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE2_REGEN1",
+          "name": "VCU_21F2_SHARE_SPORT_REGEN1",
           "expression": "(B67<<8)|B66",
           "unit": "%",
           "class": "",
@@ -2231,7 +2223,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE2_REGEN2",
+          "name": "VCU_21F2_SHARE_SPORT_REGEN2",
           "expression": "(B69<<8)|B68",
           "unit": "%",
           "class": "",
@@ -2239,7 +2231,7 @@
           "max": 100
         },
         {
-          "name": "VCU_21F2_SHARE_MODE2_REGEN3",
+          "name": "VCU_21F2_SHARE_SPORT_REGEN3",
           "expression": "(B71<<8)|B70",
           "unit": "%",
           "class": "",

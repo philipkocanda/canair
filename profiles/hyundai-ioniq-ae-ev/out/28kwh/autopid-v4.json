@@ -71,7 +71,8 @@
         "CUMULATIVE_CURRENT_DISCHARGED": "((B43<<24)|(B44<<16)|(B45<<8)|B46)/10",
         "OPERATING_TIME": "[B57:B60]/3600",
         "DRIVE_MOTOR_SPEED": "[S65:S66]",
-        "ISOLATION_RESISTANCE": "(B69<<8)|B70"
+        "ISOLATION_RESISTANCE": "(B69<<8)|B70",
+        "BMS_INVERTER_CAPACITOR_VOLTAGE": "[B62:B63]"
       },
       "send_to": {
         "BATTERY_POWER": "wican/ioniq/stream/battery_power"
@@ -290,7 +291,10 @@
       "parameters": {
         "HVAC_INTERIOR_TEMP": "(B11/2)-40",
         "HVAC_AAT": "(B12/2)-40",
-        "HVAC_EVAPORATOR_TEMP": "(B13/2)-40"
+        "HVAC_EVAPORATOR_TEMP": "(B13/2)-40",
+        "HVAC_MODE_DOOR_DRV_V": "B17*0.0196",
+        "HVAC_INTAKE_DOOR_V": "B22*0.0196",
+        "HVAC_MODE_DOOR_PAS_V": "B20*0.0196"
       }
     },
     {

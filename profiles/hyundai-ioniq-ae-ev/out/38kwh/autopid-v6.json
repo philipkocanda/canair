@@ -265,6 +265,30 @@
           "class": "temperature",
           "min": -40,
           "max": 87.5
+        },
+        {
+          "name": "HVAC_MODE_DOOR_DRV_V",
+          "expression": "B17*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
+        },
+        {
+          "name": "HVAC_INTAKE_DOOR_V",
+          "expression": "B22*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
+        },
+        {
+          "name": "HVAC_MODE_DOOR_PAS_V",
+          "expression": "B20*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
         }
       ]
     },

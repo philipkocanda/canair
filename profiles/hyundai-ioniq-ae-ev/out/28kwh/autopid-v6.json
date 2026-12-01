@@ -346,6 +346,14 @@
           "class": "",
           "min": 300,
           "max": 1000
+        },
+        {
+          "name": "BMS_INVERTER_CAPACITOR_VOLTAGE",
+          "expression": "[B62:B63]",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 450
         }
       ]
     },
@@ -1591,6 +1599,30 @@
           "class": "temperature",
           "min": -40,
           "max": 87.5
+        },
+        {
+          "name": "HVAC_MODE_DOOR_DRV_V",
+          "expression": "B17*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
+        },
+        {
+          "name": "HVAC_INTAKE_DOOR_V",
+          "expression": "B22*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
+        },
+        {
+          "name": "HVAC_MODE_DOOR_PAS_V",
+          "expression": "B20*0.0196",
+          "unit": "V",
+          "class": "voltage",
+          "min": 0,
+          "max": 5
         }
       ]
     },

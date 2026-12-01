@@ -39,7 +39,7 @@
       MCU_MAIN_RELAY_OFF_REQUEST      0                    ?  B61
       MCU_CONTROLLABLE                1                    ?  B61
       VCU_IG3_ON_MIRROR               1                    ✓  B61
-      BMS_INVERTER_CAPACITOR_VOLTAGE  392 V                ?  B62-B63
+      BMS_INVERTER_CAPACITOR_VOLTAGE  392 V                ✓  B62-B63
       DRIVE_MOTOR_SPEED               0 RPM                ✓  B65-B66
       DRIVE_MOTOR_SPEED_MIRROR        0 RPM                ?  B67-B68
       ISOLATION_RESISTANCE            1000 kΩ              ✓  B69-B70
