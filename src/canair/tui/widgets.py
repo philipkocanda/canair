@@ -7,7 +7,8 @@ checked and unchecked are told apart by colour — non-standard, invisible to
 colour-blind users, and easily washed out by a theme. These subclasses vary the
 *glyph* (``[x]`` vs ``[ ]``) so the shape carries the state, the universally
 understood checkbox convention; the component/visual style is untouched, so a
-theme still gets to colour it.
+theme still gets to colour it. A checklist row can also show ``[-]``: selected,
+but only part of what it stands for is.
 
 - :class:`CheckSelectionList` — use in place of ``SelectionList`` for a
   multi-select checklist.
@@ -29,8 +30,10 @@ __all__ = ["CheckBox", "CheckSelectionList"]
 #: cannot shift: a non-ASCII tick (e.g. ``✔`` U+2714) is Unicode "ambiguous
 #: width" and many terminals draw it two cells wide — wider than Rich accounts
 #: for — nudging the row text when a row is ticked. ``[x]``/``[ ]`` is also the
-#: most conventional checkbox rendering.
+#: most conventional checkbox rendering. ``[-]`` is the conventional tri-state
+#: mark for a selected row that stands for a set only partly selected.
 _CHECKED = "[x]"
+_PARTIAL = "[-]"
 _UNCHECKED = "[ ]"
 
 
@@ -41,7 +44,15 @@ class CheckSelectionList(SelectionList):
     messages, filtering) is the stock widget. The bracketed glyph is drawn in
     the same component style the parent uses, so a theme still gets to colour
     it — the shape just no longer depends on the colour landing.
+
+    A selected row whose value is in :attr:`partial` shows ``[-]`` instead of
+    ``[x]``: the row is selected, but only part of what it stands for is. The
+    owner sets :attr:`partial`; it does not change what the row selects.
     """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.partial: set[object] = set()
 
     def render_line(self, y: int) -> Strip:
         line = super(SelectionList, self).render_line(y)
@@ -67,7 +78,12 @@ class CheckSelectionList(SelectionList):
         button_style = self.get_component_rich_style(component_style)
         button_style += Style(meta={"option": selection_index})
 
-        glyph = _CHECKED if selected else _UNCHECKED
+        if not selected:
+            glyph = _UNCHECKED
+        elif selection.value in self.partial:
+            glyph = _PARTIAL
+        else:
+            glyph = _CHECKED
         return Strip(
             [
                 Segment(glyph, style=button_style),

@@ -2,7 +2,8 @@
 
 Two steps in one screen. Step 1 ticks saved ``@groups`` and ECUs; step 2 lists every
 PID of the ticked ECUs (pre-ticked with each ECU's default sweep, so accepting
-without changes is the same as typing the bare ECU names). ``space`` toggles a row
+without changes is the same as typing the bare ECU names). On step 1 a ticked ECU
+shows ``[x]`` when all its PIDs are picked and ``[-]`` when only some are. ``space`` toggles a row
 and ``enter`` moves on, so the quickest path — highlight one ECU, ``enter``,
 ``enter`` — needs no tick at all. The same screen serves both entry points, so
 picking looks and works the same before and during a run:
@@ -100,6 +101,7 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
     )
     HELP_LEGEND: ClassVar[tuple[LegendRow, ...]] = (
         ("@name", styles.HEADING, "a saved group of ECUs"),
+        ("[-]", styles.MUTED, "an ECU with only some of its PIDs selected"),
         ("2 PIDs", styles.MUTED, "what the row holds"),
         ("[status]", styles.WARNING, "a PID that is not swept by default"),
     )
@@ -183,7 +185,9 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
                 label = Text(f"{ecu.name:<16}")
                 label.append(f"{len(ecu.pids):>3} PIDs   tx 0x{ecu.tx_id:X}", style=styles.MUTED)
                 options.append(Selection(label, ecu.name, ecu.name in effective))
+            partial = self._partial_ecus()
         else:
+            partial = set()
             ecu_width = max(len(n) for n in self._pids)
             for name, picked in self._pids.items():
                 ecu = self._by_name[name]
@@ -202,7 +206,8 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
                         label.append(f"  [{p.status}]", style=styles.WARNING)
                     options.append(Selection(label, (name, p.pid), p.pid in picked))
 
-        selection = self.query_one("#choices", SelectionList)
+        selection = self.query_one("#choices", CheckSelectionList)
+        selection.partial = partial
         keep = self._highlighted_value()
         selection.clear_options()
         selection.add_options(options)
@@ -210,6 +215,19 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
             values = [option.value for option in options]
             selection.highlighted = values.index(keep) if keep in values else 0
         self._update_header()
+
+    def _picked_pids(self, ecu: EcuChoice) -> set[str]:
+        """The PIDs step 2 will show ticked for ``ecu``: its edits, else the seed."""
+        return self._pids[ecu.name] if ecu.name in self._pids else self._seed_pids(ecu)
+
+    def _partial_ecus(self) -> set[object]:
+        """The selected ECUs with only some of their PIDs picked, drawn ``[-]``."""
+        effective = self._effective_ecus()
+        return {
+            ecu.name
+            for ecu in self._choices
+            if ecu.name in effective and self._picked_pids(ecu) != {p.pid for p in ecu.pids}
+        }
 
     def _highlighted_value(self) -> object | None:
         """The value under the cursor, so a re-render can put the cursor back on it."""
@@ -272,6 +290,9 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
                 self._sweep_ecus.discard(name)
                 self._excluded.add(name)
             self._pids.pop(name, None)
+            selection = self.query_one("#choices", CheckSelectionList)
+            selection.partial = self._partial_ecus()
+            selection.refresh()
         else:
             name, pid = cast("tuple[str, str]", value)
             (self._pids[name].add if picked else self._pids[name].discard)(pid)
@@ -358,9 +379,7 @@ class MonitorSelectScreen(KitModal["Picks | None"]):
                 self.notify("Select at least one ECU or group first", severity="warning")
                 return
             self._pids = {
-                ecu.name: self._pids[ecu.name] if ecu.name in self._pids else self._seed_pids(ecu)
-                for ecu in self._choices
-                if ecu.name in effective
+                ecu.name: self._picked_pids(ecu) for ecu in self._choices if ecu.name in effective
             }
             self._show_step(2)
             return

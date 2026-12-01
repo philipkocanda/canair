@@ -21,6 +21,7 @@ from canair.tui.widgets import CheckBox, CheckSelectionList
 
 def test_both_glyphs_are_the_same_width():
     assert cell_len(widgets._CHECKED) == cell_len(widgets._UNCHECKED)
+    assert cell_len(widgets._PARTIAL) == cell_len(widgets._CHECKED)
 
 
 class _Harness(App[None]):
@@ -58,6 +59,18 @@ class TestCheckSelectionList:
             await pilot.pause()
             assert _gutter(app, 0) == widgets._UNCHECKED
             assert _gutter(app, 1) == widgets._CHECKED
+
+    @pytest.mark.asyncio
+    async def test_partial_row_shows_its_own_glyph_only_while_selected(self):
+        app = _Harness()
+        async with app.run_test(size=(40, 10)) as pilot:
+            await pilot.pause()
+            lst = app.query_one("#list", CheckSelectionList)
+            lst.partial = {"a", "b"}
+            lst.refresh()
+            await pilot.pause()
+            assert _gutter(app, 0) == widgets._PARTIAL
+            assert _gutter(app, 1) == widgets._UNCHECKED
 
 
 class _BoxHarness(App[None]):

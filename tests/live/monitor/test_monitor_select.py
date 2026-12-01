@@ -288,6 +288,26 @@ class TestApp:
             await _press(pilot, "ctrl+a")
             assert app.picker._ecus == set()
 
+    @pytest.mark.asyncio
+    async def test_ecu_glyph_tells_partly_from_fully_selected(self):
+        from canair.tui import widgets
+        from canair.tui.widgets import CheckSelectionList
+
+        def gutter(row: int) -> str:
+            lst = app.screen.query_one(CheckSelectionList)
+            return lst.render_line(row).text[: len(widgets._CHECKED)]
+
+        app = self._app()
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            await _press(pilot, "space", "down", "space")  # BMS sweeps 2 of 3; VCU all
+            assert gutter(0) == widgets._PARTIAL
+            assert gutter(1) == widgets._CHECKED
+            await _press(pilot, "enter", "down", "down", "space", "escape")  # + BMS 21F2
+            assert gutter(0) == widgets._CHECKED
+            await _press(pilot, "down", "space")  # untick VCU
+            assert gutter(1) == widgets._UNCHECKED
+
 
 def _plain(renderable) -> str:
     from rich.text import Text

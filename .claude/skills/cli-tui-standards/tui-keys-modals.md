@@ -37,7 +37,8 @@ Key bindings and roles, `esc`/`q`/`?` behaviour, modals, input handling, flash m
 - Border `$accent`. A destructive dialog uses `$error` and starts with focus on Cancel.
 - Cancel dismisses with `None`. `ConfirmModal` is the one exception: it returns a `bool`.
 - A destructive action goes through `ConfirmModal`. It never fires on a single key.
-- State is shown by shape as well as colour (`CheckSelectionList` shows `[x]`).
+- State is shown by shape as well as colour (`CheckSelectionList` shows `[x]`, and `[-]` for a
+  row that is only partly selected).
 
 ## Inputs and feedback
 

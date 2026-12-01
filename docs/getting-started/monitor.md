@@ -110,7 +110,8 @@ opens. The picker only reads the profile, so it works before the device is reach
 3. Untick the PIDs that you do not want. Press `enter` to start.
 
 A group ticks its member ECUs and pre-selects the PIDs that it names. An ECU that you tick on its
-own starts from its default sweep. `escape` clears the filter. A second press steps back. canair
+own starts from its default sweep. A ticked ECU shows `[x]` when all its PIDs are selected and
+`[-]` when only some are. `escape` clears the filter. A second press steps back. canair
 prints the equivalent command before the monitor starts, so you can reuse it.
 
 To change the selection while the monitor runs, press **`p`**, or choose **Poll › Select ECUs and
