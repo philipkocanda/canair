@@ -15,6 +15,128 @@ deliberately no "Unreleased" section — the open release pull request is the
 unreleased view, and it is always current.
 -->
 
+## [7.0.0](https://github.com/philipkocanda/canair/compare/v6.0.1...v7.0.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **captures:** new capture sessions store `start` and millisecond offsets (`t_ms`, `at_ms`, `until_ms`) in place of local `time`, `at` and `until` strings, and a recording past midnight is one session in the file of its start's UTC date. An older canair fails `validate captures` on such a session and reads its captures as untimed. The capture journal is version 2.
+* **cli:** --json and CSV output no longer carry `date` and `time` keys for a capture time. Read `timestamp` (ISO 8601 UTC) instead; see above for the renamed session and interval keys.
+
+### Added
+
+* **analysis:** read external reference times as instants and date a frame log in UTC ([35bbd70](https://github.com/philipkocanda/canair/commit/35bbd70bab15bbc9c317eb7205ed0fca77d4bae3))
+* **analysis:** report each join's time offset and held rows ([3f1fced](https://github.com/philipkocanda/canair/commit/3f1fced8bd44a91b3b821e14362c5fb75f6de319))
+* **analysis:** score the edges of two two-state signals ([bd26af9](https://github.com/philipkocanda/canair/commit/bd26af9482c4fe61abfa1ce657669cc00384c05c))
+* **captures:** add another IG3-only capture ([14504ff](https://github.com/philipkocanda/canair/commit/14504ffdcea121bfdda982b022ee3f026ed651e9))
+* **captures:** convert legacy sessions to the UTC clock with --convert-to-utc ([ee9d061](https://github.com/philipkocanda/canair/commit/ee9d0612e2565aea8fc2329c5e510bf5c9f73a54))
+* **captures:** delete in one pass per file and trim the spans that follow a cut ([3055d2e](https://github.com/philipkocanda/canair/commit/3055d2e3278ba5b05d6034eb1b4a1959864009f9))
+* **captures:** fold repeated polls of a session on the UTC clock ([2fccd21](https://github.com/philipkocanda/canair/commit/2fccd2105ce03c639bf24c99b397c6b7c30e9bd8))
+* **captures:** IG3 capture ([2decdbf](https://github.com/philipkocanda/canair/commit/2decdbf7e4eaa931a1e480d3ba434081bb6a3c35))
+* **captures:** IG3 wake-up seems to have triggered a short AC charge ([be13134](https://github.com/philipkocanda/canair/commit/be13134a0c3670c6610a16ea4a4a542085bbcedf))
+* **captures:** name a UTC session by its start and first offset ([d46529f](https://github.com/philipkocanda/canair/commit/d46529f227ebd51d7d3fab823442c5ec514b9285))
+* **captures:** read sessions on a UTC clock beside legacy ones ([8f945a8](https://github.com/philipkocanda/canair/commit/8f945a812ec99b87b510bcb8c01a7d2fbcc0cf5a))
+* **captures:** read the scope flags in the display zone and scope rows by instant ([b6d8964](https://github.com/philipkocanda/canair/commit/b6d8964a862d2352024a54f41db9c7a7d6f45ad5))
+* **captures:** record every new session on a UTC clock ([732d442](https://github.com/philipkocanda/canair/commit/732d4424df9dd3ca6308d3b71d54ea8f5eb308b2))
+* **cli:** carry one UTC timestamp per row in --json and CSV output ([fa6bea8](https://github.com/philipkocanda/canair/commit/fa6bea8ed0addb2493c57331a9ccab901ed09c0e))
+* **cli:** show the YAML loader in canair --version ([4edd8a7](https://github.com/philipkocanda/canair/commit/4edd8a757542885fff313644e1d78d3bdeec3520))
+* **coverage:** add --health, an audit of the values the defined signals decode ([78ddc67](https://github.com/philipkocanda/canair/commit/78ddc6781711d6aa3ce7c7d578c4a850f4f1a7ed))
+* **decode:** mark range violations in --stats ([3f11737](https://github.com/philipkocanda/canair/commit/3f11737237ce1fe8554b41f7354ad4271a32c6b2))
+* **decode:** show the error of a cross-signal --corr and list its worst pairs with --outliers ([69d3fc8](https://github.com/philipkocanda/canair/commit/69d3fc8d888754e1e0a38992721506cadbffc530))
+* **decode:** show the fit and the error beside --corr's r ([c60ce36](https://github.com/philipkocanda/canair/commit/c60ce363b854f69a321c6eadf51cb5dc84f52bc0))
+* **hyundai-ioniq-ae-ev:** add 2026-11-28 capture ([6a1d664](https://github.com/philipkocanda/canair/commit/6a1d66437acb43d76733f694ff38fb1d4d960a08))
+* **hyundai-ioniq-ae-ev:** add capture ([9570766](https://github.com/philipkocanda/canair/commit/95707663fd7fb71535dc4777727ffae5ddfe7722))
+* **hyundai-ioniq-ae-ev:** add HVAC temperature pages to [@ig3](https://github.com/ig3) ([ba6ca2a](https://github.com/philipkocanda/canair/commit/ba6ca2a505896b081378faa65ae38bc940e2424c))
+* **hyundai-ioniq-ae-ev:** decode HVAC door feedbacks and compressor signals ([3e43796](https://github.com/philipkocanda/canair/commit/3e4379682a98961c78482f2f5fc69562d7903002))
+* **hyundai-ioniq-ae-ev:** decode HVAC humidity and the blower-running flag ([8a25dd0](https://github.com/philipkocanda/canair/commit/8a25dd0ade608559003b7b0ab7791390dcd24c13))
+* **hyundai-ioniq-ae-ev:** record ECO evidence and update group ([1406acd](https://github.com/philipkocanda/canair/commit/1406acdd6aa5af6632c71c18da6f84d89bedc3f8))
+* **investigate:** gate the unit guess on the anchor's unit and the profile's scalings ([d712034](https://github.com/philipkocanda/canair/commit/d712034ef9eea1916714a308a7ca88bdef233c6f))
+* **investigate:** rank anchors by evidence, show runners-up and per-session agreement ([0eb6a40](https://github.com/philipkocanda/canair/commit/0eb6a40ca7364ec273425914485b37f7a30553f3))
+* **ioniq:** add BMS 21F2 cycle activity candidate ([75345e6](https://github.com/philipkocanda/canair/commit/75345e62936a430e825d62b1b3d6e242a35f654d))
+* **ioniq:** add BMS 21F2 cycle class candidate ([4d2c4da](https://github.com/philipkocanda/canair/commit/4d2c4da7282aad75aa4c8257f15c7de70a5e004a))
+* **ioniq:** add HVAC A2 evaporator candidate ([543475c](https://github.com/philipkocanda/canair/commit/543475c844be331e07dc98791aee07522799b178))
+* **ioniq:** add HVAC driver-only state candidate ([0ee4505](https://github.com/philipkocanda/canair/commit/0ee45055642ffefa2ff885bc73b0998111176013))
+* **ioniq:** add HVAC mode-state candidates ([4fe17fc](https://github.com/philipkocanda/canair/commit/4fe17fc6dac7c1250b8fefd1dafe1b155e2f7c34))
+* **ioniq:** add sub-zero HVAC and AAF signals from the 2026-11-27 cold soak ([e711b8d](https://github.com/philipkocanda/canair/commit/e711b8dbcc87c13fe01839763c6e268015bbec4c))
+* **ioniq:** add unverified AAF11 broadcast signals ([b6416cb](https://github.com/philipkocanda/canair/commit/b6416cbf624271a163751d94131a6337eac180a1))
+* **ioniq:** add unverified VCU 21F2 climate summaries ([4917d73](https://github.com/philipkocanda/canair/commit/4917d73c0c4e459667d61428c839f59757aa0851))
+* **ioniq:** record HVAC and BCM field candidates ([4ab4676](https://github.com/philipkocanda/canair/commit/4ab46769165c3158bd77857d0c6869d82b602d8f))
+* **ioniq:** record HVAC DC-link mirror and B14 lead ([b64e9db](https://github.com/philipkocanda/canair/commit/b64e9db030cbdf0ddc13ef2e848be896d6008724))
+* **ioniq:** record HVAC heat-demand mirror ([8dab5b4](https://github.com/philipkocanda/canair/commit/8dab5b4b18790ef89345b57970467558fe8ef828))
+* **ioniq:** verify BMS 21F2 previous-cycle signals against live 2101 data ([0541d8f](https://github.com/philipkocanda/canair/commit/0541d8f74d5fbe80d5c104bb7b3bbca33f4c465a))
+* **ioniq:** verify BMS DC-link and HVAC pressure signals ([b7b9572](https://github.com/philipkocanda/canair/commit/b7b9572eaa7f6e73619cf000056be0ce99d5f133))
+* **monitor:** capture IG3 baseline with one-shot records ([27f0f5f](https://github.com/philipkocanda/canair/commit/27f0f5f009aef23968995bfc3e1077760055b29a))
+* **monitor:** start a new capture session after a long disconnect ([0fcf4a4](https://github.com/philipkocanda/canair/commit/0fcf4a49d207bbbfe43dd32d74534f32446e3d69))
+* **pids:** add set-pid-states to edit the states a PID answers in ([a8dda3a](https://github.com/philipkocanda/canair/commit/a8dda3aeb347e506852e00f49ddd041589543509))
+* **pids:** edit any signal field without its expression, and a PID's fields per revision ([797b183](https://github.com/philipkocanda/canair/commit/797b183d5820217d34e4de63d4349f58d2aa7583))
+* **profile:** add BMS 21F2 energy candidates ([0b35077](https://github.com/philipkocanda/canair/commit/0b35077b18f20e8b3f5a32e2910aa8adad21f157))
+* **profile:** add HVAC compressor and page-mirror candidates ([08edd35](https://github.com/philipkocanda/canair/commit/08edd356b0b3193267a7225b1e823cb08066766f))
+* **profile:** record BMS 21F2 follow-up ([8bacd8d](https://github.com/philipkocanda/canair/commit/8bacd8d6574852f8a257493f7a5dbcbe7139f04d))
+* **profiles:** add small Ioniq capture groups for timed research events ([576ef62](https://github.com/philipkocanda/canair/commit/576ef62aee43caa1f8ba6c10889d1e78f50cc201))
+* **read:** add IOControl actuation flag ([eedab8f](https://github.com/philipkocanda/canair/commit/eedab8fb36737f594092a870caf665c5455e2f34))
+* **render:** show capture times in a configurable display zone ([91eaf74](https://github.com/philipkocanda/canair/commit/91eaf7426f998af19a18912be6c11bfaca811a66))
+* **signal:** add `canair signal NAME` to show one signal over time by name ([576831c](https://github.com/philipkocanda/canair/commit/576831cc38b3469f1b55d1680507057eb84d61e0))
+
+
+### Fixed
+
+* **analysis:** name the unit guess from the fit's own scale and offset ([35808dc](https://github.com/philipkocanda/canair/commit/35808dc4e0093f980d1e3c3630005b262c8eb9bf))
+* **analysis:** tidy four outputs that hid or misled ([16a8d2d](https://github.com/philipkocanda/canair/commit/16a8d2d43f4968dfa290ade8fbf6ab82d0962833))
+* **captures:** give a recovered session the states, quality and spans a clean exit saves ([dba473e](https://github.com/philipkocanda/canair/commit/dba473e337d37586d815e7c9b88c834b68d4686d))
+* **decode:** keep --corr's error and --outliers to the cases where they mean something ([9ec60e1](https://github.com/philipkocanda/canair/commit/9ec60e12fc94c3b776a1ca4b26e9e2e26e86bea6))
+* **decode:** show ASCII, date and struct signals in --compact and --json ([e69c232](https://github.com/philipkocanda/canair/commit/e69c23278c6ec10103a2db93882f4982090c3246))
+* **groups:** keep long members lists wrapped at 100 columns ([3679ac5](https://github.com/philipkocanda/canair/commit/3679ac5fd8c8de5cd9842998e7e0f5d8f39255ed))
+* **hyundai-ioniq-ae-ev:** avoid calling aaf mode 7 charging ([03fa16c](https://github.com/philipkocanda/canair/commit/03fa16c97b299c4cb1132b567019e0536914397d))
+* **hyundai-ioniq-ae-ev:** back-fill the states and spans of the recovered 2026-11-28 session ([df981a0](https://github.com/philipkocanda/canair/commit/df981a039307306610cc541445d922826226f382))
+* **investigate:** stop calling a constant counter byte padding ([c5cef7c](https://github.com/philipkocanda/canair/commit/c5cef7ce5b062126028cf89e1c17a8134af05d22))
+* **ioniq:** correct the VCU cross-check count in BMS LAST_CYCLE_SOC_END ([97b2722](https://github.com/philipkocanda/canair/commit/97b272243f4c109cc3fb3521187a06cd72592509))
+* **ioniq:** correct VCU climate energy scaling ([2c148f7](https://github.com/philipkocanda/canair/commit/2c148f7eb9f4fc075612b5f7ea7a871dcbcc975d))
+* **ioniq:** read AAF speed signed and widen four bounds the captures leave ([5eecbd0](https://github.com/philipkocanda/canair/commit/5eecbd00bb4a162b8af44d7ffe2a0b3cfe2097ba))
+* **ioniq:** rename AAF COMPRESSOR_TEMP to AAF_MOTOR_TEMP and record the IG3-only findings ([8b2172b](https://github.com/philipkocanda/canair/commit/8b2172b004c585f24e27683ceafdd0b83598e510))
+* **io:** resend an output request in a reopened session after the ECU dropped it ([c1ccbc0](https://github.com/philipkocanda/canair/commit/c1ccbc04e99cffdf89c2c53e2b11270ca99af214))
+* **monitor:** keep retrying a one-shot PID until it answers, and mark its row ([03ed358](https://github.com/philipkocanda/canair/commit/03ed3587ac68864b2b86025119775fbc95f55d76))
+* **monitor:** preserve initial PID selections in picker ([3c26eb2](https://github.com/philipkocanda/canair/commit/3c26eb271c0bfe338c77d369625934bd27ba9094))
+* **monitor:** re-read one-shot records when they may be stale and keep the dead-link check ([b1e346a](https://github.com/philipkocanda/canair/commit/b1e346ab269695697cca796bd2d02dc062c93e01))
+* **monitor:** show [-] for an ECU with only some of its PIDs picked ([a711e74](https://github.com/philipkocanda/canair/commit/a711e7475c1450a7b585678e75e47a9d35469bfd))
+* **profile:** clarify VCU 21F2 mode-share names ([ec6a3ed](https://github.com/philipkocanda/canair/commit/ec6a3ed1896d12e92c9e085fdb425605f372f905))
+* **profile:** disambiguate VCU climate power fields ([11ab8b2](https://github.com/philipkocanda/canair/commit/11ab8b2faa38439c5866817d334bbe32bc2ee517))
+* **profile:** update Ioniq signals and captures ([a7dbe6a](https://github.com/philipkocanda/canair/commit/a7dbe6a26bbe2f7acaa8d92583c93a314a6c81a4))
+
+
+### Changed
+
+* **captures:** read every capture time through one session clock ([5a954e9](https://github.com/philipkocanda/canair/commit/5a954e90169fbed4ef1b8d2121f25f9a10e97873))
+
+
+### Performance
+
+* **analysis:** build WiCAN frames by slicing, join once per bucket pair, slot TimePoint ([db31578](https://github.com/philipkocanda/canair/commit/db31578792f123634781fe13d8f7f2c7ab324146))
+* **analysis:** cut processor time and memory of the capture-reading commands ([ca982df](https://github.com/philipkocanda/canair/commit/ca982dfc0dd45c051f12950c579cebb56ba2561c))
+* **analysis:** hold investigate and correlate series as columns over one clock per PID ([a60c823](https://github.com/philipkocanda/canair/commit/a60c82300ca2dbc91d04ff22695ab34a8ca56f6f))
+* **analysis:** sum the products of a correlation with math.sumprod ([f5fbb9b](https://github.com/philipkocanda/canair/commit/f5fbb9b1add0bd934fa86e9d47101e4b58d7122e))
+* **captures:** count the captures of `canair ecu` without loading every row ([7c62c05](https://github.com/philipkocanda/canair/commit/7c62c0531afada7e5cb71cc1283f2be67f53529a))
+* **captures:** skip capture files outside a date scope before parsing them ([4b8728d](https://github.com/philipkocanda/canair/commit/4b8728d06d468bb2ae51724491807c07fa24b643))
+* **investigate:** share joins across target bytes and anchors ([fe015d5](https://github.com/philipkocanda/canair/commit/fe015d56c005a0dc86e00794566ca629fe24454f))
+
+
+### Documentation
+
+* **agents:** allow scripting over --json when no command can do the job ([480b25e](https://github.com/philipkocanda/canair/commit/480b25e18bbd314ff800f88564055092c66202f1))
+* **agents:** route offline analysis through the built-in commands ([e35d1d2](https://github.com/philipkocanda/canair/commit/e35d1d2b21f22c323f570a826acb3d006f1da595))
+* **hyundai-ioniq-ae-ev:** add the HVAC (DATC) findings document ([4eed7d8](https://github.com/philipkocanda/canair/commit/4eed7d8ab4b4d32d9e165fbd7264b73d4e76b301))
+* **ioniq:** check the 21F2 charge counter against the 2026-12-01 captures ([5cb498e](https://github.com/philipkocanda/canair/commit/5cb498ea23e8b6d270ac1fc3bbcf52e36ace979d))
+* **ioniq:** confirm the 21F2 count did not move in the 09:07 wake ([b2c5433](https://github.com/philipkocanda/canair/commit/b2c5433de78a1198e41b90a34e9b670a2216db70))
+* **ioniq:** document VCU counter-window false positive ([315eeee](https://github.com/philipkocanda/canair/commit/315eeee409486f0fe3e0c9417c856903674fe126))
+* **ioniq:** note the BMS-to-display SOC offset and the DC fast charge limit ([5cb1075](https://github.com/philipkocanda/canair/commit/5cb107538450aff3e178803881e40eb19f62409a))
+* **ioniq:** note the likely 12 V top-up wake behind the overnight 21F2 count ([b0e6584](https://github.com/philipkocanda/canair/commit/b0e65843272b8bce28779dbe3217486a9f188796))
+* **ioniq:** record EPB 21F2 offline investigation ([40f4540](https://github.com/philipkocanda/canair/commit/40f4540220370a157706aa8571e80f33d4840226))
+* **ioniq:** refine HVAC B35 state candidate ([0a679f8](https://github.com/philipkocanda/canair/commit/0a679f8918c536cd35f81b78d3151fa37fd5c28e))
+* **ioniq:** show the evening wakes never got charge permission ([42a3d80](https://github.com/philipkocanda/canair/commit/42a3d8040192a0b0821fc47a3ca90f7dd2cd4de3))
+* **ioniq:** trace the VCU charge chart and the 21F2 charge counters ([1a9507f](https://github.com/philipkocanda/canair/commit/1a9507f6b2d3f9891efc3ae3adeaeafea74099b5))
+* **profile:** add HVAC snapshot research note ([7f113d3](https://github.com/philipkocanda/canair/commit/7f113d380b768140336da2fdc658865869cc92f1))
+* **profile:** clarify VCU 21F2 counter semantics ([efc608b](https://github.com/philipkocanda/canair/commit/efc608bd1b145c55e513b429824a1b6a07fe00bb))
+* **profile:** trace reserve charging button path ([086ef61](https://github.com/philipkocanda/canair/commit/086ef617b71e1537441c7726fe8f44654cabd1f5))
+
 ## [6.0.1](https://github.com/philipkocanda/canair/compare/v6.0.0...v6.0.1) (2026-11-24)
 
 
