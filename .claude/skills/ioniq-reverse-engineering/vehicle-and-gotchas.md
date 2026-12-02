@@ -46,4 +46,9 @@ works and values self-correct on the next poll. The device API and the sleep log
   bits — VehImmo/VehSld/CHAR_CANCEL/IG3RLY — held 0 by the frame's `mask`). Open question:
   whether the OBD→P-CAN gateway even forwards it (probably not; see the VCU `research:` entry
   and `plans/2026-11-09-broadcast-frame-actions.md`).
+- **Spotting an uncaptured 12 V top-up or HV cycle.** Compare the resting 12 V
+  (`BCM:BCM_12V_BATTERY`, the first sample of a session, before IG3 loads it) with the last resting
+  value of the session before. A rise, or no fall over many hours, means a top-up ran: a weak
+  battery only sags at rest. `BMS:21F2` `LAST_CYCLE_DURATION`/`LAST_CYCLE_SOC_START`/`_END` name
+  the last relay-closed cycle, including one that no capture saw.
 

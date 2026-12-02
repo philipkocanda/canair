@@ -569,12 +569,13 @@ VCU:
             Persistent 16-bit count of entries into the VCU charge chart's output 0x06 (immediate
             charge, mode Charge Now) or 0x0B (immediate charge forced by OBC 0x57F bit 47). Counted
             per chart pass, not per charge. Written to 21F2 at shutdown, so a start shows after the
-            VCU has slept. Values rose 784 to 895. One short AC charge (2026-12-01, SOC 94.5 to 95.0
-            %) added 1. Plugged-in wakes in which the OBC pilot stayed at 8.9 V (no charge
-            permitted) added nothing (2026-11-30 17:04 and 17:12). Increments followed AC charges
-            and plugged-in preconditioning; none in checked DC-charge, driving, parked-day or 12 V
-            top-up cases. The state labels are read from the chart code and not yet checked on the
-            car.
+            VCU has slept. Values rose 784 to 897. Each plugged-in AC charge start added 1
+            (2026-12-01 and 12-02 mornings). A plugged-in 12 V top-up also added 1 with no charge on
+            both checked nights (2026-11-30/12-01 and 12-01/02: a 29-minute BMS cycle, SOC down 0.3
+            %, resting 12 V up 0.16-0.40 V); a night with no top-up added 0. Plugged-in wakes in
+            which the OBC pilot stayed at 8.9 V (no charge permitted) added nothing, nor did the
+            unplugged top-up of 2026-10-21. The state labels are read from the chart code and not
+            yet checked on the car.
         VCU_ODOMETER:
           expression: (B14 | (B15 << 8) | (B17 << 16) | (B18 << 24)) / 256
           unit: km
@@ -1542,20 +1543,18 @@ VCU:
         15). FUN_0020A2D4 adds 1 each time the chart output (0x40006D2A) becomes 0x06 or 0x0B, and
         keeps the sum in standby RAM 0x4000093E. FUN_00204028 copies it into 21F2 at shutdown.
         Output 0x06 follows 0x05 (the decision state) when the charge mode is Charge Now (0x579 mode
-        0) and no telematics command or IG3RLY = 1 is present. Output 0x0B follows 0x05, 0x08, 0x09
-        or 0x0A when OBC 0x57F bit 47 is set. Bit 47 is a 1 s pulse after OBC digital input 13 reads
-        low for 50 ms in a cable session. ETM pages 0007 and 0113 label OBC E61-S pin 12 Main
-        Battery Charging Switch (Reserve Charging), with pins 13/14 for Charging Inlet and Charging
-        IND; the owner confirms the button is present. Input 13 is the likely receiver, but the pad
-        167-to-E61-S pin 12 mapping and an on-car press remain unverified. This is not VCU 2101
-        B10:6, which this firmware never writes. B73:B74 counts entries into 0x0A (scheduled
-        charge); it reads 91 in all stored replies. Checked 2026-12-01: one short AC charge (08:57
-        to 09:05, SOC 94.5 to 95.0 %) added 1 (894 to 895). The 09:07 wake, in which the OBC pilot
-        stayed at 8.9 V (no charge permitted), added 0 (895 read at 13:16, as predicted). In the
-        2026-11-30 17:04 and 17:12 wakes the pilot also stayed at 8.9 V, so the chart did not reach
-        0x06; the +1 of that night came from an uncaptured cycle. What held the chart is not visible
-        over OBD; 0x594 bit 62 (it ends a pass at 0x0E with no count) is the remaining candidate.
-        0x595 bit 10, the other idea, is the BMS DC-charger flag and is clear on AC.
+        0) and no telematics command or IG3RLY = 1 is present; a 12 V-check wake also needs the plug
+        or ready edge since the wake, which a cable already in provides. Output 0x0B follows 0x05,
+        0x08, 0x09 or 0x0A when OBC 0x57F bit 47 is set (a 1 s pulse after OBC input 13 reads low
+        for 50 ms, probably the dash Reserve Charging switch). B73:B74 counts entries into 0x0A
+        (scheduled charge); 91 in all stored replies. Checked 2026-11-29 to 12-02: each morning AC
+        charge added 1; each night with a plugged-in 12 V top-up (BMS:21F2 29-minute cycle, SOC down
+        0.3 %, resting BCM 12 V up 0.16-0.40 V) added 1 with no charge; the 11-29/30 night with no
+        top-up added 0; wakes in which the OBC pilot stayed at 8.9 V added 0. What held the chart in
+        the evening wakes of 2026-11-30 is not visible over OBD; 0x594 bit 62 is the remaining
+        candidate. On 2026-12-02 the owner stopped the charge at the charge point (pilot duty 100 %,
+        OBC_EVSE_READY 0); while it stays stopped the chart cannot pass 0x02, so a nightly top-up
+        should not count.
     - type: decode
       target: 12V battery sensor SOC/SOH/temp/current
       status: pending

@@ -3257,9 +3257,9 @@ The count is per chart pass:
 
 - One pass runs per VCU wake. A second pass follows after a re-plug, after `0x0E` with a schedule
   mode set, and after a climate run (`0x14` returns to `0x05`).
-- A 12 V-check wake with the cable in may count, because the plug and ready edges are relative to
-  the wake (section 34.1). Whether the OBC is awake to supply those bits in such a wake is not
-  known.
+- A 12 V-check wake with the cable in counts, because the plug and ready edges are relative to
+  the wake (section 34.1). Two nights show it (section 34.4). A top-up with no cable does not
+  count: the chart stays at `0x01`.
 - A button press in a schedule state (`0x08`-`0x0A`) leads to `0x0B`, which counts in the same
   counter as `0x06`.
 - In a DC session the OBC sets bit 45 (`OBC_DC_CHARGING`), which clears *ready*, so the chart
@@ -3306,14 +3306,48 @@ whether the OBC closed its state-C load, which it does in state 2 only while `0x
 | 2026-11-30 17:12-17:13 (fresh boot: first supply reading 3.3 V) | 8.9 V | 6.9 V | no | |
 | 2026-12-01 08:57-09:05 | 5.8 V from 08:57:33 | 227 V | yes | 895 (+1) |
 | 2026-12-01 09:07-09:13 | 8.9 V | 7.3 V | no | 895 (+0, read 13:16) |
-| 2026-12-01 13:16-13:18 | 8.9 V | 6.7 V | no | not read yet |
+| 2026-12-01 13:16-13:18 | 8.9 V | 6.7 V | no | 896 in total with the night |
+| night 2026-12-01/02, not captured | | | no (SOC 95.2 to 94.9 %) | |
+| 2026-12-02 08:52-08:55, stopped by hand at the charge point | 5.8 V | 229 V | yes (94.5 to 95.0 %) | 897 (+1, read 09:01) |
+| 2026-12-02 09:00, 09:06 | 8.9 V, duty 100 % | 7.5 V | no | 897 (read 09:06, record of 09:01 or earlier) |
 
-The pilot stayed at 8.9 V in every sample (about every 5 s) of the two evening wakes, the 09:07
-wake and the 13:16 wake. A pass that reaches `0x06` releases the hold for at least 1 s (10 frames of `0x57B`). The
-OBC then closes its state-C load in state 2 and opens it again only in states `0x13` and `0x14`,
-at the end of its session, so the pilot would read about 6 V for many samples. So none of those
-wakes reached `0x06` or `0x0B`, unless the OBC's own latch `0x40001A01` (OBC section 15) was set.
-The +1 of the night came from a cycle between 17:13 and 08:57 that was not captured.
+The pilot stayed at 8.9 V in every sample (about every 5 s) of the two evening wakes, the 09:07 wake
+and the 13:16 wake. A pass that reaches `0x06` releases the hold for at least 1 s (10 frames of
+`0x57B`). The OBC then closes its state-C load in state 2 and opens it again only in states `0x13`
+and `0x14`, at the end of its session, so the pilot would read about 6 V for many samples. So none
+of those wakes reached `0x06` or `0x0B`, unless the OBC's own latch `0x40001A01` (OBC section 15)
+was set. The +1 of the night came from a cycle between 17:13 and 08:57 that was not captured.
+
+**The overnight cycles.** The BMS's previous-cycle record (`BMS:21F2`, `LAST_CYCLE_DURATION`,
+`LAST_CYCLE_SOC_START`/`END`) names the cycle that the captures miss. The records read on the next
+morning show one HV cycle of 29 minutes each night:
+
+| night | BMS cycle | BMS SOC | resting 12 V (BCM) | `B75:B76` |
+|---|---|---|---|---|
+| 2026-11-29/30 (control) | none (record still the 11-29 charge) | | 11.92 V (IG3 on) to 11.84 V | 892 to 892 |
+| 2026-11-30/12-01 | 29 min | 94.9 to 94.6 % | 12.00 to 12.40 V | 893 to 894 |
+| 2026-12-01/02 | 29 min | 95.2 to 94.9 % | 12.24 to 12.40 V | 895 to 896 |
+
+The 12 V values are `BCM:BCM_12V_BATTERY` (0.08 V steps): the last value before the evening's
+IG3 load or after it ended, and the first value of the morning session, before the VCU answered.
+
+The SOC fell, so no AC charge ran. The resting 12 V voltage rose by 0.16-0.40 V over each of the two
+nights, while it fell over the control night, which had no HV cycle and no count. A weak battery at
+rest only sags, so a 12 V top-up ran on both counted nights (section 11), at a cost of 0.3 % of the
+pack (about 80 Wh). Each night the 12 V check woke the VCU with the cable in, the chart passed
+`0x06` (section 34.3), and the count rose by 1 with no charge. Why the pass did not lead to a charge
+is not shown: the pack was at 94.6-95.2 % BMS SOC (100 % on the display at 95 %), and the BMS may
+have had nothing to accept. The unplugged top-up of 2026-10-21 (21:07-21:27) left the count at 847,
+as the chart predicts.
+
+**The manual stop of 2026-12-02.** The owner stopped the charge at the charge point at 08:55, with
+the OBC still delivering 4.7 A DC and the BMS SOC at 95.0 %. Between two samples (08:55:20.7 and
+08:55:23.4) the pilot duty went from 16.5 to 100 % (no PWM), `OBC_EVSE_READY` from 1 to 0, the AC
+input from 225 V to 65 V and then 7 V, the OBC's DC current to 0, and the VCU from power state 7 to
+6 with the LDC off. The BMS opened its main relay by 08:55:27. The count had already risen at the
+start of the charge and did not change. The charge point stayed stopped: the 09:00 and 09:06 wakes
+read 100 % duty and *ready* 0. With *ready* clear the chart stops at `0x02`, so no wake counts until
+the charge point offers current again, including a plugged-in top-up.
 
 What held the chart in the evening is not visible over OBD. The inputs that can be read were
 the same as in the charging wakes: P, not READY, `OBC_FAULT` 0, `OBC_EVSE_READY` 1, pilot duty
@@ -3330,8 +3364,8 @@ BMS "charge complete" flag that holds for hours after a charge, but it is not sh
 - The meaning of `0x594` bit 62, `0x594` bit 36's role in the chart, `0x597` bit 3 and bits 61-62,
   `0x595` bit 10 and `0x4000 4F45`. Their roles above come from how the chart uses them.
 - Which of the three `0x06` entry paths each AC charge in the captures took.
-- Which overnight cycle added the +1 of 2026-11-30 to 12-01 (a 12 V top-up wake is likely). The
-  894 record's SOC (94.6 %) shows that the last cycle before 08:57 did not end with a full charge.
+- Why the nightly top-up's pass through `0x06` started no charge, and at what time the top-up
+  runs.
 - Whether `0x594` bit 62 held the chart in the evening wakes, and what the bit means. A P-CAN
   capture of `0x594` and `0x57B` during a wake soon after a completed charge would show it. The
   OBD port does not reach P-CAN.
@@ -3349,7 +3383,8 @@ Each needs the user's approval (`AGENTS.md`, "The car"). Reads only:
    outside the window.
 4. Capture P-CAN (not reachable from the OBD port) with `0x57B` bit 0 and `0x57F` bit 47 to see
    the states directly, and `0x594` bit 62 in a wake soon after a completed charge.
-5. Done 2026-12-01 13:16: the 09:07 wake did not charge, and `21F2` read 895 as predicted (the
-   record of the 09:07 cycle or a later one). The 13:16 wake did not charge either (pilot 8.9 V,
-   BMS SOC 95 %, relay open), so the next read should still be 895 unless an automatic wake
-   permits a charge.
+5. Done 2026-12-01 13:16: the 09:07 wake did not charge, and `21F2` read 895 as predicted. The
+   next morning read 896: the nightly 29-minute cycle had counted (section 34.4).
+6. While the charge point stays stopped (pilot duty 100 %), a nightly top-up should leave `21F2`
+   at 897 even though the resting 12 V rises and the BMS record shows the cycle. A count of 898
+   with the charge point stopped all night would disprove the *ready* gate.
