@@ -15,6 +15,18 @@ deliberately no "Unreleased" section — the open release pull request is the
 unreleased view, and it is always current.
 -->
 
+## [7.1.0](https://github.com/philipkocanda/canair/compare/v7.0.0...v7.1.0) (2026-12-03)
+
+
+### Added
+
+* **captures:** IG3 capture ([d676a10](https://github.com/philipkocanda/canair/commit/d676a10efa7fafc754230740863f9b1322a6652d))
+
+
+### Documentation
+
+* **ioniq:** tie the overnight 21F2 counts to plugged-in 12 V top-ups ([0444e6f](https://github.com/philipkocanda/canair/commit/0444e6f61002af8f320ebaaefb5030227bac26f9))
+
 ## [7.0.0](https://github.com/philipkocanda/canair/compare/v6.0.1...v7.0.0) (2026-12-01)
 
 
