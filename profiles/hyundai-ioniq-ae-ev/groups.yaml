@@ -68,7 +68,7 @@ groups:
     description: 'IG3-only baseline: body, battery, OBC, powertrain and climate temperatures'
     members:
       [IGPM, BCM, BMS:2101, BMS:2105, BMS:21F2, OBC:2101, VCU:2101, VCU:2102, VCU:21F2, MCU:2101,
-       MCU:2102, MCU:21F2, AAF:2180, AAF:2181, HVAC:220100, HVAC:220102]
+       MCU:2102, MCU:21F2, AAF:2180, AAF:2181, HVAC:220100, HVAC:220102, HVAC:2201A0, HVAC:2201A2]
   power:
     description: 'Power-mode and IG3 edges: VCU power state + IGPM ignition pages (8 frames)'
     members: [VCU:2101, IGPM:22BC03, IGPM:22BC07]
